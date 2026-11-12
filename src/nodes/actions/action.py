@@ -289,7 +289,7 @@ class ActionNode(Node):
         if from_baseline:
             # Calculate impact by first activating the baseline scenario
             # and then enabling just this one action.
-            baseline = self.context.get_scenario('baseline')
+            baseline = self.require_baseline_scenario()
             with baseline.override():
                 ddf = target_node.get_output_pl()
                 if self.is_enabled() != was_enabled:

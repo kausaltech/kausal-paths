@@ -20,7 +20,7 @@ from kausal_common.i18n.pydantic import I18nBaseModel, I18nStringInstance
 from paths.const import MODEL_CALC_OP
 
 from common import qualifiers
-from nodes.constants import BASELINE_SCENARIO, FORECAST_COLUMN, IMPACT_COLUMN, IMPACT_GROUP, VALUE_COLUMN, YEAR_COLUMN
+from nodes.constants import FORECAST_COLUMN, IMPACT_COLUMN, IMPACT_GROUP, VALUE_COLUMN, YEAR_COLUMN
 from nodes.defs.instance_defs import InstanceResultExcelSpec
 
 if TYPE_CHECKING:
@@ -412,7 +412,9 @@ class InstanceResultExcel(I18nBaseModel):
         else:
             node_ids = self.node_ids
 
-        baseline = context.scenarios[BASELINE_SCENARIO]
+        baseline = context.baseline_scenario
+        if baseline is None:
+            raise ValueError(f'Instance {instance.id} has no baseline scenario to export against')
         nodes = [context.nodes[node_id] for node_id in node_ids]
 
         nodes_without_baseline = [node for node in nodes if not node.baseline_values_calculated()]

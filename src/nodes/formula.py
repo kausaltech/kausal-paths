@@ -77,7 +77,7 @@ QUALIFIER_FUNCTIONS = frozenset({'qualifier', 'has_source', 'valid_inputs'})
 """Formula functions that project assessments, provenance or validation as dimensionless values."""
 
 _PASSTHROUGH_FUNCTIONS = (
-    frozenset({'convert_gwp', 'zero_fill', 'from_year', 'output_with_scenario', 'with_qualifier'}) | QUALIFIER_FUNCTIONS
+    frozenset({'convert_gwp', 'zero_fill', 'from_year', 'baseline_values', 'with_qualifier'}) | QUALIFIER_FUNCTIONS
 )
 """Functions whose result has the dimensions of their first argument (and, but for the qualifier ones, its unit)."""
 
@@ -381,12 +381,12 @@ class FormulaNode(Node):
             raise NodeError(self, 'Only plain function names can be called in formulas, not %s' % _ast_text(node.func))
         func = func_name.id
 
-        # output_with_scenario's node argument must not be evaluated under the active scenario,
+        # baseline_values' argument must not be evaluated under the active scenario,
         # so it is handled before the eager first-argument evaluation below.
         if func == 'valid_inputs':
             return self._custom_valid_inputs(node, varss)
-        if func == 'output_with_scenario':
-            return self._custom_output_with_scenario(node, varss)
+        if func == 'baseline_values':
+            return self._custom_baseline_values(node, varss)
         if func == 'conforms_to_bisko':
             return self._custom_conforms_to_bisko(node, varss)
         if func == 'prefer_by_year' and len(node.args) == 3:
@@ -491,19 +491,19 @@ class FormulaNode(Node):
             raise NodeError(self, 'remove_subset(total, subset) requires two dataframe arguments')
         return df.paths.remove_subset(subset)
 
-    def _custom_output_with_scenario(self, node: ast.Call, varss: EvalVars) -> EvalOutput:
-        """Handle output_with_scenario(node, 'scenario_id'); the node reference is not evaluated eagerly."""
-        assert len(node.args) == 2, 'output_with_scenario(node, scenario) requires two arguments'
+    def _custom_baseline_values(self, node: ast.Call, varss: EvalVars) -> EvalOutput:
+        """
+        Handle baseline_values(input): the input's output under the baseline scenario.
+
+        The baseline is the only scenario a formula can ask for. It is found by its role, so
+        the formula holds no scenario identifier. The input reference is not evaluated eagerly.
+        """
+        if len(node.args) != 1:
+            raise NodeError(self, 'baseline_values(input) takes exactly one argument')
         node_arg = node.args[0]
         if not isinstance(node_arg, ast.Name) or node_arg.id not in varss.nodes:
-            raise NodeError(self, 'First argument to output_with_scenario() must be a reference to an input node')
-        input_node = varss.nodes[node_arg.id]
-
-        scenario_arg = node.args[1]
-        if not isinstance(scenario_arg, ast.Constant) or not isinstance(scenario_arg.value, str):
-            raise NodeError(self, 'Second argument to output_with_scenario() must be a quoted scenario id')
-
-        return input_node.get_output_pl_for_scenario(scenario_arg.value, target_node=self)
+            raise NodeError(self, 'The argument to baseline_values() must be a reference to an input node')
+        return varss.nodes[node_arg.id].get_baseline_output_pl(target_node=self)
 
     def _custom_chp_heat_share(self, func: str, node: ast.Call, varss: EvalVars, df: EvalOutput) -> EvalOutput:
         """

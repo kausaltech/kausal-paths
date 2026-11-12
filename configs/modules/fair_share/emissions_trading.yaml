@@ -232,7 +232,7 @@ nodes:
     tags: [effective]
   params:
   - id: formula
-    value: output_with_scenario(effective, 'baseline') - effective
+    value: baseline_values(effective) - effective
 
 - id: objection_effective_reduction_cumulative
   is_editable: false

@@ -271,5 +271,5 @@ The data is `fair_share/climate_cost_rate`, `fair_share/cooperation_coverage` an
 `modules/fair-share/scripts/create_objections_data.py` in paths-data, whose docstring records the
 source choices.
 
-The reductions are measured against the scenario `baseline` with `output_with_scenario`, which
+The reductions are measured against the baseline scenario with `baseline_values`, which
 keeps the visitor's settings, so a slider moves the comparison too.

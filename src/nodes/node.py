@@ -2050,11 +2050,18 @@ class Node:
     def is_connected_to(self, other: Node):
         return nx.has_path(self.context.node_graph, self.id, other.id)
 
+    def require_baseline_scenario(self) -> Scenario:
+        """Return the baseline scenario, failing this node when the instance has none."""
+        baseline = self.context.baseline_scenario
+        if baseline is None:
+            raise NodeError(self, 'The instance has no baseline scenario')
+        return baseline
+
     def get_baseline_values(self) -> ppl.PathsDataFrame:
         if self._baseline_values is not None:
             return self._baseline_values
-        if self.context.active_scenario.id != 'baseline':
-            baseline = self.context.scenarios['baseline']
+        baseline = self.require_baseline_scenario()
+        if self.context.active_scenario is not baseline:
             with baseline.override():
                 df = self.get_output_pl()
         else:
@@ -2062,27 +2069,24 @@ class Node:
         self._baseline_values = df
         return df
 
-    def get_output_pl_for_scenario(
+    def get_baseline_output_pl(
         self,
-        scenario_id: str,
         target_node: Node | None = None,
         metric: str | None = None,
         extra_span_desc: str | None = None,
         skip_dim_test: bool = False,
     ) -> ppl.PathsDataFrame:
         """
-        Node output as under the scenario with the given id (same options as :meth:`get_output_pl`).
+        Node output as under the baseline scenario (same options as :meth:`get_output_pl`).
 
-        Used when the same node must be evaluated under a fixed scenario (e.g. ``historical_actions``)
-        while the active scenario differs. Does not use the baseline-values cache.
+        For a consumer that needs the baseline while another scenario is active. Unlike
+        :meth:`get_baseline_values` it applies the edge to `target_node`, and so does not
+        use the baseline-values cache, which holds the untransformed output.
         """
-        try:
-            scenario = self.context.scenarios[scenario_id]
-        except KeyError as e:
-            raise NodeError(self, 'Scenario %r not found' % scenario_id) from e
-        if self.context.active_scenario.id == scenario_id:
+        baseline = self.require_baseline_scenario()
+        if self.context.active_scenario is baseline:
             return self.get_output_pl(target_node, metric, extra_span_desc, skip_dim_test)
-        with scenario.override():
+        with baseline.override():
             return self.get_output_pl(target_node, metric, extra_span_desc, skip_dim_test)
 
     def baseline_values_calculated(self) -> bool:
@@ -2091,7 +2095,7 @@ class Node:
     def generate_baseline_values(self):
         if self._baseline_values is not None:
             self.logger.error('Baseline values already calculated')
-        assert self.context.active_scenario.id == 'baseline'
+        assert self.context.active_scenario is self.context.baseline_scenario
         self._baseline_values = self.get_output_pl()
 
     def serialize_input_data(self):

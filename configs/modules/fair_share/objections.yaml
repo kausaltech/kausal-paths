@@ -62,7 +62,7 @@ nodes:
   params:
   # The same total `fair_share_city_cumulative_emissions` counts, from the budget's start year.
   - id: formula
-    value: from_year(sum_dim(output_with_scenario(emissions, 'baseline')) - sum_dim(emissions), 2020)
+    value: from_year(sum_dim(baseline_values(emissions)) - sum_dim(emissions), 2020)
 
 - id: fair_share_planned_reduction_cumulative
   is_editable: false
@@ -131,7 +131,7 @@ nodes:
   # cut (Business as Usual itself, and 2020), and those years are dropped before the cap at 1, so
   # an undefined year is shown as missing, not as 100 %.
   - id: formula
-    value: min(drop_infs(make_nonnegative(output_with_scenario(used, 'baseline') - budget) / reduction), 1)
+    value: min(drop_infs(make_nonnegative(baseline_values(used) - budget) / reduction), 1)
   goals:
   - label_de: Die ganze Minderung ist geschuldet
     label_en: The whole reduction is owed

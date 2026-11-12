@@ -109,7 +109,7 @@ class Metric:
             df = df.paths.sum_over_dims()
 
         meta = df.get_meta()
-        if 'baseline' in node.context.scenarios:
+        if node.context.baseline_scenario is not None:
             bdf = node.get_baseline_values()
             if node.context.active_normalization:
                 _, bdf = node.context.active_normalization.normalize_output(m, bdf)

@@ -208,8 +208,8 @@ overrides, impact calculation, and multi-output metric handling.
 
 Source-only `costs.InternalGrowthNode` and `costs.IterativeNode` are recurrence
 algorithms. They should not drive low-level pipeline vocabulary unless active
-uses return. `simple.FixedScenarioNode` needs scenario evaluation and is not
-currently referenced directly by repository YAML.
+uses return. `simple.FixedScenarioNode`, which needed scenario evaluation and had
+no use in repository YAML, was removed in November 2026.
 
 ### GPC and national dataset adapters
 

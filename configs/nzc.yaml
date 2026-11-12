@@ -6631,7 +6631,7 @@ nodes:
     to_dimensions:
     - id: energy_carrier
   params:
-    formula: extend_all(inventory_only(observed)) / output_with_scenario(modelled, 'baseline')
+    formula: extend_all(inventory_only(observed)) / baseline_values(modelled)
 
 - id: electricity_correction # Inactivated for now; you cannot turn correction off.
   name_en: Electricity statistics correction

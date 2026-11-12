@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from nodes.node import Node
+    from nodes.scenario import Scenario
 
 
 def nafill_all_forecast_years(df: pd.DataFrame, end_year: int) -> pd.DataFrame:
@@ -215,7 +216,7 @@ def with_impact_qualifiers(df: ppl.PathsDataFrame, mcols: list[str], other_col_p
 
 def compute_scenario_impact(  # Gets inspiration from ActionNode.compute_impact
     target_node: Node,
-    reference_scenario_id: str = 'baseline',
+    ref_scenario: Scenario,
 ) -> ppl.PathsDataFrame:
     """
     Compute scenario impact: current scenario vs reference scenario for target_node.
@@ -223,7 +224,6 @@ def compute_scenario_impact(  # Gets inspiration from ActionNode.compute_impact
     Always "current vs reference" (no baseline/action-style variant). Returns three
     blocks in IMPACT_COLUMN: Scenario, Reference, Impact (same pattern as compute_impact).
     """
-    ref_scenario = target_node.context.scenarios[reference_scenario_id]
     current_df = target_node.get_output_pl()
     with ref_scenario.override():
         reference_df = target_node.get_output_pl()

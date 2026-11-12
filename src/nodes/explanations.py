@@ -100,7 +100,6 @@ BASKET_OPERATION_LABEL = {
 }
 
 TAG_DESCRIPTIONS = {
-    'action_with_history': _('Action node evaluating also its historical impact, not only future impacts.'),
     'add_datasets': _('Get and prepare each dataset, then add them together.'),
     'add_from_incoming_dims': _('Add input values, introducing new dimensions from the input into the result.'),
     'add_to_existing_dims': _('Add input values into the existing dimensions of the result without expanding them.'),
@@ -546,16 +545,8 @@ NODE_CLASS_DESCRIPTIONS: dict[str, NodeInfo] = {
     'GenericNode': NodeInfo(_('')),
     'ScenarioImpactNode': NodeInfo(
         _(
-            """Gives the difference between the current scenario and a reference scenario
-        for the single input node. Reference scenario is configurable (default: baseline)."""
-        )
-    ),
-    'ActionWithHistoryNode': NodeInfo(
-        _(
-            """
-        Calculates the effects of actions that started already during historical years.
-        The scenario historical_actions contains info about which actions were implemented.
-        """
+            """Gives the difference between the current scenario and the baseline scenario
+        for the single input node."""
         )
     ),
     'GenericAction': NodeInfo(_('')),

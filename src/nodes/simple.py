@@ -1960,14 +1960,6 @@ class PerCapitaActivity(MultiplicativeNode):  # FIXME Remove. Replace with Gener
     pass
 
 
-class FixedScenarioNode(MultiplicativeNode):  # FIXME Inherit from GenericNode instead.
-    def compute(self) -> ppl.PathsDataFrame:
-        scenario = self.context.scenarios['baseline']
-        with scenario.override():
-            df = MultiplicativeNode.compute(self)
-        return df
-
-
 class Activity(AdditiveNode):  # FIXME Are these special classes useful?
     explanation = _("""This is Activity Node. It adds activity amounts together.""")
     pass

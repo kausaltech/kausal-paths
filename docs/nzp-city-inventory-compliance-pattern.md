@@ -89,7 +89,7 @@ auditable rather than hidden inside a corrected total.
 > chain already does this for bucket B —
 > `electricity_consumption_historical` (city statistic) →
 > `electricity_consumption_ratio` (`extend_all(inventory_only(observed)) /
-> output_with_scenario(modelled, 'baseline')`) → applied to
+> baseline_values(modelled)`) → applied to
 > `total_electricity_consumption_uncorr` via unit-based auto-multiplication
 > (a dimensionless ratio is unit-incompatible with an energy quantity, so
 > `GenericNode` routes it into the multiply group automatically — no explicit

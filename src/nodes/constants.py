@@ -4,8 +4,6 @@ from enum import Enum
 
 import strawberry as sb
 
-BASELINE_SCENARIO = 'baseline'
-
 FORECAST_COLUMN = 'Forecast'
 YEAR_COLUMN = 'Year'
 VALUE_COLUMN = 'Value'

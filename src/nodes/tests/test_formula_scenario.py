@@ -15,6 +15,7 @@ from nodes.edges import Edge
 from nodes.exceptions import NodeError
 from nodes.formula import FormulaNode
 from nodes.node import Node
+from nodes.scenario import ScenarioKind
 from nodes.tests.factories import InstanceConfigFactory, InstanceFactory, ScenarioFactory
 from nodes.units import unit_registry
 from params.param import NumberParameter
@@ -77,8 +78,8 @@ def _first_value(df: pd.DataFrame | PathsDataFrame) -> float:
     return df.to_dicts()[0][VALUE_COLUMN]
 
 
-def test_output_with_scenario_uses_named_scenario_not_active_one():
-    context = _make_context('output-with-scenario')
+def test_baseline_values_uses_the_baseline_scenario_not_the_active_one():
+    context = _make_context('baseline-values')
     # `_make_context` already creates and activates a 'default' scenario.
     assert context.active_scenario.id == 'default'
 
@@ -87,30 +88,46 @@ def test_output_with_scenario_uses_named_scenario_not_active_one():
     source.add_parameter(multiplier)
     context.add_node(source)
 
-    other_scenario = ScenarioFactory.create(id='other')
-    other_scenario.add_parameter(multiplier, 5.0)
-    context.add_scenario(other_scenario)
+    # The baseline is found by its role: its identifier is deliberately not `baseline`.
+    baseline = ScenarioFactory.create(id='reference', kind=ScenarioKind.BASELINE)
+    baseline.add_parameter(multiplier, 5.0)
+    context.add_scenario(baseline)
 
     target = _make_node(context, FormulaNode, 'target')
-    target._spec = NodeSpec(type_config=FormulaConfig(formula="output_with_scenario(source, 'other')"))
+    target._spec = NodeSpec(type_config=FormulaConfig(formula='baseline_values(source)'))
     _connect(source, target)
 
     result = target.compute()
 
-    # The formula picked up the 'other' scenario's parameter value...
+    # The formula picked up the baseline scenario's parameter value...
     assert _first_value(result) == 5.0
     # ...and the active scenario's own value was restored afterwards.
     assert multiplier.value == 1.0
     assert context.active_scenario.id == 'default'
 
 
-def test_output_with_scenario_rejects_unknown_node_reference():
-    context = _make_context('output-with-scenario-bad-node')
+def test_baseline_values_rejects_unknown_node_reference():
+    context = _make_context('baseline-values-bad-node')
 
     target = _make_node(context, FormulaNode, 'target')
-    target._spec = NodeSpec(type_config=FormulaConfig(formula="output_with_scenario(missing, 'default')"))
+    target._spec = NodeSpec(type_config=FormulaConfig(formula='baseline_values(missing)'))
 
     with pytest.raises(NodeError, match='must be a reference to an input node'):
+        target.compute()
+
+
+def test_baseline_values_needs_a_baseline_scenario():
+    context = _make_context('baseline-values-no-baseline')
+    assert context.baseline_scenario is None
+
+    source = _make_node(context, _ParamMultiplierNode, 'source')
+    source.add_parameter(NumberParameter(local_id='multiplier', value=1.0))
+    context.add_node(source)
+    target = _make_node(context, FormulaNode, 'target')
+    target._spec = NodeSpec(type_config=FormulaConfig(formula='baseline_values(source)'))
+    _connect(source, target)
+
+    with pytest.raises(NodeError, match='no baseline scenario'):
         target.compute()
 
 

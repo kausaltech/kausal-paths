@@ -37,6 +37,7 @@ from nodes.node import Node
 from nodes.node_cache import NodeHasher
 
 from .graph_layout import NodeGraphClassifier, NodeGraphClusterer
+from .scenario import ScenarioKind
 from .units import unit_registry
 
 if TYPE_CHECKING:
@@ -703,6 +704,8 @@ class Context:
 
     def add_scenario(self, scenario: Scenario):
         assert scenario.id not in self.scenarios
+        if scenario.kind is not None and self.scenario_for(scenario.kind) is not None:
+            raise ValueError(f'Scenario {scenario.id} cannot be the {scenario.kind.value} scenario: the role is already held')
         scenario._context = self
         self.scenarios[scenario.id] = scenario
         for node in self.nodes.values():
@@ -772,6 +775,22 @@ class Context:
                 return scenario
         raise Exception('No default scenario found')
 
+    def scenario_for(self, kind: ScenarioKind) -> Scenario | None:
+        """
+        Return the scenario that holds a role, or None when this instance has none.
+
+        The special scenarios are found by their role and never by a literal identifier:
+        an identifier is a label, and an instance may have no baseline at all.
+        """
+        for scenario in self.scenarios.values():
+            if scenario.kind == kind:
+                return scenario
+        return None
+
+    @property
+    def baseline_scenario(self) -> Scenario | None:
+        return self.scenario_for(ScenarioKind.BASELINE)
+
     def prefetch_node_cache(self, nodes: list[Node]):
         """
         Prefetch the node cache for a list of nodes.
@@ -790,11 +809,11 @@ class Context:
         """
         if self.baseline_values_generated:
             return
-        if 'baseline' not in self.scenarios:
+        baseline = self.baseline_scenario
+        if baseline is None:
             return
         assert self.active_scenario
 
-        baseline = self.scenarios['baseline']
         pc = PerfCounter('generate baseline values')
         with self.start_span('Generate baseline values', op=MODEL_CALC_OP), baseline.override(set_active=True):
             self.log.info('Generating baseline values')

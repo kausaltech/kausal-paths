@@ -26,7 +26,7 @@ class Command(BaseCommand):
                 outcomes = context.get_outcome_nodes()
                 default = context.get_default_scenario()
                 scenarios = [default]
-                baseline = context.scenarios.get('baseline')
+                baseline = context.baseline_scenario
                 if baseline is not None and baseline is not default:
                     scenarios.append(baseline)
                 with context.run():

@@ -1077,7 +1077,7 @@ class Command(BaseCommand):
         )
 
     def run_action_impacts(self, logger: loguru.Logger, ctx: Context) -> bool:  # noqa: C901
-        if ctx.active_scenario.id == 'baseline':
+        if ctx.active_scenario is ctx.baseline_scenario:
             return True
 
         reference_instance_failed = self.compare and self.state.has_failed_instance(ctx.instance.id)
@@ -1249,7 +1249,7 @@ class Command(BaseCommand):
         ctx = instance.context
         ctx.cache.clear()
         self.dump_instance_graph(instance)
-        baseline_scenario = ctx.scenarios.get('baseline', None)
+        baseline_scenario = ctx.baseline_scenario
         with ctx.run():
             succeeded = self.run_nodes(logger, ctx)
             if self.store or self.include_impacts:

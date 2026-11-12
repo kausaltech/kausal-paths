@@ -54,7 +54,7 @@ def test_compute_outcomes_in_default_and_baseline_and_clean(fail: bool, warm_dvc
     context = instance.context
     default, baseline = MagicMock(), MagicMock()
     context.get_default_scenario.return_value = default
-    context.scenarios = {'baseline': baseline}
+    context.baseline_scenario = baseline
     current = []
     computed = []
 
