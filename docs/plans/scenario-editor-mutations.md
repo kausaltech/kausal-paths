@@ -1,169 +1,287 @@
 # Scenario mutations in the model editor
 
-*Produced by Claude Opus 5.5 on 2026-11-06.*
+*Produced by Claude Opus 5.5 on 2026-11-06; rewritten by Claude Fable 5.2 on 2026-11-12.*
 *Responsible: Jouni Tuomisto.*
 
-Status: **proposal, for review before any code is written.** Nothing here is implemented.
-The open questions in the last section need answers first.
+Status: **proposal. Nothing here is implemented.** The decisions in *Decided* were made in
+review on 12 November 2026. The items in *Open questions* still need an answer, and each
+carries a recommendation.
 
 ## Goal
 
-Expert users should be able to change everything about a scenario from the model
-editor: create and delete it, rename it, change its description, kind,
-`all_actions_enabled` and `is_selectable`, and set or clear the parameter values it
-holds. Today they can do none of this. Scenarios are edited only in YAML, or by hand in
-`InstanceConfig.spec`.
+Expert users should be able to create, change and delete scenarios from the model editor,
+and set or clear the parameter values a scenario holds. Today scenarios are edited only in
+YAML, or by hand in `InstanceConfig.spec`.
+
+The editor's users are climate experts, not programmers. A scenario must therefore be
+creatable from a name alone, without typing an identifier.
 
 ## Where things stand
 
-### On `main`
+- `src/nodes/graphql/editor.py` declares `createScenario`, `updateScenario` and
+  `deleteScenario`. All three raise `Scenario mutations not yet implemented`. Their inputs
+  predate the rest of the editor: they take `instance_id` arguments, `kind` is a free string
+  and `parameter_overrides` is untyped JSON. The UI calls none of them.
+- `setInstanceParameter(parameterId, value, scenarioId, reset)` on the instance editor
+  already sets one scenario's value for one parameter
+  (`nodes.parameter_values.set_scenario_parameter`). It validates with `parameter.clean()`,
+  refuses framework-owned parameters and stores only real deviations.
+- A scenario has no UUID. Its `id` is its identity.
+- The runtime finds the special scenarios by identifier, not by `kind`. About eight call
+  sites read `context.scenarios['baseline']`. The loader derives `kind` from the id when the
+  spec gives none (`_snapshot_scenarios` in `instance_loader.py`).
+- On a template-derived instance, `spec.scenarios` mixes two things. An entry whose id
+  matches a template scenario is a parameter override only: `compose_instance_spec`
+  (`src/nodes/template_spec.py`) reads its `param_values` and `parameter_types` and ignores
+  the rest, and `InstanceModelSpec.local_scenario()` creates it with an empty name. An entry
+  with a new id is a scenario of its own.
 
-`src/nodes/graphql/editor.py` declares `createScenario`, `updateScenario` and
-`deleteScenario`, with `CreateScenarioInput` and `UpdateScenarioInput`. All three raise
-`Scenario mutations not yet implemented`. The inputs are shaped differently from the rest
-of the editor:
+### What refers to a scenario today
 
-- they take `instance_id` / `scenario_id` arguments instead of hanging off
-  `instanceEditor(instanceId)`;
-- `CreateScenarioInput` has no `description`;
-- `kind` is a free `str`, not the `ScenarioKind` enum;
-- `UpdateScenarioInput.parameter_overrides` is untyped JSON.
-
-### On `feat/data-studio-backend`
-
-Checked at `7d97b622` (30 October 2026). The branch is 122 commits ahead of `main` and 54
-behind. The three scenario stubs are unchanged there, but the branch already has most of
-the parameter half of this work:
-
-- **`setInstanceParameter(parameterId, value, scenarioId, reset)`** on the instance
-  editor. It calls `nodes.parameter_values.set_scenario_parameter`, which:
-  - looks the parameter up in the *effective* spec, with the template merged in;
-  - follows a `ReferenceParameter` to its target;
-  - validates the value with `parameter.clean()`;
-  - refuses framework-owned parameters on template-derived instances;
-  - refuses while the instance is locked;
-  - stores only real deviations: a value equal to the inherited one, or `reset=True`,
-    removes the entry instead of writing it.
-
-  On template-derived instances it also records `parameter_types`. Leaving out
-  `scenarioId` means the default scenario. The change is recorded as
-  `instance.parameter.set`.
-- **Scenario semantics changed.** `Scenario.activate()` restores every parameter to its
-  configured value before applying the scenario's own. The loader no longer copies
-  customizable parameters into the default scenario. See
-  [`docs/architecture/scenarios.md`](../architecture/scenarios.md) on the branch.
-- **Template-derived instances keep scenarios sparse.** `compose_instance_spec`
-  (`src/nodes/template_spec.py`) treats a local scenario whose id matches a template
-  scenario as a `param_values` override only: its name, kind and flags are ignored.
-  `InstanceModelSpec.local_scenario()` creates such override entries with an empty name.
-  A local scenario with a new id is added as a scenario of its own, and must have a name.
-- **Publish-time check.** `validate_spec_references` refuses to publish a spec whose
-  scenarios name a missing parameter.
-
-So for these instances `spec.scenarios` is not "the list of scenarios". It mixes real local
-scenarios with override entries for template ones. Any scenario mutation has to work out
-which kind of entry it is editing.
-
-## Proposal
-
-### 1. Build on the branch, not on `main`
-
-The rules these mutations must enforce are exactly what the branch rewrites: which
-parameters may be set, what an omitted parameter means, and how template scenarios
-combine with local ones. Written on `main`, they would encode the old rules and then
-conflict in `editor.py`. Either the branch merges first, or this work branches from it.
-
-### 2. Parameters: keep `setInstanceParameter`, drop `parameter_overrides`
-
-`setInstanceParameter` already does what a typed set/unset pair would do, `reset` included.
-Remove `parameter_overrides` from `UpdateScenarioInput` rather than give it a second,
-untyped path that skips `clean()` and the ownership check.
-
-Two small additions:
-
-- On instances that are not template-derived, `set_scenario_parameter` uses
-  `next(s for s in spec.scenarios if s.id == scenario.id)` with no default. A scenario
-  that only exists in the effective snapshot would raise `StopIteration`, not a validation
-  error. That cannot happen without templates today, but it is cheap to make explicit.
-- A query listing each scenario's effective values together with where each value comes
-  from (template, local default, this scenario). The editor needs this to show what
-  `reset` would revert to.
-
-### 3. Scenario CRUD under `instanceEditor`
-
-Move the three mutations onto the instance editor type, next to `setInstanceParameter`
-and the action-group mutations, and copy the action-group pattern:
-
-- run inside `gql_change_operation`;
-- `refresh_from_db(fields=['spec'])`;
-- edit a copy of the list;
-- persist it;
-- `record_change` with before and after snapshots;
-- invalidate the draft runtime.
-
-Like every editor change, it goes to the draft and is public only after the instance is
-published.
-
-| Mutation | Arguments | Rules |
+| Reference | Where | Names |
 |---|---|---|
-| `createScenario` | `identifier`, `name`, `description?`, `kind?` (enum), `allActionsEnabled`, `isSelectable`, `copyFrom?` | Identifier must be valid and not used by any scenario in the effective spec. Kind cannot be `DEFAULT` (there is exactly one) or `CUSTOM` (that is the visitor's session scenario). `copyFrom` copies another scenario's effective `param_values`, the usual way to start a new scenario. |
-| `updateScenario` | `scenarioId`, then `name`, `description`, `kind`, `allActionsEnabled`, `isSelectable`, each a `Maybe` | Kind cannot change to or from `DEFAULT`, or to `CUSTOM`. On a template-derived instance, a template scenario cannot be changed (see open question 2). |
-| `deleteScenario` | `scenarioId` | Refused for the default scenario and for template scenarios. Refused while anything refers to the identifier (see section 4). |
+| The baseline, by the literal `'baseline'` | `context.py`, `node.py`, `actions/action.py`, `excel_results.py`, `calc.py`, `simple.py` (`FixedScenarioNode`), `compute_instances`, `test_instance` | always `baseline` |
+| `output_with_scenario(node, 'id')` in formulas | `configs/nzc.yaml`, `modules/fair_share/objections.yaml` (2), `modules/fair_share/emissions_trading.yaml` | `'baseline'` in all four |
+| `scenario_impact_reference` on `ScenarioImpactNode` | the class is used once (`modules/moral_argumentation/value_weights.yaml`); the parameter is never set | falls back to `baseline` |
+| `historical_actions_scenario_id` on `ActionWithHistoryNode` | no config uses the class, and no scenario `historical_actions` exists | nothing |
+| Page blocks | `scenario_id` in `src/pages/blocks.py` | any |
+| Visualization `scenarios` lists | `visualizations.py`, `metric_gen.py` | any |
+| Visitor session | active scenario and custom base, `src/params/storage.py` | any |
+| Template override entries | matched by id in `compose_instance_spec` | template scenarios |
+| Public API | `activateScenario(id)`, `model(scenario:)`, `ScenarioType.id` | any |
 
-The mutations take the identifier as `scenarioId`, because scenarios have no UUID.
+The scenario id is also used as a plain string that must be unique within the instance:
+the category id of the scenario dimension in `metric_gen.py`, the key in provenance paths
+(`scenarios/<id>/param_values/<parameter>`) and the file name in `test_instance` output.
 
-### 4. The identifier is fixed after creation
+Every reference from inside the model (the first four rows) means the baseline. The ability
+to name an arbitrary scenario there is unused.
 
-Unlike `ActionGroup`, a scenario has no UUID, so its identifier is its identity, and several
-things refer to it by name:
+### What the production databases hold
 
-- the base scenario a visitor's custom scenario was branched from, kept in their session;
-- scenario-specific values declared on actions (`instance_loader.py`, the per-scenario
-  parameter values);
-- `self.scenarios['baseline']` in `Context` (`src/nodes/context.py`), which assumes that
-  identifier exists;
-- template override entries, which match by id.
+Checked on 12 November 2026 against that day's backups of the three regional databases.
 
-The proposal is to refuse renaming the identifier for now and let users change `name`
-freely. Adding a `uuid`, as `ActionGroup` has, would make renaming possible later. That is
-a spec migration, not part of this work.
+- **`output_with_scenario`:** one database-sourced node, `electricity_consumption_ratio` in
+  `cork-nzc`, which has never been published. No published revision contains the function.
+  Every other use reaches its instance through YAML.
+- **`ScenarioImpactNode`:** one database-sourced node, in `equalia`, also unpublished.
+  `ActionWithHistoryNode` and `FixedScenarioNode` appear nowhere.
+- **Scenario identifiers:** every baseline is called `baseline` and every progress-tracking
+  scenario `progress_tracking`. No scenario is called `bau`. The default scenario is called
+  `default` except in `mainz-bisko` (`zielpfad_2045`, published) and `sedona` (`baseline`).
+  Nothing else in those two instances names the identifier: no node spec and no page.
 
-For `deleteScenario`, the reference check covers the action declarations and the
-`baseline` identifier. Session references cannot be checked, and do not need to be:
-`CustomScenario.resolve_base()` already falls back to the default scenario, with a
-warning, when the stored base no longer exists.
+## Decided
 
-### 5. Tests
+1. **Special scenarios are reached by role.** `kind` is the role. Code asks the context for
+   the scenario holding a role and never looks one up by a literal id.
+2. **Scenarios get UUIDs,** persisted in the spec.
+3. **The human-readable identifier becomes optional, and the editor never asks for one.**
+   A scenario created in the editor has none, and `str(uuid)` stands in wherever a unique
+   string is needed. Existing scenarios keep the identifier they have.
+4. **A scenario with a role has a fixed identifier, the role's name.** What a scenario is
+   called for people is its `name`. The default scenarios with another identifier are
+   renamed to `default`.
+5. **`output_with_scenario(node, 'baseline')` becomes `baseline_values(port)`,** with no
+   scenario argument. It can be generalized if another scenario is ever needed.
+6. **`scenario_impact_reference`, `ActionWithHistoryNode` and `FixedScenarioNode` go.**
+   `ScenarioImpactNode` always compares against the baseline.
+7. **`copyFrom` is a convenience.** It copies values at creation, and the relationship is
+   not kept.
+8. **Parameter values are set with `setInstanceParameter`,** not through scenario update.
+9. **A reference to a scenario may hold an identifier or a UUID.** Page blocks and
+   visualizations use the fixed identifier for a scenario with a role, so that a block
+   naming `baseline` still works in a copy of the instance.
+10. **The default scenario cannot be changed to another one** in this version. It decides
+    which scenario a visitor lands in, and on a template-derived instance it also carries
+    the municipal defaults. Revisit if the need appears.
+11. **`actual_historical_years` leaves the scenario** (see below).
 
-Using `PathsTestClient`, on both a plain database-sourced instance and a template-derived
-one:
+## Design
 
-- create → update → delete round trip, with the change log entries;
-- `copyFrom` copies effective values, including template ones;
-- refusals:
-  - a duplicate identifier;
-  - creating with kind `DEFAULT` or `CUSTOM`;
-  - deleting the default scenario;
-  - deleting a scenario that an action still refers to;
-  - editing a template scenario;
-  - any change while the instance is locked;
-- after each change, the draft runtime's scenario list matches, and activating a new
-  scenario applies its values;
-- `setInstanceParameter` on a scenario created through `createScenario`.
+### Roles
+
+| Role (`kind`) | How many | In the spec | Identifier |
+|---|---|---|---|
+| `default` | exactly one | yes | `default` |
+| `baseline` | at most one | yes | `baseline` |
+| `progress_tracking` | at most one | yes | `progress_tracking` |
+| `custom` | exactly one | no: the loader creates it for each request | `custom` |
+| none | any number | yes | none if created in the editor; kept if it has one |
+
+`Context` gets one accessor, `scenario_for(kind)`, returning the scenario or `None`, with
+`get_default_scenario()` kept as the non-optional form for the default. All the call sites
+in the first row of the table above move to it.
+
+The spec validates the counts when it is constructed, so a second baseline is an error at
+save time and not a surprise at run time.
+
+An instance may have no baseline. `hollywood` and `sedona` have a single scenario, which
+is the default by its flag and was the baseline only by being called `baseline`. Renamed to
+`default`, it holds one role, and those instances have no baseline. Code that needs the
+baseline already has to handle its absence (`generate_baseline_values` returns early).
+
+The inference of `kind` from the id moves out of the loader. A snapshot upgrader writes the
+kind explicitly into stored specs, and the YAML parser does the same for YAML-sourced
+instances (`default: true`, and the ids `baseline` and `progress_tracking`).
+
+### UUID and identifier
+
+`Scenario` gains `uuid` and its `id` field becomes optional:
+
+- `uuid` is required and stored. The YAML parser derives it as it does for action groups
+  (`_uuid_from_identifiers(['scenario', id])`), so it is stable across parses. A snapshot
+  upgrader assigns one to every scenario in a stored spec. It is never generated at load.
+- `identifier` is optional. A scenario with a role always has one, set by the role. The
+  mutations neither accept nor change an identifier, so there is no uniqueness check and no
+  rename to handle. Identifiers that exist today (`additional_actions`, `mp100_kwp`) came
+  from YAML and stay.
+- A scenario without an identifier is known by `str(uuid)` wherever a string is needed.
+  `ScenarioIdentifier` gets a pattern of its own that allows hyphens (`^[a-z0-9_-]+$`); the
+  ban on them was a YAML naming convention, and nothing that consumes the id depends on it.
+- `context.get_scenario(ref)` resolves an identifier or a UUID, so a scenario that has both
+  is found by either.
+
+The public API keeps `ScenarioType.id` as that string and adds `uuid`. Editor mutations
+select a scenario by `uuid`.
+
+A scenario chooser in a page block stores the identifier for a scenario with a role and the
+UUID for any other. Existing stored identifiers keep resolving. One thing follows for
+copies: a copy is the export rekeyed to new UUIDs, so `copy_instance` has to repoint scenario
+UUIDs held in page bodies, as it already repoints node references. Role identifiers need no
+repointing, which is the reason for preferring them.
+
+### `actual_historical_years`
+
+The field is on `Scenario` but is not a property of a scenario. No YAML config and no
+database spec sets it. The only value that ever reaches the API is derived:
+`get_actual_historical_years()` returns `context.measure_datapoint_years` for the
+progress-tracking scenario, which is the years that have framework `MeasureDataPoint` values
+in this instance. Its only readers are the progress-tracking components of the public UI,
+which intersect it with `measureDatapointYears` on each metric.
+
+So it is a fact about the instance's observed data, read through a scenario. The plan:
+
+- the stored field is removed from `Scenario` in the spec change of step 2, and the editor
+  does not expose it;
+- the instance gets a field of its own for the observed years;
+- `ScenarioType.actualHistoricalYears` stays, derived as now and marked deprecated, until
+  the UI reads the instance field.
+
+### Template-derived instances
+
+The override entries move out of `spec.scenarios` into their own list:
+
+```python
+class ScenarioOverride(BaseModel):
+    scenario: UUID                      # the template scenario
+    param_values: dict[ParameterGlobalId, Any]
+    parameter_types: dict[ParameterGlobalId, str]
+```
+
+`spec.scenarios` then holds only the scenarios this instance defines, and `Scenario.name` is
+required again. The rules follow from the split:
+
+- create, update and delete apply to local scenarios only;
+- a template scenario accepts `setInstanceParameter` and nothing else;
+- hiding or renaming a template scenario locally, if it is ever wanted, becomes an optional
+  field on the override.
+
+### `baseline_values(port)`
+
+The formula function returns the output arriving at the named input port, computed under the
+baseline scenario. It replaces `output_with_scenario`, which is removed.
+
+- The four YAML uses are rewritten.
+- The one database-sourced use, in `cork-nzc`, is brought over with
+  `sync_instance_to_db cork-nzc` in the same deployment. That instance has no published
+  revision, so visitors see its draft, and the node fails between the deployment and the
+  sync. A snapshot upgrader is not worth writing for one unpublished node.
+- It must apply the edge's transformations as `get_output_pl_for_scenario(target_node=self)`
+  does today. `Node.get_baseline_values()` caches the untransformed output, so check before
+  reusing that cache.
+
+Two properties of the current behaviour carry over and need a decision of their own, not
+here: the baseline run keeps the visitor's own edits that the baseline does not name
+(`Scenario.override()` is not isolated), and the dependency on the baseline is not visible
+in the graph.
+
+### Mutations
+
+All three live under `instanceEditor(instanceId)` and follow the action-group pattern:
+`gql_change_operation`, `refresh_from_db(fields=['spec'])`, edit a copy of the list, persist,
+`record_change` with `target_uuid`, invalidate the draft runtime. A change goes to the draft
+and is public after the instance is published.
+
+```graphql
+createScenario(input: CreateScenarioInput!): CreateScenarioPayload   # Scenario | OperationInfo
+updateScenario(id: UUID!, input: UpdateScenarioInput!): UpdateScenarioPayload
+deleteScenario(id: UUID!): OperationInfo
+```
+
+| Mutation | Input | Rules |
+|---|---|---|
+| `createScenario` | `name`, `id?` (UUID), `description?`, `kind?`, `allActionsEnabled`, `isSelectable`, `copyFrom?` (UUID) | `kind` is `baseline`, `progress_tracking` or absent, and a role already held is refused. A role sets the identifier; otherwise there is none. `copyFrom` copies the source's named values from the effective spec, so the copy stays sparse. |
+| `updateScenario` | `name`, `description`, `allActionsEnabled`, `isSelectable`, each a `Maybe` | `kind` and the identifier cannot be changed. A template scenario is refused. |
+| `deleteScenario` | | Refused for the default scenario and for template scenarios. Refused while a page block or a visualization refers to it, with the list. |
+
+Further rules:
+
+- `name` and `description` are written for the request's locale with `_merged_i18n_string`,
+  as action group names are. The other languages are kept.
+- The mutations return the scenario from the rebuilt draft runtime. `ScenarioType` has
+  fields that need a context (`isActive`), and this also shows that the model still loads.
+- An instance whose spec has no scenarios runs on a `default` scenario the loader invents.
+  `createScenario` writes that default into the spec first. Otherwise the new scenario would
+  be the only one and the instance would fail to load.
+- Deleting the baseline is allowed when no node uses `baseline_values` and no
+  `ScenarioImpactNode` exists. The check is a search for the function and the class, not for
+  an id.
+- `UpdateScenarioInput.parameter_overrides` is removed.
+
+`setInstanceParameter` keeps its `scenarioId` string argument and gains resolution by UUID
+through the same lookup. Its `next(...)` without a default on non-template instances becomes
+a validation error.
+
+## Order of work
+
+Each step can be merged on its own.
+
+1. **Roles.** `Context.scenario_for`, the call sites, `baseline_values`, the YAML rewrites,
+   removal of the unused classes and the parameter. No spec change; `cork-nzc` is synced
+   on deployment. `test_instance --compare` over all instances must show no change.
+2. **Spec change,** one snapshot version: `uuid`, optional identifier, explicit `kind`,
+   removal of `actual_historical_years`,
+   the identifier `default` for the default scenario, `scenario_overrides`, the role-count
+   validation, and the upgrader for all of them. The same rename goes into
+   `mainz-bisko.yaml`, `mainz-dev.yaml`, `hollywood.yaml` and `sedona.yaml`. `mainz-bisko`
+   is published, so it needs publishing again afterwards.
+   `compose_instance_spec` and `set_scenario_parameter` move to the override list.
+   `sync_instance_to_db --all-db`, then `test_instance`.
+3. **Mutations and tests.**
+4. **UI.**
+
+## Tests
+
+With `PathsTestClient`, on a plain database-sourced instance and a template-derived one:
+
+- create, update and delete round trip, with the change log entries;
+- create from a name alone: the scenario activates, appears in a scenario-comparison
+  visualization and survives an export and import;
+- `copyFrom` copies effective values, including template ones, and a later change to the
+  source does not reach the copy;
+- refusals: a second baseline, kind `default` or `custom`, deleting
+  the default scenario, deleting a scenario a page block names, any change to a template
+  scenario, any change while the instance is locked;
+- `setInstanceParameter` on a scenario created through `createScenario`, by UUID;
+- the upgrader: a stored v19 spec with an inferred baseline, an override entry and a default
+  scenario under another identifier loads to the same outputs.
 
 ## Open questions
 
-1. **When does `feat/data-studio-backend` merge?** That decides whether this branches from
-   it or waits.
-2. **Template scenarios on a derived instance:** can a municipality rename one, change its
-   flags or hide it (`isSelectable: false`), or only override its parameter values? The
-   merge currently ignores everything except `param_values`. Allowing more means extending
-   the override entry and `compose_instance_spec`.
-3. **Was an API already planned for the stubs?** If the stub signatures reflect a
-   frontend contract, the move under `instanceEditor` needs agreeing with the UI side.
-4. **`actual_historical_years`:** should the editor expose it, or is it framework territory?
-5. **Formula storage,** raised by the new `setFormula` editor mutation. A node created by
-   the editor with kind `FORMULA` keeps its formula in `FormulaConfig.formula`, which the
-   runtime never reads. The runtime reads the `formula` parameter. `setFormula` currently
-   writes both. Which one should be canonical? `FormulaConfig` fits better if a formula is
-   node structure rather than a value scenarios may set.
+1. **Reordering.** The order of `spec.scenarios` is the order of the scenario selector, and
+   a scenario created in the editor is appended. Moving one needs a mutation, which could
+   take `previousSibling` / `nextSibling` as the action-group mutations do.
+   *Recommendation:* after the first version.
+2. **Where the observed years go.** A field on the instance type is the proposal; its name
+   and whether it belongs to the framework configuration are open.
