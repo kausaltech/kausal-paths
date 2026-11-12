@@ -203,9 +203,11 @@ def validate_scenarios(scenarios: list[Scenario]) -> None:
     """Check that no two scenarios share a UUID, an identifier or a role."""
     seen: set[str] = set()
     for scenario in scenarios:
-        keys = [f'UUID {scenario.uuid}', f'identifier "{scenario.id}"']
+        keys = [f'UUID {scenario.uuid}']
+        # A role fixes the identifier, so of the two the role is the clash worth naming.
         if scenario.kind is not None:
             keys.append(f'role "{scenario.kind.value}"')
+        keys.append(f'identifier "{scenario.id}"')
         for key in keys:
             if key in seen:
                 raise ValueError(f'More than one scenario has the {key}')

@@ -3,8 +3,7 @@
 *Produced by Claude Opus 5.5 on 2026-11-06; rewritten by Claude Fable 5.2 on 2026-11-12.*
 *Responsible: Jouni Tuomisto.*
 
-Status: **steps 1 and 2 are implemented** (12 November 2026); the mutations (step 3) and the
-UI (step 4) are not. The decisions in *Decided* were made in review on 12 November 2026.
+Status: **steps 1 to 3 are implemented** (12 November 2026); the UI (step 4) is not. The decisions in *Decided* were made in review on 12 November 2026.
 *What was built* records where the implementation differs from the design below. The
 *Where things stand* section describes the code before step 1.
 
@@ -291,6 +290,22 @@ Where it differs from the design above, or adds to it:
   deprecated. See *Observed years* at the end.
 - **`baseline_values` does not use the baseline-values cache.** It evaluates through the edge
   to the formula node, as `output_with_scenario` did.
+
+Step 3, the mutations, as designed, with these additions:
+
+- **Every refusal comes back in the payload** as `OperationInfo`, not as a GraphQL error.
+- **`allActionsEnabled` is optional on create** and defaults to the flag of the scenario
+  copied from. A copy also names the `enabled` value of each action its flag would switch
+  the other way, which is what makes a copy of the default scenario compute the same.
+- **A copy of the default scenario leaves out what the default names,** since those values
+  are every scenario's starting point already.
+- **On an instance that follows a template, a copy is refused** when it would take a value
+  the framework controls, naming the parameters. A local scenario cannot set those.
+- **`allActionsEnabled` is refused on the default scenario,** where nothing reads it.
+- **References by UUID follow a copy of the instance:** in node visualizations when the
+  export is rekeyed, and in page blocks in `copy_instance`.
+- **The reference check before a delete** reads the instance's pages as they are live. A
+  reference that exists only in an unpublished page draft is not seen.
 
 Consequences to know about when deploying:
 

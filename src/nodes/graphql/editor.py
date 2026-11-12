@@ -59,7 +59,7 @@ from datasets.validation import InstanceDatasetValidationError
 from frameworks.catalogue import dimension_scopes, schema_scopes
 from frameworks.models import Framework
 from frameworks.submission_schema import SubmissionMutations
-from nodes import inventory_years
+from nodes import inventory_years, scenario_editing
 from nodes.actions.simple import AdditiveAction
 from nodes.change_ops import gql_change_operation, record_change
 from nodes.constraints.validation import BindingChange, InstanceConstraintError
@@ -92,6 +92,7 @@ from nodes.models import (
 from nodes.node import Node
 from nodes.node_layouts import InheritedNodeLayout, clear_inherited_node_layouts, set_inherited_node_layouts
 from nodes.parameter_values import set_scenario_parameter
+from nodes.scenario import Scenario, ScenarioKind
 from nodes.template_graph import replace_input_port_bindings, upgrade_template_instance
 from nodes.units import unit_registry
 from nodes.value_validation import InstanceValueValidationError
@@ -712,23 +713,43 @@ def _resolve_create_edge_nodes(ic: InstanceConfig, input: CreateEdgeInput) -> tu
     return from_node, to_node
 
 
-@sb.input
+@sb.input(
+    description=(
+        'A scenario is created from a name. It gets no identifier, unless it takes a role, and is '
+        'known by its UUID. Its parameter values are set with `setInstanceParameter`.'
+    ),
+)
 class CreateScenarioInput:
-    instance_id: sb.ID
-    identifier: str
     name: str
-    kind: str = ''
-    all_actions_enabled: bool = False
+    id: UUID | None = sb.field(default=None, description='Optional UUID for the new scenario.')
+    description: str | None = None
+    kind: ScenarioKind | None = sb.field(
+        default=None,
+        description='The role the scenario takes: BASELINE or PROGRESS_TRACKING, when the instance has none yet.',
+    )
+    all_actions_enabled: bool | None = sb.field(
+        default=None,
+        description=(
+            'Whether an action the scenario does not name is enabled. '
+            'Defaults to the value of the scenario copied from, or else to false.'
+        ),
+    )
+    is_selectable: bool = True
+    copy_from: UUID | None = sb.field(
+        default=None,
+        description=(
+            'A scenario whose parameter values the new one starts with. They are copied once: '
+            'the new scenario does not follow later changes to it.'
+        ),
+    )
 
 
 @sb.input
 class UpdateScenarioInput:
-    scenario_id: sb.ID
-    name: str | None = sb.UNSET
-    description: str | None = sb.UNSET
-    kind: str | None = sb.UNSET
-    all_actions_enabled: bool | None = sb.UNSET
-    parameter_overrides: sb.scalars.JSON | None = sb.UNSET
+    name: Maybe[str]
+    description: Maybe[str | None]
+    all_actions_enabled: Maybe[bool]
+    is_selectable: Maybe[bool]
 
 
 @sb.input
@@ -864,12 +885,6 @@ class EdgePayload:
     edge: NodeEdgeType | None = None
 
 
-@sb.type(name='ModelScenarioPayload')
-class ScenarioPayload:
-    ok: bool
-    scenario: ScenarioType | None = None
-
-
 @sb.type(name='ModelDeletePayload')
 class DeletePayload:
     ok: bool
@@ -965,6 +980,20 @@ def _persist_action_groups(ic: InstanceConfig, groups: list[ActionGroup]) -> Non
 
 def _invalidate_action_group_runtime(info: gql.Info, ic: InstanceConfig) -> None:
     info.context.invalidate_runtime_instance(ic, source=PreferredInstanceSource.DRAFT)
+
+
+def _scenario_snapshot(scenario: Scenario) -> dict[str, Any]:
+    return scenario.model_dump(mode='json')
+
+
+def _runtime_scenario(info: gql.Info, ic: InstanceConfig, scenario: Scenario) -> Scenario:
+    """Return a stored scenario as the rebuilt draft runtime has it, which shows the draft still loads."""
+    info.context.invalidate_runtime_instance(ic, source=PreferredInstanceSource.DRAFT)
+    instance = info.context.require_instance(ic, source=PreferredInstanceSource.DRAFT, refresh=True)
+    runtime = instance.context.find_scenario(scenario.uuid)
+    if runtime is None:
+        raise GraphQLError(f'Scenario "{scenario.uuid}" not found in runtime instance "{ic.identifier}"')
+    return runtime
 
 
 def _generated_port_id(node_identifier: str, direction: str, key: str) -> UUID:
@@ -3087,20 +3116,106 @@ class InstanceEditorMutation:
             )
         return _resolve_model_instance(info, ic, refresh=True)
 
-    @gql.mutation(description='Create a new scenario')
-    @staticmethod
-    def create_scenario(info: gql.Info, input: CreateScenarioInput) -> ScenarioType:
-        raise GraphQLError('Scenario mutations not yet implemented')
+    # -- Scenario mutations -------------------------------------------------
 
-    @gql.mutation(description='Update a scenario')
+    @gql.mutation(description='Create a scenario in this instance.', graphql_type=ScenarioType)
     @staticmethod
-    def update_scenario(info: gql.Info, input: UpdateScenarioInput) -> ScenarioType:
-        raise GraphQLError('Scenario mutations not yet implemented')
+    def create_scenario(info: gql.Info, root: sb.Parent[Me], input: CreateScenarioInput) -> Scenario:
+        ic = root.instance
+        with gql_change_operation(info, ic, action='scenario.create'):
+            ic.refresh_from_db(fields=['spec'])
+            scenarios = scenario_editing.own_scenarios(ic)
+            param_values: dict[str, Any] = {}
+            all_actions_enabled = input.all_actions_enabled
+            if input.copy_from is not None:
+                context = info.context.require_instance(ic, source=PreferredInstanceSource.DRAFT, refresh=True).context
+                param_values, all_actions_enabled = scenario_editing.copied_param_values(
+                    ic, context, input.copy_from, all_actions_enabled
+                )
+            try:
+                scenario = Scenario(
+                    uuid=input.id or uuid4(),
+                    name=_merged_i18n_string(None, input.name, ic.primary_language),
+                    description=(
+                        _merged_i18n_string(None, input.description, ic.primary_language) if input.description else None
+                    ),
+                    kind=input.kind,
+                    all_actions_enabled=bool(all_actions_enabled),
+                    is_selectable=input.is_selectable,
+                    param_values=param_values,
+                )
+            except PydanticValidationError as exc:
+                raise ValidationError(str(exc)) from exc
+            scenario_editing.check_new_scenario(ic, scenario, scenarios)
+            scenario_editing.persist_scenarios(ic, [*scenarios, scenario])
+            record_change(
+                ic, action='scenario.create', before=None, after=_scenario_snapshot(scenario), target_uuid=scenario.uuid
+            )
+        return _runtime_scenario(info, ic, scenario)
 
-    @gql.mutation(description='Delete a scenario')
+    @gql.mutation(description='Update a scenario of this instance, selected by UUID.', graphql_type=ScenarioType)
     @staticmethod
-    def delete_scenario(info: gql.Info, scenario_id: sb.ID) -> None:
-        raise GraphQLError('Scenario mutations not yet implemented')
+    def update_scenario(
+        info: gql.Info,
+        root: sb.Parent[Me],
+        id: Annotated[UUID, sb.argument(description='UUID of the scenario to update.')],
+        input: UpdateScenarioInput,
+    ) -> Scenario:
+        ic = root.instance
+        with gql_change_operation(info, ic, action='scenario.update'):
+            ic.refresh_from_db(fields=['spec'])
+            scenarios = scenario_editing.own_scenarios(ic)
+            before = scenario_editing.require_own_scenario(ic, scenarios, id)
+            scenario = before.model_copy(deep=True)
+            try:
+                if is_maybe_set(input.name):
+                    scenario.name = _merged_i18n_string(scenario.name, input.name.value, ic.primary_language)
+                if is_maybe_set(input.description):
+                    description = input.description.value
+                    scenario.description = (
+                        _merged_i18n_string(scenario.description, description, ic.primary_language) if description else None
+                    )
+                if is_maybe_set(input.all_actions_enabled):
+                    if scenario.default:
+                        # The default scenario's actions take their declared values, not this flag.
+                        raise ValidationError("The default scenario does not use this flag; set the actions' own values instead")
+                    scenario.all_actions_enabled = input.all_actions_enabled.value
+                if is_maybe_set(input.is_selectable):
+                    scenario.is_selectable = input.is_selectable.value
+            except PydanticValidationError as exc:
+                raise ValidationError(str(exc)) from exc
+            scenario_editing.persist_scenarios(ic, [scenario if item.uuid == id else item for item in scenarios])
+            record_change(
+                ic,
+                action='scenario.update',
+                before=_scenario_snapshot(before),
+                after=_scenario_snapshot(scenario),
+                target_uuid=scenario.uuid,
+            )
+        return _runtime_scenario(info, ic, scenario)
+
+    @gql.mutation(description='Delete a scenario of this instance that nothing refers to, selected by UUID.')
+    @staticmethod
+    def delete_scenario(
+        info: gql.Info,
+        root: sb.Parent[Me],
+        id: Annotated[UUID, sb.argument(description='UUID of the scenario to delete.')],
+    ) -> None:
+        ic = root.instance
+        with gql_change_operation(info, ic, action='scenario.delete'):
+            ic.refresh_from_db(fields=['spec'])
+            scenarios = scenario_editing.own_scenarios(ic)
+            scenario = scenario_editing.require_own_scenario(ic, scenarios, id)
+            if scenario.default:
+                raise ValidationError('The default scenario cannot be deleted')
+            references = scenario_editing.scenario_references(ic, scenario)
+            if references:
+                raise ValidationError('Cannot delete a scenario that is still referred to by ' + ', '.join(references))
+            scenario_editing.persist_scenarios(ic, [item for item in scenarios if item.uuid != id])
+            record_change(
+                ic, action='scenario.delete', before=_scenario_snapshot(scenario), after=None, target_uuid=scenario.uuid
+            )
+        info.context.invalidate_runtime_instance(ic, source=PreferredInstanceSource.DRAFT)
 
     @gql.mutation(
         description=(

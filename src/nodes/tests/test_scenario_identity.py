@@ -58,7 +58,7 @@ def test_a_scenario_must_have_a_name() -> None:
 @pytest.mark.parametrize(
     ('second', 'message'),
     [
-        ({'kind': ScenarioKind.BASELINE}, 'identifier "baseline"'),
+        ({'kind': ScenarioKind.BASELINE}, 'role "baseline"'),
         ({'identifier': 'other'}, 'identifier "other"'),
     ],
 )

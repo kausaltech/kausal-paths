@@ -66,6 +66,39 @@ On an instance that follows a template, `spec.scenarios` holds only the scenario
 instance defines. The values it sets for the template's scenarios are
 `spec.scenario_overrides`; see [template inheritance](template-inheritance.md).
 
+## Editing scenarios
+
+The model editor changes the scenarios an instance defines with three mutations under
+`instanceEditor`: `createScenario`, `updateScenario` and `deleteScenario`. Their rules are in
+`src/nodes/scenario_editing.py`. A scenario's parameter values are set separately, with
+`setInstanceParameter`.
+
+* **A scenario is created from a name.** The editor never asks for an identifier. A scenario
+  that takes a role (`BASELINE`, `PROGRESS_TRACKING`) gets the role's identifier, and any
+  other has none.
+* **`copyFrom` copies and forgets.** The new scenario starts with the values that make it
+  compute what its source computes, and does not follow the source afterwards. A scenario
+  that follows another would be a third layer between configured defaults and named values,
+  which is where the custom-scenario bugs below came from.
+* **An action's `enabled` value needs care in a copy.** A scenario that does not name it
+  gets its own `all_actions_enabled`, except the default scenario, which gets the action's
+  declared value. So a copy of the default scenario names the actions that its flag would
+  switch the other way.
+* **The default scenario** can be renamed, but not deleted, and not replaced by another.
+  Its `all_actions_enabled` is refused, because nothing reads it at run time.
+* **A template's scenarios are not the instance's to change.** An instance that follows a
+  template can add scenarios of its own. A copy cannot take values the framework controls,
+  and says which.
+* **A scenario that something refers to is not deleted.** Pages and node visualizations
+  name a scenario by identifier or UUID; the baseline is also needed by `baseline_values`
+  and `ScenarioImpactNode`.
+* **A copy of an instance gives its scenarios new UUIDs.** References by UUID follow:
+  visualizations when the export is rekeyed (`VisualizationNodeOutput.rekey_finish`), and
+  page blocks in `copy_instance`.
+
+As with every editor change, these go to the draft and reach visitors when the instance is
+published.
+
 ## The custom scenario
 
 `CustomScenario` is the visitor's own scenario. It holds no values of its own: it

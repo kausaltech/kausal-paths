@@ -72,7 +72,7 @@ from nodes.models import InstanceConfig, InstanceHostname, NodeConfig
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 
 class DryRunRollbackError(Exception):
@@ -159,12 +159,29 @@ def rewrite_include_paths(data: Any, *, src_id: str, dest_id: str) -> list[tuple
     return copies
 
 
-def _remap_raw(block: Any, raw: Any, node_map: dict[int, int]) -> Any:  # noqa: C901, PLR0912
+def scenario_ref_map(ic_src: InstanceConfig, ic_copy: InstanceConfig) -> dict[str, str]:
     """
-    Walk a block's serialized (raw) value, remapping NodeConfig PKs.
+    Map the scenario UUIDs of the source to those of its copy, as the text a page holds.
+
+    A page names a scenario by its identifier or, when it has none, by its UUID. A database
+    copy gives every scenario a new UUID and keeps their order, so the two lists pair up.
+    Identifiers are the same in both and need no mapping.
+    """
+    source, copy = ic_src.ensure_spec().scenarios, ic_copy.ensure_spec().scenarios
+    if len(source) != len(copy):
+        return {}
+    return {str(old.uuid): str(new.uuid) for old, new in zip(source, copy, strict=True) if old.uuid != new.uuid}
+
+
+def _remap_raw(  # noqa: C901, PLR0912
+    block: Any, raw: Any, node_map: dict[int, int], scenario_map: Mapping[str, str] | None = None
+) -> Any:
+    """
+    Walk a block's serialized (raw) value, remapping NodeConfig PKs and scenario references.
 
     ``node_map`` maps source NodeConfig pk to copy NodeConfig pk; unknown
-    pks are left untouched.
+    pks are left untouched. ``scenario_map`` maps the value of a ``scenario_id``
+    field; a value it does not hold, such as an identifier, is left untouched.
     """
     if isinstance(block, NodeChooserBlock):
         if raw is None or raw == '':
@@ -180,8 +197,13 @@ def _remap_raw(block: Any, raw: Any, node_map: dict[int, int]) -> Any:  # noqa: 
             return raw
         struct_out = dict(raw)
         for name, child in block.child_blocks.items():
-            if name in struct_out:
-                struct_out[name] = _remap_raw(child, struct_out[name], node_map)
+            if name not in struct_out:
+                continue
+            value = struct_out[name]
+            if name == 'scenario_id' and scenario_map and isinstance(value, str):
+                struct_out[name] = scenario_map.get(value, value)
+            else:
+                struct_out[name] = _remap_raw(child, value, node_map, scenario_map)
         return struct_out
 
     if isinstance(block, StreamBlock):
@@ -192,7 +214,7 @@ def _remap_raw(block: Any, raw: Any, node_map: dict[int, int]) -> Any:  # noqa: 
             new_item = dict(item)
             child = block.child_blocks.get(item.get('type'))
             if child is not None:
-                new_item['value'] = _remap_raw(child, item.get('value'), node_map)
+                new_item['value'] = _remap_raw(child, item.get('value'), node_map, scenario_map)
             stream_out.append(new_item)
         return stream_out
 
@@ -204,10 +226,10 @@ def _remap_raw(block: Any, raw: Any, node_map: dict[int, int]) -> Any:  # noqa: 
             # New-format list items are {'type': 'item', 'value': ..., 'id': ...}.
             if isinstance(item, dict) and 'value' in item:
                 new_item = dict(item)
-                new_item['value'] = _remap_raw(block.child_block, item['value'], node_map)
+                new_item['value'] = _remap_raw(block.child_block, item['value'], node_map, scenario_map)
                 list_out.append(new_item)
             else:
-                list_out.append(_remap_raw(block.child_block, item, node_map))
+                list_out.append(_remap_raw(block.child_block, item, node_map, scenario_map))
         return list_out
 
     return raw
@@ -239,8 +261,8 @@ def _parse_revision_stream(raw_json: Any, *, page: Page, revision_pk: Any, field
         return None
 
 
-def remap_page_live(page: Page, node_map: dict[int, int]) -> bool:
-    """Remap node references on a (specific) page's live row. Returns True if changed."""
+def remap_page_live(page: Page, node_map: dict[int, int], scenario_map: Mapping[str, str] | None = None) -> bool:
+    """Remap node and scenario references on a (specific) page's live row. Returns True if changed."""
     from pages.models import OutcomePage
 
     changed_fields: list[str] = []
@@ -255,7 +277,7 @@ def remap_page_live(page: Page, node_map: dict[int, int]) -> bool:
         # revision content), whereas ``raw_data`` is a RawDataView that
         # ``_remap_raw`` would not recurse into.
         raw = sv.get_prep_value()
-        new_raw = _remap_raw(field.stream_block, raw, node_map)
+        new_raw = _remap_raw(field.stream_block, raw, node_map, scenario_map)
         if new_raw != raw:
             setattr(page, field.name, field.stream_block.to_python(new_raw))
             changed_fields.append(field.name)
@@ -266,9 +288,9 @@ def remap_page_live(page: Page, node_map: dict[int, int]) -> bool:
     return True
 
 
-def remap_page_revisions(page: Page, node_map: dict[int, int]) -> int:
+def remap_page_revisions(page: Page, node_map: dict[int, int], scenario_map: Mapping[str, str] | None = None) -> int:
     """
-    Remap node references inside every revision of a (specific) page.
+    Remap node and scenario references inside every revision of a (specific) page.
 
     Revision content stores ``outcome_node`` as an int pk and each StreamField
     as a JSON string. We rewrite both in place so drafts, previews, and
@@ -292,7 +314,7 @@ def remap_page_revisions(page: Page, node_map: dict[int, int]) -> int:
             raw = _parse_revision_stream(raw_json, page=page, revision_pk=revision.pk, field_name=name)
             if raw is None:
                 continue
-            new_raw = _remap_raw(stream_block, raw, node_map)
+            new_raw = _remap_raw(stream_block, raw, node_map, scenario_map)
             if new_raw != raw:
                 content[name] = json.dumps(new_raw) if isinstance(raw_json, str) else new_raw
                 changed = True
@@ -697,6 +719,7 @@ class Command(BaseCommand):
             return
 
         node_map = self._node_pk_map(ic_src, ic_copy)
+        scenario_map = scenario_ref_map(ic_src, ic_copy)
         source_pks = set(ic_src.nodes.values_list('pk', flat=True))
         src_home = ic_src.root_page.specific
         root_node = Page.get_first_root_node()
@@ -716,13 +739,13 @@ class Command(BaseCommand):
         n_revisions = 0
         copied_pages = list(new_home.get_descendants(inclusive=True).specific())
         for page in copied_pages:
-            changed = remap_page_live(page, node_map)
-            revs = remap_page_revisions(page, node_map)
+            changed = remap_page_live(page, node_map, scenario_map)
+            revs = remap_page_revisions(page, node_map, scenario_map)
             n_revisions += revs
             if changed or revs:
                 n_pages += 1
 
-        self.stdout.write(f'  remapped node refs on {n_pages} page(s), {n_revisions} revision(s).')
+        self.stdout.write(f'  remapped node and scenario refs on {n_pages} page(s), {n_revisions} revision(s).')
 
         # Fail loudly if any copied page/revision still points at a source node
         # (e.g. an unmapped node, or a stale page referencing a removed node).

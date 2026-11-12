@@ -742,7 +742,9 @@ Wagtail page tree (including draft revisions and `InstanceSiteContent`),
 and a new `Site` — under a new identifier. Node references in copied
 pages (the `OutcomePage.outcome_node` FK and `NodeChooserBlock` PKs in
 StreamField bodies) are repointed from the source's `NodeConfig` rows to
-the copy's, on both the live rows and every copied revision.
+the copy's, on both the live rows and every copied revision. A `scenario_id`
+that names a scenario by UUID, as it does for one created in the model editor,
+is repointed to the copy's scenario in the same pass.
 
 ```bash
 # Auto mode (default): follows the source's config_source

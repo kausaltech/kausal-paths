@@ -4,7 +4,8 @@ import hashlib
 import json
 from datetime import date
 from importlib import import_module
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import ANY
 from uuid import uuid4
 
 from django.apps import apps
@@ -270,6 +271,93 @@ def test_old_formula_snapshot_is_upgraded_without_mutating_revision_content() ->
     data['spec']['scenarios'][0]['param_values']['formula_node.formula'] = '2'
     with pytest.raises(ValueError, match='changes formula'):
         InstanceSnapshot.from_serialized_data(data)
+
+
+SCENARIO_MUTATIONS = """
+mutation (
+  $id: ID!, $create: CreateScenarioInput!, $target: UUID!,
+  $withCreate: Boolean!, $withUpdate: Boolean!, $withDelete: Boolean!
+) {
+  instanceEditor(instanceId: $id) {
+    createScenario(input: $create) @include(if: $withCreate) {
+      ... on ScenarioType { uuid id kind parameterOverrides { parameterId value } }
+      ... on OperationInfo { messages { message } }
+    }
+    updateScenario(id: $target, input: {name: "Renamed"}) @include(if: $withUpdate) {
+      ... on ScenarioType { uuid name }
+      ... on OperationInfo { messages { message } }
+    }
+    deleteScenario(id: $target) @include(if: $withDelete) { messages { message } }
+  }
+}
+"""
+
+
+def test_scenario_mutations_change_local_scenarios_and_leave_the_templates_alone(
+    municipal: tuple[InstanceConfig, InstanceConfig, User],
+    client: Client,
+) -> None:
+    template, municipality, user = municipal
+    client.force_login(user)
+    gql = PathsTestClient(client)
+    gql.set_instance(municipality)
+    default, weather = template.ensure_spec().scenarios
+
+    def run(operation: str, target: object = default.uuid, **create: object) -> dict[str, Any]:
+        variables = {
+            'id': municipality.identifier,
+            'create': {'name': 'Local', **create},
+            'target': str(target),
+            **{f'with{name}': name.lower() == operation for name in ('Create', 'Update', 'Delete')},
+        }
+        return gql.query_data(SCENARIO_MUTATIONS, variables=variables)['instanceEditor'][f'{operation}Scenario']
+
+    # A local scenario starts from a template scenario's values and can take a role the template leaves free.
+    copy = run('create', copyFrom=str(weather.uuid))
+    assert copy['parameterOverrides'] == [{'parameterId': 'weather_correction', 'value': True}]
+    assert run('create', name='Business as usual', kind='BASELINE')['id'] == 'baseline'
+    municipality.refresh_from_db()
+    spec = municipality.ensure_spec()
+    assert [(str(s.uuid), s.identifier) for s in spec.scenarios] == [(copy['uuid'], None), (ANY, 'baseline')]
+    assert spec.scenario_overrides == []
+    effective = [s.id for s in build_instance_snapshot(municipality).spec.scenarios]
+    assert effective == ['default', 'weather', copy['uuid'], 'baseline']
+
+    # The template's scenarios are not the instance's to change, and their identifiers and roles are taken.
+    for operation in ('update', 'delete'):
+        assert 'belongs to the template' in run(operation)['messages'][0]['message']
+    assert 'UUID' in run('create', id=str(weather.uuid))['messages'][0]['message']
+
+    assert run('update', copy['uuid'])['name'] == 'Renamed'
+    assert run('delete', copy['uuid']) is None
+    municipality.refresh_from_db()
+    assert [s.identifier for s in municipality.ensure_spec().scenarios] == ['baseline']
+
+
+def test_a_local_scenario_cannot_copy_values_the_framework_controls(
+    municipal: tuple[InstanceConfig, InstanceConfig, User],
+    client: Client,
+) -> None:
+    template, municipality, user = municipal
+    template.ensure_spec().scenarios[1].param_values['fixed_factor'] = 4
+    template.save(update_fields=['spec'])
+    template.invalidate_cache()
+    upgrade_template_instance(municipality, publish_template_instance(template))
+    client.force_login(user)
+    gql = PathsTestClient(client)
+    gql.set_instance(municipality)
+    variables = {
+        'id': municipality.identifier,
+        'create': {'name': 'Local', 'copyFrom': str(template.ensure_spec().scenarios[1].uuid)},
+        'target': str(uuid4()),
+        'withCreate': True,
+        'withUpdate': False,
+        'withDelete': False,
+    }
+    payload = gql.query_data(SCENARIO_MUTATIONS, variables=variables)['instanceEditor']['createScenario']
+    assert 'controlled by the framework: fixed_factor' in payload['messages'][0]['message']
+    municipality.refresh_from_db()
+    assert municipality.ensure_spec().scenarios == []
 
 
 def test_parameter_mutation_authentication_and_audit(

@@ -21,6 +21,8 @@ from nodes.node import Node
 if TYPE_CHECKING:
     from pydantic import ValidationInfo
 
+    from paths.rekey import Rekeying
+
     from common.polars import PathsDataFrame
     from nodes.context import Context
     from nodes.metric import DimensionalMetric
@@ -129,6 +131,20 @@ class VisualizationNodeOutput(VisualizationEntry):
     """The id of the node output metric to use. If not provided, the node's default output metric is used."""
 
     _node: Node | None = PrivateAttr(default=None)
+
+    def rekey_finish(self, original: Self, rekeying: Rekeying) -> Self:
+        """
+        Follow the scenarios named here into a copy, which gives them new UUIDs.
+
+        A scenario is named by its identifier or, when it has none, by its UUID. Both are text
+        here, so the rekeying does not see the UUID as a reference.
+        """
+        if not self.scenarios:
+            return self
+        owned = rekeying.owned.get('scenario', set())
+        renamed = {str(old): str(new) for old, new in rekeying.mapping.items() if old in owned}
+        scenarios = [renamed.get(scenario, scenario) for scenario in self.scenarios]
+        return self if scenarios == self.scenarios else self.model_copy(update={'scenarios': scenarios})
 
     @property
     def node(self) -> Node:
