@@ -288,7 +288,7 @@ Where it differs from the design above, or adds to it:
   first.
 - **The observed years have no field on the instance yet.** `Scenario.actual_historical_years`
   is gone from the spec, and `ScenarioType.actualHistoricalYears` is derived and marked
-  deprecated. See open question 2.
+  deprecated. See *Observed years* at the end.
 - **`baseline_values` does not use the baseline-values cache.** It evaluates through the edge
   to the formula node, as `output_with_scenario` did.
 
@@ -297,9 +297,11 @@ Consequences to know about when deploying:
 - **`hollywood` and `sedona` lose their baseline.** Their single scenario is now `default`
   only, so baseline values are not generated and metrics carry no baseline series. It was
   identical to the default series.
-- **The renamed default scenarios lose translations keyed by the old identifier.** The
-  instance-translation paths name a scenario by its identifier, so `mainz-bisko`, `mainz-dev`,
-  `hollywood` and `sedona` get a new, untranslated unit for the default scenario's name.
+- **The renamed default scenarios get a new translation unit.** The translated names are in
+  the spec and are not affected. The instance-translation pipeline addresses a scenario's
+  name by its identifier, so for `mainz-bisko`, `mainz-dev`, `hollywood` and `sedona` the next
+  extraction emits the default scenario's name under a new path, with its existing
+  translations, and a bundle exported before the rename no longer matches that unit.
 - **A visitor's stored custom base** that names a renamed default falls back to the default
   scenario, which is the same scenario.
 - **`cork-nzc`** needs `sync_instance_to_db cork-nzc` in the deployment of step 1.
@@ -333,6 +335,28 @@ With `PathsTestClient`, on a plain database-sourced instance and a template-deri
    a scenario created in the editor is appended. Moving one needs a mutation, which could
    take `previousSibling` / `nextSibling` as the action-group mutations do.
    *Recommendation:* after the first version.
-2. **Where the observed years go.** A field on the instance type is the proposal; its name
-   and whether it belongs to the framework configuration are open. Until it exists the UI
-   keeps reading the deprecated scenario field.
+
+## Observed years: a separate piece of work
+
+Decided on 12 November 2026: the observed years get no field on the instance. Whether a value
+was observed is provenance of the value, and it belongs with the qualifiers that already travel
+with values (`src/common/qualifiers.py`, [`metric-dataframe.md`](../architecture/metric-dataframe.md)).
+
+- Today the per-metric years come from `Node.get_measure_datapoint_years()`, a walk up the
+  input graph that skips action nodes and two hard-coded node ids. Its own `FIXME` asks for a
+  "datapoint metadata" column.
+- The flags it reads, `ObservedDataPoint` and `FromMeasureDataPoint`
+  (`src/frameworks/datasets.py`), are dropped where the values leave the dataset node
+  (`src/nodes/gpc.py`). Turning them into a qualifier there lets the existing propagation carry
+  them, and each node's output then says which years have observed cells.
+- The built-in `reported` qualifier is not the same thing: a provider default counts as
+  reported. This needs a qualifier of its own, or a provenance with more than two states
+  (observed, default, interpolated).
+- An instance-wide set of years, if something needs one, belongs to a materialized form of the
+  instance: regenerated when something it depends on changes, and stored with a published
+  revision. The stored submission indicators follow that pattern. Here the trigger must include
+  data writes, because a city entering a data point changes the observed years without changing
+  the model.
+
+Until that exists, `ScenarioType.actualHistoricalYears` stays, derived as before and deprecated.
+It needs a plan of its own.
