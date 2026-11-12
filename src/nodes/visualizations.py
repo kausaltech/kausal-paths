@@ -177,7 +177,7 @@ class VisualizationNodeOutput(VisualizationEntry):
         if ctx is None or scenarios is None:
             return scenarios
         for scenario_id in scenarios:
-            if scenario_id not in ctx.context.scenarios:
+            if ctx.context.find_scenario(scenario_id) is None:
                 raise ValueError(f'Scenario with id {scenario_id} not found')
         return scenarios
 

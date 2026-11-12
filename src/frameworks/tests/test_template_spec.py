@@ -81,8 +81,8 @@ def municipal() -> tuple[InstanceConfig, InstanceConfig, User]:
             StringParameter(local_id='ags_number', value='00000000', is_customizable=False),
         ],
         scenarios=[
-            Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT),
-            Scenario(id='weather', name='Weather corrected', param_values={'weather_correction': True}),
+            Scenario(uuid=uuid4(), identifier='default', name='Default', kind=ScenarioKind.DEFAULT),
+            Scenario(uuid=uuid4(), identifier='weather', name='Weather corrected', param_values={'weather_correction': True}),
         ],
     )
     template = InstanceConfigFactory.create(name='Template', owner='Test owner', config_source='database', spec=spec)
@@ -182,10 +182,11 @@ def test_mutation_is_sparse_and_independent_of_visitor_customization(
     _, municipality, user = municipal
     set_scenario_parameter(municipality, 'inventory_factor', 7, user=user)
     municipality.refresh_from_db()
-    assert next(s for s in municipality.ensure_spec().scenarios if s.id == 'default').param_values == {'inventory_factor': 7}
+    assert municipality.ensure_spec().scenario_overrides[0].param_values == {'inventory_factor': 7}
     set_scenario_parameter(municipality, 'inventory_factor', 2, user=user)
     municipality.refresh_from_db()
     assert municipality.ensure_spec().scenarios == []
+    assert municipality.ensure_spec().scenario_overrides == []
     with pytest.raises(ValidationError, match='controlled by the framework'):
         set_scenario_parameter(municipality, 'fixed_factor', 8, user=user)
     with pytest.raises(ValidationError, match='permission'):
@@ -218,7 +219,7 @@ def test_upgrade_retires_meaningless_parameter_values(
     revision = publish_template_instance(template)
     upgrade_template_instance(municipality, revision)
     municipality.refresh_from_db()
-    assert 'inventory_factor' not in next(s for s in municipality.ensure_spec().scenarios if s.id == 'default').param_values
+    assert municipality.ensure_spec().scenario_overrides == []
     assert build_instance_snapshot(municipality).spec.scenarios[0].param_values == {}
 
 
@@ -233,8 +234,10 @@ def test_migration_discards_copied_declarations_and_retains_local_values(
     local = local_spec_from_template(copied, base)
     assert [p.local_id for p in local.params] == ['municipal_note']
     assert local.result_excels == []
-    assert len(local.scenarios) == 1
-    assert next(s for s in local.scenarios if s.id == 'default').param_values == {'inventory_factor': 6}
+    assert local.scenarios == []
+    assert [(o.scenario, o.param_values) for o in local.scenario_overrides] == [
+        (next(s for s in base.spec.scenarios if s.default).uuid, {'inventory_factor': 6})
+    ]
     municipality.spec = local
     municipality.save(update_fields=['spec'])
     assert [r.model_dump(mode='json') for r in build_instance_snapshot(municipality).spec.result_excels] == [
@@ -289,7 +292,7 @@ def test_parameter_mutation_authentication_and_audit(
     )
     assert data['instanceEditor']['setInstanceParameter']['id'] == municipality.identifier
     municipality.refresh_from_db()
-    assert next(s for s in municipality.ensure_spec().scenarios if s.id == 'default').param_values == {'inventory_factor': 11}
+    assert municipality.ensure_spec().scenario_overrides[0].param_values == {'inventory_factor': 11}
     assert municipality.change_operations.filter(action='instance.parameter.set', user=user).exists()
 
 
@@ -320,7 +323,7 @@ def test_data_migration_preserves_publications_and_removes_copies(
     revision.refresh_from_db()
     assert municipality.ensure_spec().params == []
     assert municipality.ensure_spec().result_excels == []
-    assert next(s for s in municipality.ensure_spec().scenarios if s.id == 'default').param_values == {'inventory_factor': 12}
+    assert municipality.ensure_spec().scenario_overrides[0].param_values == {'inventory_factor': 12}
     assert node.spec is not None
     assert node.spec.type_config == FormulaConfig(formula='1')
     assert node.spec.params == []
@@ -335,7 +338,9 @@ def test_upgrade_retires_the_local_entry_of_a_removed_scenario(
     template, municipality, user = municipal
     set_scenario_parameter(municipality, 'weather_correction', value=False, scenario_id='weather', user=user)
     municipality.refresh_from_db()
-    municipality.ensure_spec().scenarios.append(Scenario(id='local', name='Local', param_values={'weather_correction': True}))
+    municipality.ensure_spec().scenarios.append(
+        Scenario(uuid=uuid4(), identifier='local', name='Local', param_values={'weather_correction': True})
+    )
     municipality.save(update_fields=['spec'])
     template.ensure_spec().scenarios = [s for s in template.ensure_spec().scenarios if s.id != 'weather']
     template.save(update_fields=['spec'])
@@ -454,7 +459,7 @@ def test_legacy_node_values_move_to_sparse_defaults_and_formula_settings_retire(
         )
     ]
     assert migrate_inherited_node_settings(municipality.ensure_spec(), settings, base) == []
-    assert next(s for s in municipality.ensure_spec().scenarios if s.id == 'default').param_values == {'outcome.multiplier': 5}
+    assert municipality.ensure_spec().scenario_overrides[0].param_values == {'outcome.multiplier': 5}
 
 
 def test_upgrade_to_a_cyclic_draft_is_inspectable_and_repairable(
@@ -595,7 +600,7 @@ def test_restore_revision_restores_local_values_and_template_pin(
     assert municipality.template_revision_id == pinned
     assert municipality.ensure_spec().params == []
     assert municipality.ensure_spec().result_excels == []
-    assert municipality.ensure_spec().scenarios[0].param_values == {'inventory_factor': 9}
+    assert municipality.ensure_spec().scenario_overrides[0].param_values == {'inventory_factor': 9}
     local.refresh_from_db()
     extra.refresh_from_db()
     assert local.name == 'Original name'

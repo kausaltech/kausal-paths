@@ -1,18 +1,20 @@
 from contextlib import contextmanager
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
+from uuid import UUID, uuid3
 
 import strawberry as sb
-from pydantic import ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from kausal_common.i18n.pydantic import I18nBaseModel, I18nString
+from kausal_common.i18n.pydantic import I18nBaseModel, I18nString, TranslatedString
 
-from paths.identifiers import ParameterGlobalId, ScenarioIdentifier
+from paths.identifiers import ParameterGlobalId, ScenarioId, ScenarioIdentifier
+from paths.refs import ScenarioRef
 
 from params.storage import SettingStorage
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
+    from collections.abc import Generator, Iterable, Mapping
 
     from params import Parameter
 
@@ -27,20 +29,67 @@ class ScenarioKind(Enum):
     PROGRESS_TRACKING = 'progress_tracking'
 
 
+def scenario_uuid(instance_uuid: UUID, identifier: str) -> UUID:
+    """
+    Derive the UUID of a scenario that has an identifier but no stored UUID.
+
+    The YAML parser, the upgrade of stored specs and the fallback default scenario all
+    derive it the same way, so a scenario keeps its UUID across them.
+    """
+    return uuid3(instance_uuid, f'scenario:{identifier}')
+
+
+def fallback_default_scenario(instance_uuid: UUID, name: I18nString = 'Default') -> Scenario:
+    """Return the default scenario of an instance whose spec declares no scenarios."""
+    return Scenario(
+        uuid=scenario_uuid(instance_uuid, ScenarioKind.DEFAULT.value),
+        identifier=ScenarioKind.DEFAULT.value,
+        name=name,
+        kind=ScenarioKind.DEFAULT,
+    )
+
+
 class Scenario(I18nBaseModel):
+    """
+    A named set of parameter values.
+
+    A scenario is identified by its UUID. `kind` is its role: the special scenarios are
+    found by role (`Context.scenario_for`), and a scenario with a role carries the role's
+    name as its identifier. Any other scenario may have no identifier at all, as one
+    created in the model editor does; `id` then falls back to the UUID.
+    """
+
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    id: ScenarioIdentifier
+    uuid: ScenarioId
+    identifier: ScenarioIdentifier | None = None
     name: I18nString
     description: I18nString | None = None
     kind: ScenarioKind | None = None
     all_actions_enabled: bool = False
     is_selectable: bool = True
     param_values: dict[ParameterGlobalId, Any] = Field(default_factory=dict)
-    parameter_types: dict[ParameterGlobalId, str] = Field(default_factory=dict)
-    actual_historical_years: list[int] | None = None
 
     _context: 'Context | None' = PrivateAttr(default=None)
+
+    @model_validator(mode='after')
+    def _role_fixes_identifier(self) -> Self:
+        if self.kind is not None:
+            if self.identifier is None:
+                # Not an assignment: that would validate, and so recurse.
+                self.__dict__['identifier'] = self.kind.value
+            elif self.identifier != self.kind.value:
+                raise ValueError(f'The {self.kind.value} scenario must have the identifier "{self.kind.value}"')
+        # In any language: `str()` gives the active one, which a name may not have.
+        name = self.name
+        if not (any(name.all()) if isinstance(name, TranslatedString) else name) and not str(name):
+            raise ValueError('A scenario must have a name')
+        return self
+
+    @property
+    def id(self) -> str:
+        """The string this scenario is known by where one is needed: its identifier, or else its UUID."""
+        return self.identifier or str(self.uuid)
 
     @property
     def default(self) -> bool:
@@ -61,12 +110,10 @@ class Scenario(I18nBaseModel):
         """
         Years for which actual (observed) data exists.
 
-        Authored values win; a progress-tracking scenario without one derives
-        the years lazily from the framework measure datapoints, so the value
-        tracks live data instead of freezing at model build time.
+        Not a property of the scenario: it is the years that have framework measure
+        datapoints in the instance, reported through the progress-tracking scenario because
+        that is where the public UI reads it.
         """
-        if self.actual_historical_years is not None:
-            return self.actual_historical_years
         if self.kind == ScenarioKind.PROGRESS_TRACKING:
             return self.context.measure_datapoint_years
         return None
@@ -137,6 +184,130 @@ class Scenario(I18nBaseModel):
         )
 
 
+class ScenarioOverride(BaseModel):
+    """
+    The values an instance sets for a scenario it inherits from its template.
+
+    The scenario itself -- its name, role and flags -- belongs to the template. An
+    instance's own scenarios are in `InstanceModelSpec.scenarios`.
+    """
+
+    scenario: ScenarioRef
+    """The template scenario these values apply to."""
+    param_values: dict[ParameterGlobalId, Any] = Field(default_factory=dict)
+    parameter_types: dict[ParameterGlobalId, str] = Field(default_factory=dict)
+    """The type each parameter had when its value was set; a value outlives a change of type only as a dead entry."""
+
+
+def validate_scenarios(scenarios: list[Scenario]) -> None:
+    """Check that no two scenarios share a UUID, an identifier or a role."""
+    seen: set[str] = set()
+    for scenario in scenarios:
+        keys = [f'UUID {scenario.uuid}', f'identifier "{scenario.id}"']
+        if scenario.kind is not None:
+            keys.append(f'role "{scenario.kind.value}"')
+        for key in keys:
+            if key in seen:
+                raise ValueError(f'More than one scenario has the {key}')
+            seen.add(key)
+
+
+def _is_override_entry(entry: Mapping[str, Any]) -> bool:
+    name = entry.get('name')
+    if isinstance(name, dict):
+        return not any(name.values())
+    return not name
+
+
+def has_legacy_scenario_overrides(spec: Mapping[str, Any]) -> bool:
+    """Return whether a serialized pre-v20 spec holds values for scenarios of its template."""
+    legacy = spec.get('overrides')
+    if isinstance(legacy, dict) and legacy.get('scenarios'):
+        return True
+    return any('uuid' not in entry and _is_override_entry(entry) for entry in spec.get('scenarios') or [])
+
+
+def legacy_scenario_uuids(spec: Mapping[str, Any], instance_uuid: UUID) -> dict[str, UUID]:
+    """
+    Map the identifiers a serialized spec's scenarios had before v20 to their UUIDs.
+
+    This is how the values an instance set for a template scenario, which named it by
+    identifier, find it again. The spec may be of any version and is not changed.
+    """
+    upgraded = {'scenarios': [dict(entry) for entry in spec.get('scenarios') or []]}
+    result = upgrade_scenarios_v20(upgraded, instance_uuid)
+    for entry in upgraded['scenarios']:
+        if entry.get('identifier'):
+            result[entry['identifier']] = UUID(str(entry['uuid']))
+    if not upgraded['scenarios']:
+        result[ScenarioKind.DEFAULT.value] = scenario_uuid(instance_uuid, ScenarioKind.DEFAULT.value)
+    return result
+
+
+def upgrade_scenarios_v20(  # noqa: C901
+    spec: dict[str, Any], instance_uuid: UUID, *, template_scenarios: Mapping[str, UUID] | None = None
+) -> dict[str, UUID]:
+    """
+    Bring the scenarios of a serialized instance spec to snapshot schema v20, in place.
+
+    - Each scenario gets a UUID, derived from the instance and its identifier.
+    - `id` becomes the optional `identifier`.
+    - The role inferred from the identifier is written out as `kind`.
+    - The default scenario is renamed to `default`, whatever it was called.
+    - `actual_historical_years`, which nothing ever set, is dropped.
+    - On an instance that follows a template, an entry without a name was never a
+      scenario but the values set for one of the template's. Those move to
+      `scenario_overrides`, keyed by the template scenario's UUID, which
+      `template_scenarios` maps from the identifier.
+
+    Running it again on upgraded data changes nothing. Return the UUID given to each
+    identifier that was upgraded, as it was before any renaming.
+    """
+    assigned: dict[str, UUID] = {}
+    scenarios: list[dict[str, Any]] = list(spec.get('scenarios') or [])
+    legacy = spec.get('overrides')
+    if isinstance(legacy, dict):
+        # The pre-v13 container for the same thing.
+        for identifier, values in (legacy.pop('scenarios', None) or {}).items():
+            scenarios.append({'id': identifier, 'name': '', **values})
+    overrides: list[dict[str, Any]] = list(spec.get('scenario_overrides') or [])
+    kept: list[dict[str, Any]] = []
+    for entry in scenarios:
+        if 'uuid' in entry:
+            kept.append(entry)
+            continue
+        original = identifier = entry.pop('id')
+        entry.pop('actual_historical_years', None)
+        parameter_types = entry.pop('parameter_types', None) or {}
+        if template_scenarios is not None and _is_override_entry(entry):
+            target = template_scenarios.get(identifier)
+            # An entry for a scenario the template no longer has holds nothing that applies.
+            if target is not None and entry.get('param_values'):
+                existing: dict[str, Any] | None = next((item for item in overrides if item['scenario'] == str(target)), None)
+                if existing is None:
+                    existing = {'scenario': str(target), 'param_values': {}, 'parameter_types': {}}
+                    overrides.append(existing)
+                existing['param_values'].update(entry['param_values'])
+                existing['parameter_types'].update(parameter_types)
+            continue
+        kind = entry.get('kind')
+        if kind is None and identifier in (ScenarioKind.BASELINE.value, ScenarioKind.PROGRESS_TRACKING.value):
+            kind = entry['kind'] = identifier
+        if kind == ScenarioKind.DEFAULT.value:
+            identifier = ScenarioKind.DEFAULT.value
+        if any(other.get('identifier') == identifier for other in kept):
+            raise ValueError(f'More than one scenario would have the identifier "{identifier}"')
+        entry['uuid'] = str(scenario_uuid(instance_uuid, identifier))
+        assigned[original] = UUID(entry['uuid'])
+        entry['identifier'] = identifier
+        kept.append(entry)
+    if 'scenarios' in spec or kept:
+        spec['scenarios'] = kept
+    if overrides:
+        spec['scenario_overrides'] = overrides
+    return assigned
+
+
 class CustomScenario(Scenario):
     """
     The user's own scenario: a stored set of parameter overrides on top of another one.
@@ -181,7 +352,7 @@ class CustomScenario(Scenario):
         base_id = self._storage.get_custom_base()
         if base_id is None:
             return self.base_scenario
-        scenario = self.context.scenarios.get(base_id)
+        scenario = self.context.find_scenario(base_id)
         if scenario is None or scenario is self:
             # A base the config no longer has, or a session that stored this scenario's
             # own id. Falling back is right: the stored overrides are still meaningful

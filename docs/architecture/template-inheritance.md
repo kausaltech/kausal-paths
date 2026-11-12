@@ -122,9 +122,12 @@ revision, set on activation and upgrade, so it always names a shape the instance
 `features`, `terms`, `theme_identifier`, and `sample_size` may be overridden directly.
 Serialization preserves explicit field presence, including individual feature and
 term fields: omission inherits, while an explicit `False`, `0`, or `None` retains
-its meaning. Local scenarios with inherited IDs contain only parameter values and
-their declared types; composition retains the template's scenario metadata. A
-scenario with a new ID is an ordinary local declaration and must have a name.
+its meaning. The values an instance sets for a template scenario are kept apart from
+its own scenarios, in `spec.scenario_overrides`: each entry names the template
+scenario by UUID and holds parameter values and their declared types. The scenario's
+name, role and flags stay the template's. `spec.scenarios` holds only the scenarios
+the instance itself defines, which are ordinary local declarations and cannot take a
+UUID, an identifier or a role the template uses.
 
 Composition returns a separate spec marked by a private runtime flag.
 `InstanceSpecField` rejects storing that object in `InstanceConfig.spec`, including
@@ -159,7 +162,7 @@ edits its target parameter and checks the target's ownership too.
 For parameter values, composition applies:
 
 1. The parameter's declared default.
-2. A municipal default stored in the local default scenario's `param_values`.
+2. A municipal default: a value in the instance's override of the template's default scenario.
 3. An explicit value in the selected scenario.
 4. An ephemeral visitor override.
 

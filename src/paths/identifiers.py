@@ -38,7 +38,9 @@ ParameterLocalId = Annotated[str, Field(pattern=LOWER_IDENTIFIER_PATTERN)]
 # Shapes share the dataset pattern so a framework can prefix its own (`bisko/end_energy`); nothing parses it.
 ShapeIdentifier = Annotated[str, Field(pattern=DATASET_IDENTIFIER_PATTERN)]
 ParameterGlobalId = Annotated[str, Field(pattern=GLOBAL_PARAMETER_ID_PATTERN)]
-ScenarioIdentifier = Annotated[str, Field(pattern=LOWER_IDENTIFIER_PATTERN)]
+SCENARIO_IDENTIFIER_PATTERN = r'^[a-z0-9_-]+$'
+"""Hyphens are allowed, so that a scenario without an identifier can be known by its UUID."""
+ScenarioIdentifier = Annotated[str, Field(pattern=SCENARIO_IDENTIFIER_PATTERN)]
 MetricIdentifier = Annotated[str, Field(pattern=MIXED_IDENTIFIER_PATTERN)]
 NodeOutputMetricIdentifier = MetricIdentifier
 NodeOutputDimensionIdentifier = DimensionIdentifier
@@ -90,6 +92,7 @@ NodeId = Annotated[UUID, Identity('node')]
 PortId = Annotated[UUID, Identity('port')]
 BindingId = Annotated[UUID, Identity('binding')]
 ActionGroupId = Annotated[UUID, Identity('action_group')]
+ScenarioId = Annotated[UUID, Identity('scenario')]
 DimensionId = Annotated[UUID, Identity('dimension')]
 DimensionCategoryId = Annotated[UUID, Identity('category')]
 DatasetId = Annotated[UUID, Identity('dataset')]

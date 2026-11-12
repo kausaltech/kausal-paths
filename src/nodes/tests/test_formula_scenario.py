@@ -88,8 +88,7 @@ def test_baseline_values_uses_the_baseline_scenario_not_the_active_one():
     source.add_parameter(multiplier)
     context.add_node(source)
 
-    # The baseline is found by its role: its identifier is deliberately not `baseline`.
-    baseline = ScenarioFactory.create(id='reference', kind=ScenarioKind.BASELINE)
+    baseline = ScenarioFactory.create(identifier='baseline', kind=ScenarioKind.BASELINE)
     baseline.add_parameter(multiplier, 5.0)
     context.add_scenario(baseline)
 

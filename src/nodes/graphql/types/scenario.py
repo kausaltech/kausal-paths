@@ -23,12 +23,25 @@ class ScenarioParameterOverrideType:
 
 @pydantic_type(model=Scenario)
 class ScenarioType:
-    id: sb.ID
+    uuid: sb.auto
     kind: sb.auto
     all_actions_enabled: bool
     is_selectable: sb.auto
 
-    @sb.field
+    @sb.field(
+        description=(
+            'The string the scenario is known by: its identifier, or its UUID when it has none. '
+            'This is what `activateScenario` and `model(scenario:)` take.'
+        ),
+    )
+    @staticmethod
+    def id(root: Scenario) -> sb.ID:
+        return sb.ID(root.id)
+
+    @sb.field(
+        description='Years that have observed data in this instance; set on the progress-tracking scenario only.',
+        deprecation_reason='This is a property of the instance, not of a scenario, and will move there.',
+    )
     @staticmethod
     def actual_historical_years(root: Scenario) -> list[int] | None:
         return root.get_actual_historical_years()
@@ -38,7 +51,7 @@ class ScenarioType:
     def name(root: Scenario) -> str:
         return str(root.name)
 
-    @sb.field
+    @sb.field(description='Same as `id`.')
     @staticmethod
     def identifier(root: Scenario) -> str:
         return root.id

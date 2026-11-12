@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Self
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import (
     BaseModel,
@@ -26,7 +26,7 @@ from paths.identifiers import ActionGroupId, ActionGroupIdentifier, InstanceId
 
 from nodes.constants import KNOWN_QUANTITIES
 from nodes.defs.shape_defs import ShapeSpec
-from nodes.scenario import Scenario
+from nodes.scenario import Scenario, ScenarioOverride, validate_scenarios
 from nodes.units import Unit
 from pages.config import OutcomePage
 from params.discover import AnyParameter
@@ -271,6 +271,9 @@ class InstanceModelSpec(I18nBaseModel):
     params: list[AnyParameter] = Field(default_factory=list)
     action_groups: list[ActionGroup] = Field(default_factory=list)
     scenarios: list[Scenario] = Field(default_factory=list)
+    """The scenarios this instance defines. One that follows a template may define none."""
+    scenario_overrides: list[ScenarioOverride] = Field(default_factory=list)
+    """The values this instance sets for scenarios it inherits from its template."""
     shapes: list[ShapeSpec] = Field(default_factory=list)
     submission_indicators: SubmissionIndicatorsSpec | None = None
     """The figures stored on a submission of this model; see `nodes.defs.indicator_defs`."""
@@ -292,11 +295,18 @@ class InstanceModelSpec(I18nBaseModel):
             if overrides.get(field) is not None:
                 data[field] = overrides[field]
         data['features'] = {**data.get('features', {}), **overrides.get('features', {})}
-        scenarios = list(data.get('scenarios', []))
-        for identifier, values in overrides.get('scenarios', {}).items():
-            scenarios.append({'id': identifier, 'name': '', **values})
-        data['scenarios'] = scenarios
+        if overrides.get('scenarios'):
+            # They are keyed by identifier, and resolving that needs the template: `upgrade_scenarios_v20`.
+            raise ValueError('Legacy scenario overrides must be upgraded before the spec is loaded')
         return data
+
+    @model_validator(mode='after')
+    def _validate_scenarios(self) -> Self:
+        validate_scenarios(self.scenarios)
+        targets = [override.scenario for override in self.scenario_overrides]
+        if len(targets) != len(set(targets)):
+            raise ValueError('More than one override for the same template scenario')
+        return self
 
     _is_composed: bool = PrivateAttr(default=False)
 
@@ -308,14 +318,11 @@ class InstanceModelSpec(I18nBaseModel):
     def serialize_definition(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         """Preserve scalar and nested-field presence across database and snapshot round trips."""
         data = handler(self)
-        # Absent layout must not change the content hash of an older pinned template.
-        if self.data_entry is None:
-            data.pop('data_entry', None)
-        # Likewise for shapes, which pinned templates published before them do not carry.
-        if not self.shapes:
-            data.pop('shapes', None)
-        if self.submission_indicators is None:
-            data.pop('submission_indicators', None)
+        # An absent layout must not change the content hash of an older pinned template. Likewise
+        # for the other fields that templates published before them do not carry.
+        for field in ('data_entry', 'shapes', 'submission_indicators', 'scenario_overrides'):
+            if not getattr(self, field):
+                data.pop(field, None)
         if self._is_composed:
             return data
         for field in ('dataset_repo', 'theme_identifier', 'sample_size'):
@@ -331,13 +338,13 @@ class InstanceModelSpec(I18nBaseModel):
                 data.pop(field, None)
         return data
 
-    def local_scenario(self, identifier: str) -> Scenario:
-        """Get or create an inherited scenario's sparse local parameter entry."""
-        scenario = next((item for item in self.scenarios if item.id == identifier), None)
-        if scenario is None:
-            scenario = Scenario(id=identifier, name='')
-            self.scenarios.append(scenario)
-        return scenario
+    def scenario_override(self, scenario: UUID) -> ScenarioOverride:
+        """Get or create this instance's values for a scenario it inherits from its template."""
+        override = next((item for item in self.scenario_overrides if item.scenario == scenario), None)
+        if override is None:
+            override = ScenarioOverride(scenario=scenario)
+            self.scenario_overrides.append(override)
+        return override
 
 
 class InstanceMetadata(I18nBaseModel):

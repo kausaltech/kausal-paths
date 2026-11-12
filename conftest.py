@@ -173,7 +173,7 @@ def default_scenario(instance: Instance, context):
 def baseline_scenario(instance: Instance):
     """Add baseline scenario but doesn't notify any nodes of its creation."""
     context = instance.context
-    scenario = ScenarioFactory.create(id='baseline', all_actions_enabled=True, kind=ScenarioKind.BASELINE)
+    scenario = ScenarioFactory.create(identifier='baseline', all_actions_enabled=True, kind=ScenarioKind.BASELINE)
     context.add_scenario(scenario)
     return scenario
 
@@ -183,7 +183,6 @@ def custom_scenario(instance: Instance):
     """Add custom scenario but doesn't notify any nodes of its creation."""
     context = instance.context
     custom_scenario = CustomScenarioFactory.create(
-        id='custom',
         name='Custom',
         base_scenario=context.get_default_scenario(),
     )

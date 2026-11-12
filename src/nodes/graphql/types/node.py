@@ -782,10 +782,11 @@ class NodeInterface(UserPermissionsMixin):
         context = root.context
         extra_scenarios: list[Scenario] = []
         for scenario_id in with_scenarios or []:
-            if scenario_id not in context.scenarios:
+            extra_scenario = context.find_scenario(scenario_id)
+            if extra_scenario is None:
                 sentry_sdk.capture_message('Scenario %s not found' % scenario_id, level='error')
                 continue
-            extra_scenarios.append(context.get_scenario(scenario_id))
+            extra_scenarios.append(extra_scenario)
 
         for kind in include_scenario_kinds or []:
             for scenario in context.scenarios.values():

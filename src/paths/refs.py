@@ -148,6 +148,8 @@ def validate_quantity_kind_ref(v: str, info: ValidationInfo) -> str:
 NodeRef = Annotated[UUID, Ref('node'), Field(description='The uuid of a node.')]
 PortRef = Annotated[UUID, Ref('port')]
 ActionGroupRef = Annotated[UUID, Ref('action_group'), AfterValidator(validate_action_group_ref)]
+ScenarioRef = Annotated[UUID, Ref('scenario')]
+"""A scenario of this instance or, in `ScenarioOverride`, of the template it follows."""
 DimensionRef = Annotated[UUID, Ref('dimension')]
 DimensionCategoryRef = Annotated[UUID, Ref('category')]
 DatasetRef = Annotated[UUID, Ref('dataset')]

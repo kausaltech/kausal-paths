@@ -63,7 +63,12 @@ def test_setup_retires_unused_passenger_input_without_deleting_historical_data(t
     spec = template.ensure_spec()
     spec.params.append(StringParameter(local_id='municipality_name', value='Düsseldorf'))
     spec.scenarios.append(
-        Scenario(id='default', name='Default', param_values={'passenger_kilometers_own.formula': 'extend_all(mileage)'})
+        Scenario(
+            uuid=uuid4(),
+            identifier='default',
+            name='Default',
+            param_values={'passenger_kilometers_own.formula': 'extend_all(mileage)'},
+        )
     )
     template.spec = spec
     template.save(update_fields=['spec'])

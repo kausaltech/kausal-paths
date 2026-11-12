@@ -52,6 +52,7 @@ from nodes.template_spec import (
     declaration_identity,
     ensure_instance_shapes,
     parameters_by_id,
+    template_scenarios,
     validate_spec_references,
 )
 from params.base import ParameterOwner
@@ -62,6 +63,8 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from nodes.defs.graph import DatasetMeta, DimensionMeta
+    from nodes.defs.instance_defs import InstanceModelSpec
+    from nodes.scenario import ScenarioOverride
     from nodes.template_settings import InheritedNodeSettings
     from params import Parameter
     from users.models import User
@@ -183,7 +186,7 @@ def resolve_template_snapshot(local: InstanceSnapshot, *, template: InstanceSnap
         update={
             'snapshot_kind': 'composed',
             'composition_errors': errors,
-            'spec': compose_instance_spec(base.spec, local.spec, nodes, errors=errors),
+            'spec': compose_instance_spec(base.spec, local.spec, nodes, base_uuid=base.metadata.uuid, errors=errors),
             'nodes': nodes,
             'bindings': bindings,
             'dimensions': _compose_dimensions(base, local),
@@ -218,32 +221,33 @@ def definition_provenance(  # noqa: C901, PLR0912
             for declaration in getattr(snapshot.spec, field):
                 identity = declaration.local_id if field == 'params' else declaration_identity(field, declaration)
                 result[f'{field}/{identity}'] = origin
-        for scenario in snapshot.spec.scenarios:
-            result.setdefault(f'scenarios/{scenario.id}', origin)
-            for identifier in scenario.param_values:
-                result[f'scenarios/{scenario.id}/param_values/{identifier}'] = origin
         for binding in snapshot.bindings:
             result[f'bindings/{binding.uuid}'] = origin
-    parameters = parameters_by_id(effective.spec, effective.nodes)
-    inherited_scenarios = {item.id for item in base.spec.scenarios}
-    for scenario in local.spec.scenarios:
-        if scenario.id not in inherited_scenarios:
-            continue
+    inherited_scenarios = {item.uuid: item for item in template_scenarios(base.spec, base.metadata.uuid)}
+    for scenario in inherited_scenarios.values():
+        result[f'scenarios/{scenario.id}'] = inherited
         for identifier in scenario.param_values:
+            result[f'scenarios/{scenario.id}/param_values/{identifier}'] = inherited
+    for scenario in local.spec.scenarios:
+        result[f'scenarios/{scenario.id}'] = own
+        for identifier in scenario.param_values:
+            result[f'scenarios/{scenario.id}/param_values/{identifier}'] = own
+    parameters = parameters_by_id(effective.spec, effective.nodes)
+    for override in local.spec.scenario_overrides:
+        original = inherited_scenarios.get(override.scenario)
+        if original is None:
+            continue
+        for identifier, value in override.param_values.items():
             parameter = parameters.get(identifier)
             valid = parameter is not None and parameter.owner != ParameterOwner.FRAMEWORK
             if valid and parameter is not None:
                 try:
-                    parameter.clean(scenario.param_values[identifier])
+                    parameter.clean(value)
                 except ParameterValidationError:
                     valid = False
-            if not valid or parameter is None or scenario.parameter_types.get(identifier, parameter.type) != parameter.type:
-                key = f'scenarios/{scenario.id}/param_values/{identifier}'
-                original = next(item for item in base.spec.scenarios if item.id == scenario.id)
-                if identifier in original.param_values:
-                    result[key] = inherited
-                else:
-                    result.pop(key, None)
+            # A value that does not apply leaves the template's own in place.
+            if valid and parameter is not None and override.parameter_types.get(identifier, parameter.type) == parameter.type:
+                result[f'scenarios/{original.id}/param_values/{identifier}'] = own
     for node in effective.nodes:
         if node.spec is None:
             continue
@@ -367,6 +371,33 @@ def publish_template_instance(
     return revision
 
 
+def _prune_scenario_values(
+    spec: InstanceModelSpec, candidate: InstanceSnapshot, old_params: dict[str, Parameter], new_params: dict[str, Parameter]
+) -> None:
+    """Drop the scenario values a new template edition leaves without meaning."""
+
+    def obsolete(identifier: str) -> bool:
+        parameter = new_params.get(identifier)
+        old = old_params.get(identifier)
+        return parameter is None or parameter.owner == ParameterOwner.FRAMEWORK or bool(old and old.type != parameter.type)
+
+    # The values set for an inherited scenario go with the scenario.
+    inherited = {scenario.uuid for scenario in template_scenarios(candidate.spec, candidate.metadata.uuid)}
+    kept: list[ScenarioOverride] = []
+    for override in spec.scenario_overrides:
+        if override.scenario not in inherited:
+            continue
+        for identifier in [identifier for identifier in override.param_values if obsolete(identifier)]:
+            override.param_values.pop(identifier)
+            override.parameter_types.pop(identifier, None)
+        if override.param_values:
+            kept.append(override)
+    spec.scenario_overrides = kept
+    for scenario in spec.scenarios:
+        for identifier in [identifier for identifier in scenario.param_values if obsolete(identifier)]:
+            scenario.param_values.pop(identifier)
+
+
 @transaction.atomic
 def upgrade_template_instance(instance: InstanceConfig, revision: Revision, *, user: User | None = None) -> None:
     """Advance a draft independently; obsolete settings are pruned, other conflicts await repair."""
@@ -404,17 +435,7 @@ def upgrade_template_instance(instance: InstanceConfig, revision: Revision, *, u
     old_params = parameters_by_id(previous.spec, previous.nodes)
     new_params = parameters_by_id(candidate.spec, candidate.nodes)
     new_params.update(parameters_by_id(spec, local_nodes))
-    # A local entry for an inherited scenario holds only values for it, so it goes with the scenario;
-    # left behind, it would read as a new local scenario without a name.
-    retired = {scenario.id for scenario in previous.spec.scenarios} - {scenario.id for scenario in candidate.spec.scenarios}
-    spec.scenarios = [override for override in spec.scenarios if override.id not in retired]
-    for override in spec.scenarios:
-        for identifier in list(override.param_values):
-            parameter = new_params.get(identifier)
-            old = old_params.get(identifier)
-            if parameter is None or parameter.owner == ParameterOwner.FRAMEWORK or (old and old.type != parameter.type):
-                override.param_values.pop(identifier)
-                override.parameter_types.pop(identifier, None)
+    _prune_scenario_values(spec, candidate, old_params, new_params)
     ensure_instance_shapes(spec, candidate.spec)
     instance.spec = spec
     instance.save(update_fields=['template_revision', 'node_settings', 'spec'])

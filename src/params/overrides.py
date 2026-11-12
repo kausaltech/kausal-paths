@@ -114,9 +114,10 @@ class ModelOverrides:
         data = session.model_copy(deep=True)
         custom = context.custom_scenario
         if self.scenario is not None:
-            if self.scenario not in context.scenarios:
+            scenario = context.find_scenario(self.scenario)
+            if scenario is None:
                 raise InvalidModelOverrideError(f"Scenario '{self.scenario}' not found")
-            data.active_scenario = self.scenario
+            data.active_scenario = scenario.id
         if self.parameters:
             values = self._cleaned_parameter_values(context)
             active = data.active_scenario

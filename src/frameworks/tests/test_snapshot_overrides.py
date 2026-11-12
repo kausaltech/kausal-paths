@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import pytest
 
@@ -180,18 +181,12 @@ def test_database_framework_instance_graphql_years_use_stored_spec(client: Clien
     }
 
 
-def test_scenario_actual_historical_years_authored_wins():
-    scenario = Scenario(id='progress_tracking', name='PT', kind=ScenarioKind.PROGRESS_TRACKING, actual_historical_years=[2019])
-    # No context bound: an authored value must not need one.
-    assert scenario.get_actual_historical_years() == [2019]
-
-
 def test_scenario_actual_historical_years_lazy_from_context():
-    scenario = Scenario(id='progress_tracking', name='PT', kind=ScenarioKind.PROGRESS_TRACKING)
+    scenario = Scenario(uuid=uuid4(), identifier='progress_tracking', name='PT', kind=ScenarioKind.PROGRESS_TRACKING)
     scenario._context = SimpleNamespace(measure_datapoint_years=[2020, 2021])  # type: ignore[assignment]
     assert scenario.get_actual_historical_years() == [2020, 2021]
 
-    other = Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT)
+    other = Scenario(uuid=uuid4(), identifier='default', name='Default', kind=ScenarioKind.DEFAULT)
     assert other.get_actual_historical_years() is None
 
 

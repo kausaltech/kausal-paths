@@ -32,6 +32,40 @@ So the thing to get right is not "name everything everywhere", it is: **a parame
 value differs between scenarios must be named by each scenario that needs a non-default
 value**, and the custom scenario's base has to be the one the visitor branched from.
 
+## Identity and roles
+
+A scenario is identified by its **UUID**, which is stored in the spec. For a scenario that
+came from YAML, or from a spec older than snapshot v20, the UUID is derived from the instance
+and the identifier (`scenario_uuid` in `src/nodes/scenario.py`), so it is the same wherever
+the scenario is read.
+
+The **identifier is optional**. `Scenario.id` is the identifier where there is one and the
+UUID otherwise, and it is what `context.scenarios` is keyed by, what the session stores and
+what the public API takes. `Context.find_scenario(ref)` accepts either, so a reference held
+in a page block or a session resolves whichever it holds.
+
+`kind` is the scenario's **role**, and the special scenarios are found by role, never by a
+literal identifier:
+
+| Role | How many | Found with |
+|---|---|---|
+| `default` | exactly one | `context.get_default_scenario()` |
+| `baseline` | at most one | `context.baseline_scenario` |
+| `progress_tracking` | at most one | `context.scenario_for(ScenarioKind.PROGRESS_TRACKING)` |
+| `custom` | exactly one, created by the loader and not in the spec | `context.custom_scenario` |
+
+A scenario with a role carries the role's name as its identifier: the default scenario is
+always `default`. What it is called for people is its name. An instance may have no baseline,
+and code that needs one says so (`Node.require_baseline_scenario()`).
+
+Inside a model, the only other scenario a node can ask for is the baseline: the formula
+function `baseline_values(input)` and `ScenarioImpactNode`. Neither holds a scenario
+identifier.
+
+On an instance that follows a template, `spec.scenarios` holds only the scenarios the
+instance defines. The values it sets for the template's scenarios are
+`spec.scenario_overrides`; see [template inheritance](template-inheritance.md).
+
 ## The custom scenario
 
 `CustomScenario` is the visitor's own scenario. It holds no values of its own: it

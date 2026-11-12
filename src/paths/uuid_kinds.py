@@ -32,6 +32,7 @@ type UuidEntity = Literal[
     'port',
     'binding',
     'action_group',
+    'scenario',
     'dimension',
     'category',
     'dataset',

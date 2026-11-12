@@ -287,7 +287,7 @@ class SBMutation:
     @sb.mutation
     def activate_scenario(self, info: gql.Info, id: sb.ID) -> ActivateScenarioResult:
         context = default_instance(info).context
-        scenario = context.scenarios.get(str(id))
+        scenario = context.find_scenario(str(id))
         if scenario is None:
             raise GraphQLError(f"Scenario '{id}' not found", graphql_error_nodes(info))
 

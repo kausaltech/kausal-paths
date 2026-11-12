@@ -676,7 +676,7 @@ class ActivateInstanceContextExtension(PathsSchemaExtension):
         assert session is not None
         session_storage = SessionStorage(instance=instance, session=session)
         stored_scenario_id = session_storage.get_active_scenario()
-        if stored_scenario_id and stored_scenario_id not in context.scenarios:
+        if stored_scenario_id and context.find_scenario(stored_scenario_id) is None:
             session_storage.set_active_scenario(None)
 
         storage: InstanceDataStorage = session_storage

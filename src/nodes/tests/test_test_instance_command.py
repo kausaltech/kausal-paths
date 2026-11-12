@@ -45,6 +45,7 @@ def make_context(instance_id: str, nodes: list[Any]) -> Context:
     ctx = SimpleNamespace(
         instance=instance,
         active_scenario=SimpleNamespace(id='default'),
+        baseline_scenario=None,
         get_outcome_nodes=lambda: nodes,
     )
     for node in nodes:
@@ -292,7 +293,7 @@ def test_check_instance_problem_policy(monkeypatch: pytest.MonkeyPatch, *, spec_
     events: list[str] = []
     ctx = SimpleNamespace(
         cache=SimpleNamespace(clear=lambda: None),
-        scenarios={},
+        baseline_scenario=None,
         run=nullcontext,
     )
     instance = cast('Instance', SimpleNamespace(id='test-instance', context=ctx, clean=lambda: events.append('clean')))

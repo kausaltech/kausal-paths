@@ -1,12 +1,12 @@
 """Compose declarations from a pinned method and sparse municipal additions and values."""
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ValidationError
 
 from nodes.defs.data_entry import ComposedDataEntrySpec, DataEntrySpec
-from nodes.scenario import Scenario, ScenarioKind
+from nodes.scenario import Scenario, ScenarioKind, fallback_default_scenario
 from params.base import ParameterOwner
 from params.param import ValidationError as ParameterValidationError
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from nodes.defs.instance_defs import InstanceModelSpec
     from nodes.defs.shape_defs import ShapeSpec
-    from nodes.instance_serialization import NodeSnapshot
+    from nodes.instance_serialization import InstanceSnapshot, NodeSnapshot
     from params import Parameter
 
 
@@ -100,15 +100,25 @@ def ensure_instance_shapes(local: InstanceModelSpec, base: InstanceModelSpec) ->
     return [shape.label for shape in added]
 
 
+def template_scenarios(base: InstanceModelSpec, base_uuid: UUID) -> list[Scenario]:
+    """Return the scenarios a template gives its instances: its own, or the default one it implies."""
+    return list(base.scenarios) or [fallback_default_scenario(base_uuid)]
+
+
+def default_template_scenario(base: InstanceSnapshot) -> Scenario:
+    """Return the default scenario a template gives its instances."""
+    return next(scenario for scenario in template_scenarios(base.spec, base.metadata.uuid) if scenario.default)
+
+
 def compose_instance_spec(  # noqa: C901, PLR0912, PLR0915
-    base: InstanceModelSpec, local: InstanceModelSpec, nodes: list[NodeSnapshot], *, errors: list[str]
+    base: InstanceModelSpec, local: InstanceModelSpec, nodes: list[NodeSnapshot], *, base_uuid: UUID, errors: list[str]
 ) -> InstanceModelSpec:
     """Build an independent effective spec, suitable for freezing in a revision."""
     if local.dataset_repo is not None:
         raise ValueError('Template-based instances cannot override dataset_repo')
     result = base.model_copy(deep=True)
-    if not result.scenarios:
-        result.scenarios = [Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT)]
+    result.scenarios = [scenario.model_copy(deep=True) for scenario in template_scenarios(base, base_uuid)]
+    result.scenario_overrides = []
     result.years = local.years.model_copy(deep=True)
     if base.data_entry is not None or local.data_entry is not None:
         if isinstance(base.data_entry, ComposedDataEntrySpec) or isinstance(local.data_entry, ComposedDataEntrySpec):
@@ -143,30 +153,35 @@ def compose_instance_spec(  # noqa: C901, PLR0912, PLR0915
         inherited = getattr(base, field)
         overrides = getattr(local, field).model_dump(mode='json', exclude_unset=True)
         setattr(result, field, type(inherited).model_validate({**inherited.model_dump(mode='json'), **overrides}))
-    shared_scenarios = {scenario.id for scenario in result.scenarios}
-    result.scenarios.extend(scenario.model_copy(deep=True) for scenario in local.scenarios if scenario.id not in shared_scenarios)
-    if any(not str(scenario.name) for scenario in result.scenarios):
-        raise ValueError('New local scenarios must have a name')
+    shared_scenarios = {scenario.uuid: scenario for scenario in result.scenarios}
+    # Assigning validates: a local scenario cannot take a UUID, an identifier or a role the template uses.
+    result.scenarios = [*result.scenarios, *(scenario.model_copy(deep=True) for scenario in local.scenarios)]
     result._is_composed = True
     parameters = parameters_by_id(result, nodes)
+    # What is to be set on which scenario: the instance's own scenarios name their values
+    # themselves, and its overrides name them for the scenarios of the template.
+    authored: list[tuple[Scenario, dict[str, Any], dict[str, str]]] = []
     for scenario in result.scenarios:
-        if scenario.id in shared_scenarios:
+        if scenario.uuid in shared_scenarios:
             continue
         for identifier in list(scenario.param_values):
             parameter = parameters.get(identifier)
             if parameter is not None and parameter.owner == ParameterOwner.FRAMEWORK:
                 errors.append(f'Scenario {scenario.id} overrides framework-owned parameter {identifier}')
                 scenario.param_values.pop(identifier)
-    for scenario in result.scenarios:
-        override = next((item for item in local.scenarios if item.id == scenario.id), None)
-        if override is None:
-            continue
-        for identifier, value in override.param_values.items():
+        authored.append((scenario, dict(scenario.param_values), {}))
+    for override in local.scenario_overrides:
+        target = shared_scenarios.get(override.scenario)
+        # Values for a scenario the template no longer has apply to nothing. Upgrade prunes them.
+        if target is not None:
+            authored.append((target, override.param_values, override.parameter_types))
+    for scenario, values, parameter_types in authored:
+        for identifier, value in values.items():
             parameter = parameters.get(identifier)
             # An obsolete override no longer has meaning. Upgrade also prunes these entries.
             if parameter is None or parameter.owner == ParameterOwner.FRAMEWORK:
                 continue
-            if override.parameter_types.get(identifier, parameter.type) != parameter.type:
+            if parameter_types.get(identifier, parameter.type) != parameter.type:
                 continue
             try:
                 cleaned = parameter.clean(value)

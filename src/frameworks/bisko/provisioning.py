@@ -38,6 +38,7 @@ from nodes.bisko_certification import CERTIFICATION_INSTANCES
 from nodes.defs.transform_def import FilterColumnOp
 from nodes.models import DatasetMaterialization, InstanceConfig, NodeInputPortBinding
 from nodes.template_graph import template_snapshot
+from nodes.template_spec import default_template_scenario
 from orgs.models import Namespace, OrganizationClass, OrganizationIdentifier
 from params.param import StringParameter
 
@@ -105,8 +106,7 @@ def _reconcile_bisko_nuts_codes(framework: Framework) -> None:
         nuts3 = municipality_nuts3(organization)
         if instance.template_revision_id is not None and not any(p.local_id == 'nuts_code' for p in spec.params):
             base = template_snapshot(instance)
-            default = next((scenario for scenario in base.spec.scenarios if scenario.default), None)
-            override = spec.local_scenario(default.id if default is not None else 'default')
+            override = spec.scenario_override(default_template_scenario(base).uuid)
             if override.param_values.get('nuts_code') == nuts3:
                 continue
             override.param_values['nuts_code'] = nuts3
@@ -265,8 +265,11 @@ def _remove_passenger_spec_references(spec: InstanceModelSpec) -> bool:
         if result.node_ids is not None and 'passenger_kilometers_own' in result.node_ids:
             result.node_ids.remove('passenger_kilometers_own')
             changed = True
-    for scenario in spec.scenarios:
-        if scenario.param_values.pop('passenger_kilometers_own.formula', None) is not None:
+    for param_values in (
+        *(scenario.param_values for scenario in spec.scenarios),
+        *(override.param_values for override in spec.scenario_overrides),
+    ):
+        if param_values.pop('passenger_kilometers_own.formula', None) is not None:
             changed = True
     return changed
 

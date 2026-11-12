@@ -3,9 +3,10 @@
 *Produced by Claude Opus 5.5 on 2026-11-06; rewritten by Claude Fable 5.2 on 2026-11-12.*
 *Responsible: Jouni Tuomisto.*
 
-Status: **proposal. Nothing here is implemented.** The decisions in *Decided* were made in
-review on 12 November 2026. The items in *Open questions* still need an answer, and each
-carries a recommendation.
+Status: **steps 1 and 2 are implemented** (12 November 2026); the mutations (step 3) and the
+UI (step 4) are not. The decisions in *Decided* were made in review on 12 November 2026.
+*What was built* records where the implementation differs from the design below. The
+*Where things stand* section describes the code before step 1.
 
 ## Goal
 
@@ -261,6 +262,55 @@ Each step can be merged on its own.
 3. **Mutations and tests.**
 4. **UI.**
 
+## What was built
+
+Steps 1 and 2, on the branch `feat/scenario-roles`. The current state is described in
+[`docs/architecture/scenarios.md`](../architecture/scenarios.md), *Identity and roles*.
+
+Where it differs from the design above, or adds to it:
+
+- **Migration `nodes.0091_scenario_identity`** rewrites the drafts and also every published
+  revision, and restamps the template hash that a dependant's revision records. The change
+  alters a template's content, so leaving revisions to be upgraded on read would have broken
+  every template pin.
+- **A scenario's UUID is derived** as `uuid3(instance uuid, 'scenario:<identifier>')` by the
+  YAML parser, by the migration and for the default scenario of a spec that declares none.
+  So a sync from YAML after the migration keeps the UUIDs.
+- **`parameter_types` is on `ScenarioOverride` only.** It was never written for an instance's
+  own scenarios.
+- **A copy mints new scenario UUIDs.** The UUID fields are marked `Identity('scenario')` and
+  `Ref('scenario')`, so `import_instance_copy` rekeys them like any other entity. This is
+  what makes repointing page references necessary in step 3.
+- **The legacy `overrides` container** (pre-v13) can no longer be read by `InstanceModelSpec`
+  itself, because resolving its scenario identifiers needs the template.
+  `upgrade_scenarios_v20` folds it in. No stored spec or revision in the regional databases
+  has one. Migrations 0082 and 0083, which run today's classes on old data, call the upgrade
+  first.
+- **The observed years have no field on the instance yet.** `Scenario.actual_historical_years`
+  is gone from the spec, and `ScenarioType.actualHistoricalYears` is derived and marked
+  deprecated. See open question 2.
+- **`baseline_values` does not use the baseline-values cache.** It evaluates through the edge
+  to the formula node, as `output_with_scenario` did.
+
+Consequences to know about when deploying:
+
+- **`hollywood` and `sedona` lose their baseline.** Their single scenario is now `default`
+  only, so baseline values are not generated and metrics carry no baseline series. It was
+  identical to the default series.
+- **The renamed default scenarios lose translations keyed by the old identifier.** The
+  instance-translation paths name a scenario by its identifier, so `mainz-bisko`, `mainz-dev`,
+  `hollywood` and `sedona` get a new, untranslated unit for the default scenario's name.
+- **A visitor's stored custom base** that names a renamed default falls back to the default
+  scenario, which is the same scenario.
+- **`cork-nzc`** needs `sync_instance_to_db cork-nzc` in the deployment of step 1.
+- **`mainz-bisko`** needs publishing again only if its YAML is synced; the migration already
+  rewrote its live revision.
+
+Verified on copies of the German and US regional databases from 12 November 2026:
+`test_instance --compare` against outputs stored from the code before step 1 shows no
+difference in any instance once the renamed scenarios' reference files are renamed, and
+`compare_draft_published` reports the published instances identical.
+
 ## Tests
 
 With `PathsTestClient`, on a plain database-sourced instance and a template-derived one:
@@ -284,4 +334,5 @@ With `PathsTestClient`, on a plain database-sourced instance and a template-deri
    take `previousSibling` / `nextSibling` as the action-group mutations do.
    *Recommendation:* after the first version.
 2. **Where the observed years go.** A field on the instance type is the proposal; its name
-   and whether it belongs to the framework configuration are open.
+   and whether it belongs to the framework configuration are open. Until it exists the UI
+   keeps reading the deprecated scenario field.

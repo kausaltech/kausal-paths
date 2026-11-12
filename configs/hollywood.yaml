@@ -993,6 +993,6 @@ pages:
   lead_paragraph: Greenhouse gas inventory (2019-2021) for the City of Hollywood, Florida.
 
 scenarios:
-- id: baseline
+- id: default
   name: Baseline
   default: true

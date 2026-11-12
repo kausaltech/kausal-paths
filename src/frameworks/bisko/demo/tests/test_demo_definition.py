@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
@@ -54,7 +55,7 @@ def demo() -> tuple[InstanceConfig, InstanceConfig, Dataset]:
             params=[
                 NumberParameter(local_id='untouched', value=2),
             ],
-            scenarios=[Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT)],
+            scenarios=[Scenario(uuid=uuid4(), identifier='default', name='Default', kind=ScenarioKind.DEFAULT)],
         ),
     )
     framework = FrameworkFactory.create(identifier='bisko', template_instance=template)
@@ -102,7 +103,7 @@ def demo() -> tuple[InstanceConfig, InstanceConfig, Dataset]:
 
 def test_configuration_is_sparse_and_preserves_other_local_settings(demo: tuple[InstanceConfig, InstanceConfig, Dataset]) -> None:
     template, instance, dataset = demo
-    local = instance.ensure_spec().local_scenario('default')
+    local = instance.ensure_spec().scenario_override(template.ensure_spec().scenarios[0].uuid)
     local.param_values['untouched'] = 7
     instance.ensure_spec().features.show_accumulated_effects = False
     instance.save(update_fields=['spec'])
@@ -110,7 +111,8 @@ def test_configuration_is_sparse_and_preserves_other_local_settings(demo: tuple[
     instance.refresh_from_db()
     spec = instance.ensure_spec()
     assert spec.params == []
-    assert spec.scenarios[0].param_values == {'untouched': 7}
+    assert spec.scenarios == []
+    assert spec.scenario_overrides[0].param_values == {'untouched': 7}
     assert spec.years.reference == 2000
     assert spec.years.historical == [2000, 2005]
     assert spec.years.target == 2030

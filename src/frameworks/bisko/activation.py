@@ -18,6 +18,7 @@ from nodes.defs.instance_defs import InstanceModelSpec
 from nodes.instance_serialization import DatasetMetricSource, InputBindingSnapshot, InstanceSnapshot
 from nodes.models import InputPortBindingSet, InstanceConfig
 from nodes.template_graph import ensure_own_dataset_copy, follow_template_dataset_shapes, template_snapshot
+from nodes.template_spec import default_template_scenario
 from orgs.models import Organization, OrganizationIdentifier
 from params.param import StringParameter
 
@@ -43,12 +44,12 @@ def is_valid_municipality_ags(ags: str | None) -> TypeGuard[str]:
 def _municipal_spec(snapshot: InstanceSnapshot, framework: Framework, ags: str, nuts3: str) -> InstanceModelSpec:
     spec = InstanceModelSpec(years=snapshot.spec.years.model_copy(deep=True))
     spec.features.enable_user_management = framework.enable_user_management
-    default = next((scenario for scenario in snapshot.spec.scenarios if scenario.default), None)
+    default = default_template_scenario(snapshot)
     values: dict[str, JsonValue] = {'ags_number': ags, 'lau_code': f'DE_{ags}', 'nuts_code': nuts3}
     declared_ids = {parameter.local_id for parameter in snapshot.spec.params}
     for name in values.keys() - declared_ids:
         spec.params.append(StringParameter(local_id=name, value=str(values.pop(name))))
-    override = spec.local_scenario(default.id if default is not None else 'default')
+    override = spec.scenario_override(default.uuid)
     override.param_values = values
     override.parameter_types = dict.fromkeys(values, 'string')
     return spec
@@ -143,8 +144,8 @@ def _reconcile_instance(framework: Framework, instance: InstanceConfig, ags: str
             current.params.append(parameter)
         else:
             existing.set(parameter.value, notify=False)
-    for values in spec.scenarios:
-        override = current.local_scenario(values.id)
+    for values in spec.scenario_overrides:
+        override = current.scenario_override(values.scenario)
         override.param_values.update(values.param_values)
         override.parameter_types.update(values.parameter_types)
     instance.spec = current

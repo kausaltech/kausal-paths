@@ -4,8 +4,8 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from nodes.defs.instance_defs import InstanceModelSpec
-from nodes.scenario import Scenario, ScenarioKind
-from nodes.template_spec import DECLARATION_LISTS, declaration_identity, parameters_by_id
+from nodes.scenario import ScenarioKind
+from nodes.template_spec import DECLARATION_LISTS, declaration_identity, default_template_scenario, parameters_by_id
 from params.base import ParameterOwner
 from params.param import ReferenceParameter
 
@@ -57,7 +57,8 @@ def upgrade_formula_specs_v13(  # noqa: C901, PLR0912
         for identifier, formula in formulas.items():
             if identifier in values:
                 if values[identifier] != formula:
-                    raise ValueError(f'Scenario {scenario["id"]} changes formula {identifier}; migrate it explicitly')
+                    name = scenario.get('identifier') or scenario.get('id')
+                    raise ValueError(f'Scenario {name} changes formula {identifier}; migrate it explicitly')
                 del values[identifier]
         if scenario.get('kind') == 'default':
             for identifier in list(values):
@@ -72,7 +73,8 @@ def local_spec_from_template(local: InstanceModelSpec, base: InstanceSnapshot) -
     template_global = {p.local_id: p for p in base.spec.params}
     default = next((scenario for scenario in base.spec.scenarios if scenario.kind == ScenarioKind.DEFAULT), None)
     default_values = default.param_values if default else {}
-    local_values = Scenario(id=default.id if default is not None else 'default', name='')
+    local_values: dict[str, Any] = {}
+    local_types: dict[str, str] = {}
     for parameter in local.params:
         original = template_global.get(parameter.local_id)
         if original is None:
@@ -81,19 +83,20 @@ def local_spec_from_template(local: InstanceModelSpec, base: InstanceSnapshot) -
             value = parameter.model_dump(mode='json').get('value')
             inherited = default_values.get(parameter.local_id, original.model_dump(mode='json').get('value'))
             if value != inherited:
-                local_values.param_values[parameter.local_id] = value
-                local_values.parameter_types[parameter.local_id] = parameter.type
-    if local_values.param_values and default is not None:
-        target = result.local_scenario(default.id)
-        target.param_values.update(local_values.param_values)
-        target.parameter_types.update(local_values.parameter_types)
+                local_values[parameter.local_id] = value
+                local_types[parameter.local_id] = parameter.type
+    if local_values and default is not None:
+        target = result.scenario_override(default.uuid)
+        target.param_values.update(local_values)
+        target.parameter_types.update(local_types)
+    # A copied spec holds the template's scenarios under UUIDs of its own, so they match by identifier.
     shared_scenarios = {scenario.id: scenario for scenario in base.spec.scenarios}
     for scenario in local.scenarios:
         original = shared_scenarios.get(scenario.id)
         if original is None:
             result.scenarios.append(scenario.model_copy(deep=True))
             continue
-        values = result.local_scenario(scenario.id)
+        values = result.scenario_override(original.uuid)
         for identifier, value in scenario.param_values.items():
             parameter = template_params.get(identifier)
             if identifier.endswith('.formula'):
@@ -136,7 +139,7 @@ def local_spec_from_template(local: InstanceModelSpec, base: InstanceSnapshot) -
     result.features = type(local.features).model_validate({
         field: value for field, value in local.features.model_dump().items() if value != base.spec.features.model_dump()[field]
     })
-    result.scenarios = [scenario for scenario in result.scenarios if str(scenario.name) or scenario.param_values]
+    result.scenario_overrides = [override for override in result.scenario_overrides if override.param_values]
     return result
 
 
@@ -147,9 +150,8 @@ def migrate_inherited_node_settings(
 ) -> list[InheritedNodeSettings]:
     """Move legacy node values into municipal defaults and retire redundant or obsolete settings."""
     nodes = {node.uuid: node for node in base.nodes}
-    default = next((scenario for scenario in base.spec.scenarios if scenario.default), None)
-    default_id = default.id if default is not None else 'default'
-    default_values = default.param_values if default is not None else {}
+    default = default_template_scenario(base)
+    default_values = default.param_values
     result = []
     for original in settings:
         node = nodes.get(original.node_uuid)
@@ -164,7 +166,7 @@ def migrate_inherited_node_settings(
             global_id = f'{node.identifier}.{identifier}'
             inherited = default_values.get(global_id, parameter.model_dump(mode='json').get('value'))
             if value != inherited:
-                override = local.local_scenario(default_id)
+                override = local.scenario_override(default.uuid)
                 override.param_values.setdefault(global_id, value)
                 override.parameter_types[global_id] = parameter.type
         setting.parameter_values = {}

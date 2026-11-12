@@ -83,7 +83,7 @@ from nodes.instance_serialization import (
     unified_binding_snapshots,
 )
 from nodes.node import Node, NodeMetric
-from nodes.scenario import Scenario, ScenarioKind
+from nodes.scenario import Scenario, ScenarioKind, scenario_uuid
 from nodes.shapes import ShapeResolutionError, resolve_shapes
 from nodes.simple import AdditiveNode
 from nodes.units import Unit, unit_registry
@@ -744,17 +744,24 @@ class InstanceConfigParser:
             sc = dict(sc_orig)
             name = _require_trans_string(sc, 'name', pop=True)
             params_config = sc.pop('params', [])
-            actual_historical_years = sc.pop('actual_historical_years', None)
             default = sc.pop('default', False)
             scenario_id: str = sc.pop('id')
+            # YAML has no `kind`: the default scenario is flagged, and the other roles go by identifier.
             kind: ScenarioKind | None = None
             if default:
                 kind = ScenarioKind.DEFAULT
-            elif scenario_id == 'progress_tracking':
+                if scenario_id != kind.value:
+                    raise InstanceParseError(
+                        f'The default scenario must have the identifier "default", not "{scenario_id}"; '
+                        'what it is called for people is its name'
+                    )
+            elif scenario_id == ScenarioKind.PROGRESS_TRACKING.value:
                 kind = ScenarioKind.PROGRESS_TRACKING
-            elif scenario_id == 'baseline':
+            elif scenario_id == ScenarioKind.BASELINE.value:
                 kind = ScenarioKind.BASELINE
-            scenario = Scenario(id=scenario_id, name=name, actual_historical_years=actual_historical_years, kind=kind, **sc)
+            scenario = Scenario(
+                uuid=scenario_uuid(self.instance_uuid, scenario_id), identifier=scenario_id, name=name, kind=kind, **sc
+            )
             for pc in params_config:
                 param = self._find_param(pc['id'])
                 scenario.param_values[pc['id']] = param.clean(pc['value'])

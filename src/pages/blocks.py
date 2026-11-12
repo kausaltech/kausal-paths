@@ -753,7 +753,7 @@ class DashboardCardBlock(blocks.StructBlock):
         scenario_ids = {child.value['scenario_id'] for child in values['visualizations'] if child.block_type == 'action_impact'}
         result = []
         for scenario_id in sorted(scenario_ids):
-            scenario = context.scenarios.get(scenario_id)
+            scenario = context.find_scenario(scenario_id)
             if scenario is None:
                 continue
             with scenario.override(set_active=True, isolated=True):

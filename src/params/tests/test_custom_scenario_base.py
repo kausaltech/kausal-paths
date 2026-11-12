@@ -16,10 +16,11 @@ Both now branch from the scenario that was active when the edit was made.
 """
 
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import pytest
 
-from nodes.scenario import CustomScenario, ScenarioKind
+from nodes.scenario import CustomScenario
 from nodes.tests.factories import ScenarioFactory
 from params.storage import SettingStorage
 from params.tests.factories import NumberParameterFactory
@@ -79,10 +80,10 @@ class FakeStorage(SettingStorage):
 
 @pytest.fixture
 def custom_with_storage(context: Context) -> tuple[CustomScenario, FakeStorage]:
-    other = ScenarioFactory.create(id='other', kind=ScenarioKind.BASELINE)
+    other = ScenarioFactory.create(identifier='other')
     context.add_scenario(other)
     custom = CustomScenario(
-        id='custom',
+        uuid=uuid4(),
         name='Custom',
         base_scenario=context.get_default_scenario(),
     )

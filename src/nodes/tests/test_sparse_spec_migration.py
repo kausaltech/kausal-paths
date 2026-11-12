@@ -1,6 +1,7 @@
 import importlib
 import json
 from types import SimpleNamespace
+from uuid import uuid4
 
 from django.apps import apps
 from django.db import connection
@@ -20,7 +21,13 @@ def test_sparse_migration_upgrades_raw_formula_specs_without_dropping_later_fiel
         config_source='database',
         spec=InstanceModelSpec(
             scenarios=[
-                Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT, param_values={'formula.formula': 'old capture'})
+                Scenario(
+                    uuid=uuid4(),
+                    identifier='default',
+                    name='Default',
+                    kind=ScenarioKind.DEFAULT,
+                    param_values={'formula.formula': 'old capture'},
+                )
             ]
         ),
     )
@@ -52,7 +59,11 @@ def test_sparse_migration_preserves_specs_when_a_scenario_changes_a_formula(conf
     instance = InstanceConfigFactory.create(
         name='Legacy instance',
         config_source=config_source,
-        spec=InstanceModelSpec(scenarios=[Scenario(id='alternative', name='Alternative', param_values={'formula.formula': '3'})]),
+        spec=InstanceModelSpec(
+            scenarios=[
+                Scenario(uuid=uuid4(), identifier='alternative', name='Alternative', param_values={'formula.formula': '3'})
+            ]
+        ),
     )
     node = NodeConfigFactory.create(instance=instance, identifier='formula')
     assert node.spec is not None

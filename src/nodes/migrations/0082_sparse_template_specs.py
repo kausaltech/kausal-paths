@@ -18,12 +18,13 @@ def migrate_specs(apps, schema_editor):
     from nodes.defs.instance_defs import InstanceModelSpec
     from nodes.instance_serialization import InheritedNodeSettings, InstanceSnapshot
     from nodes.legacy_specs import local_spec_from_template, migrate_inherited_node_settings, upgrade_formula_specs_v13
+    from nodes.scenario import upgrade_scenarios_v20
 
     # Historical SchemaFields still use today's Pydantic classes. Read and write
     # JSON directly so fields retired by later migrations survive until then.
     with schema_editor.connection.cursor() as cursor:
         cursor.execute(
-            'SELECT id, identifier, config_source, spec, node_settings, '
+            'SELECT id, uuid, identifier, config_source, spec, node_settings, '
             'template_revision_id, primary_language, other_languages '
             'FROM nodes_instanceconfig WHERE spec IS NOT NULL'
         )
@@ -31,6 +32,7 @@ def migrate_specs(apps, schema_editor):
     settings_adapter = TypeAdapter(list[InheritedNodeSettings])
     for (
         pk,
+        instance_uuid,
         identifier,
         config_source,
         stored_spec,
@@ -58,6 +60,10 @@ def migrate_specs(apps, schema_editor):
                 raise
             print(f'\n  {identifier}: database copy not migrated ({error}); re-sync it with sync_instance_to_db')
             continue
+        # Today's `InstanceModelSpec` reads scenarios in their v20 shape. An instance that follows a
+        # template still holds copies of its scenarios at this point, which `local_spec_from_template`
+        # turns into overrides; `0091_scenario_identity` then finds nothing left to do.
+        upgrade_scenarios_v20(spec, instance_uuid)
         local = InstanceModelSpec.model_validate(spec)
         if template_revision_id is not None:
             Revision = apps.get_model('wagtailcore', 'Revision')

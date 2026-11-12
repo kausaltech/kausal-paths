@@ -54,7 +54,7 @@ class ContextFactory(Factory[Context]):
     @staticmethod
     def post(obj: Context, create: bool, extracted, **kwargs) -> None:
         obj.instance.set_context(obj)
-        default_scenario = ScenarioFactory.create(id='default', kind=ScenarioKind.DEFAULT, all_actions_enabled=True)
+        default_scenario = ScenarioFactory.create(identifier='default', kind=ScenarioKind.DEFAULT, all_actions_enabled=True)
         obj.add_scenario(default_scenario)
         obj.activate_scenario(obj.get_default_scenario())
 
@@ -193,7 +193,8 @@ class ScenarioFactory[S: Scenario = Scenario](Factory[S]):
     class Meta:
         model = Scenario
 
-    id = Sequence(lambda i: f'scenario{i}')
+    uuid = LazyFunction(uuid4)
+    identifier = Sequence(lambda i: f'scenario{i}')
     name = TranslatedString('scenario', default_language='en')
     kind: ScenarioKind | None = None
     all_actions_enabled = False
@@ -203,6 +204,7 @@ class CustomScenarioFactory(ScenarioFactory[CustomScenario]):
     class Meta:
         model = CustomScenario
 
+    identifier = Sequence(lambda _: 'custom')
     base_scenario = SubFactory[Any, Scenario](ScenarioFactory)
 
 

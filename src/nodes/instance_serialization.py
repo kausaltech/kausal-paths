@@ -84,6 +84,7 @@ from nodes.instance_graph import node_class_for_type_config
 from nodes.legacy_port_roles import split_legacy_edge_roles
 from nodes.legacy_specs import upgrade_formula_specs_v13
 from nodes.page_snapshot import PageSnapshot, build_instance_page_snapshots
+from nodes.scenario import has_legacy_scenario_overrides, legacy_scenario_uuids, upgrade_scenarios_v20
 from nodes.snapshot_base import ModelSnapshot, apply_translated, translated_string_from_model
 
 if TYPE_CHECKING:
@@ -129,7 +130,9 @@ if TYPE_CHECKING:
 #   v18: output dimensions are an assertion on each output port; ``NodeSpec.output_dimensions``
 #        is gone, and ``OutputPortDef.dimensions`` is ``None`` when the shape is inferred.
 #   v19: legacy edges serving several declared operands have one explicit port per role.
-SNAPSHOT_SCHEMA_VERSION = 19
+#   v20: a scenario has a UUID and an optional identifier, and its role is its ``kind``; the
+#        values an instance sets for a template scenario are ``spec.scenario_overrides``.
+SNAPSHOT_SCHEMA_VERSION = 20
 
 _MARKDOWN = MarkdownIt('commonmark', {'html': True})
 
@@ -1117,6 +1120,28 @@ def split_legacy_edge_roles_v19(data: dict[str, Any]) -> None:
         data['bindings'] = [binding.model_dump(mode='json') for binding in bindings]
 
 
+def _upgrade_scenarios_v20(data: dict[str, Any]) -> None:
+    spec = data.get('spec')
+    if not isinstance(spec, dict):
+        return
+    # Before v2 the identity metadata was embedded in the spec.
+    raw_uuid = (data.get('metadata') or {}).get('uuid') or spec.get('uuid')
+    if raw_uuid is None:
+        if spec.get('scenarios'):
+            raise ValueError('Scenarios cannot be given UUIDs without the UUID of their instance')
+        return
+    template_scenarios: dict[str, UUID] | None = None
+    if data.get('template_revision_id') is not None:
+        template_scenarios = {}
+        # The instance named the template's scenarios by identifier; an export or a migration
+        # that knows the template resolves them before this runs.
+        if has_legacy_scenario_overrides(spec):
+            revision = Revision.objects.get(pk=data['template_revision_id'])
+            template = revision.content['model_snapshot']['structured']
+            template_scenarios = legacy_scenario_uuids(template.get('spec') or {}, UUID(template['metadata']['uuid']))
+    upgrade_scenarios_v20(spec, UUID(str(raw_uuid)), template_scenarios=template_scenarios)
+
+
 _SNAPSHOT_UPGRADERS: tuple[tuple[int, Callable[[dict[str, Any]], object]], ...] = (
     (3, lambda data: _upgrade_node_references_v3(data, _node_list(data))),
     (4, lambda data: _upgrade_node_metadata_v4(_node_list(data))),
@@ -1135,6 +1160,7 @@ _SNAPSHOT_UPGRADERS: tuple[tuple[int, Callable[[dict[str, Any]], object]], ...] 
     (17, _drop_dead_node_spec_fields_v17),
     (18, _move_output_dimensions_to_ports_v18),
     (19, split_legacy_edge_roles_v19),
+    (20, _upgrade_scenarios_v20),
 )
 """Upgrader ``N`` brings serialized snapshot data older than version ``N`` up to it, in place."""
 
@@ -1328,13 +1354,26 @@ class InstanceExport(BaseModel):
         instance_data = data.get('instance')
         if not isinstance(instance_data, dict):
             return cls.model_validate(data)
+        if isinstance(template_data, dict) and isinstance(instance_data.get('spec'), dict):
+            # The instance's `template_revision_id` is the exporting database's, so its values for
+            # the template's scenarios are resolved against the bundled template here.
+            instance_data = deepcopy(instance_data)
+            template_instance = template_data.get('instance') or {}
+            upgrade_scenarios_v20(
+                instance_data['spec'],
+                UUID(str(instance_data['metadata']['uuid'])),
+                template_scenarios=legacy_scenario_uuids(
+                    template_instance.get('spec') or {}, UUID(str(template_instance['metadata']['uuid']))
+                ),
+            )
         instance = InstanceSnapshot.from_serialized_data(instance_data, compose=False)
         data['instance'] = instance
         bodies = data.get('datasets') or []
         if any(body.get('schema_version', 1) < 2 for body in bodies):
             data['datasets'] = _upgrade_export_bodies(instance, bodies)
         export = cls.model_validate(data)
-        if template is not None and instance.template_content_hash is not None and instance_data.get('schema_version', 1) < 15:
+        # v15 changed the bundled dataset bodies and v20 the template's scenarios, and with them its hash.
+        if template is not None and instance.template_content_hash is not None and instance_data.get('schema_version', 1) < 20:
             # template_graph imports this module.
             from nodes.template_graph import snapshot_content_hash
 

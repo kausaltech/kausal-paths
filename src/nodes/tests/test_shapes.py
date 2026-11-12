@@ -220,7 +220,7 @@ def test_instance_spec_composition_uses_the_local_record() -> None:
     ]).shapes[0]
     local.shapes[0] = local.shapes[0].model_copy(update={'combinations': hydrogen.combinations})
 
-    composed = compose_instance_spec(base, local, [], errors=[])
+    composed = compose_instance_spec(base, local, [], base_uuid=uuid4(), errors=[])
 
     point = composed.shapes[1]
     assert point.uuid == base.shapes[1].uuid

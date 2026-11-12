@@ -44,8 +44,8 @@ def overridable_config() -> InstanceConfig:
             BoolParameter(local_id='locked', value=False, is_customizable=False),
         ],
         scenarios=[
-            Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT),
-            Scenario(id='other', name='Other', kind=ScenarioKind.BASELINE, param_values={'factor': 7.0}),
+            Scenario(uuid=uuid4(), identifier='default', name='Default', kind=ScenarioKind.DEFAULT),
+            Scenario(uuid=uuid4(), identifier='other', name='Other', param_values={'factor': 7.0}),
         ],
     )
     ic = InstanceConfigFactory.create(

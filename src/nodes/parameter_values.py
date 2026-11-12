@@ -7,9 +7,8 @@ from django.db import transaction
 
 from nodes.instance_serialization import build_instance_snapshot
 from nodes.models import InstanceConfig
-from nodes.scenario import Scenario, ScenarioKind
 from nodes.template_graph import build_local_nodes, template_snapshot
-from nodes.template_spec import parameters_by_id
+from nodes.template_spec import parameters_by_id, template_scenarios
 from params.base import ParameterOwner
 from params.param import ReferenceParameter, ValidationError as ParameterValidationError
 
@@ -36,7 +35,7 @@ def set_scenario_parameter(  # noqa: C901, PLR0912, PLR0915
         raise ValidationError('Instance is locked')
     effective = build_instance_snapshot(instance)
     scenario = (
-        next((s for s in effective.spec.scenarios if s.id == scenario_id), None)
+        next((s for s in effective.spec.scenarios if scenario_id in (s.id, str(s.uuid))), None)
         if scenario_id
         else next(
             (s for s in effective.spec.scenarios if s.default),
@@ -64,9 +63,7 @@ def set_scenario_parameter(  # noqa: C901, PLR0912, PLR0915
     spec = instance.ensure_spec()
     if instance.template_revision_id is not None:
         base = template_snapshot(instance)
-        inherited_scenario = next((s for s in base.spec.scenarios if s.id == scenario.id), None)
-        if inherited_scenario is None and not base.spec.scenarios and scenario.default:
-            inherited_scenario = Scenario(id=scenario.id, name='Default', kind=ScenarioKind.DEFAULT)
+        inherited_scenario = next((s for s in template_scenarios(base.spec, base.metadata.uuid) if s.uuid == scenario.uuid), None)
     else:
         inherited_scenario = None
     if inherited_scenario is not None:
@@ -78,7 +75,7 @@ def set_scenario_parameter(  # noqa: C901, PLR0912, PLR0915
         # Named scenarios inherit the municipal default for values they do not name.
         if not scenario.default and identifier not in inherited_scenario.param_values:
             inherited_value = parameter.serialize_value()
-        override = spec.local_scenario(scenario.id)
+        override = spec.scenario_override(scenario.uuid)
         if reset or cleaned == inherited_value:
             override.param_values.pop(identifier, None)
             override.parameter_types.pop(identifier, None)
@@ -86,9 +83,12 @@ def set_scenario_parameter(  # noqa: C901, PLR0912, PLR0915
             override.param_values[identifier] = cleaned
             override.parameter_types[identifier] = parameter.type
         if not override.param_values:
-            spec.scenarios.remove(override)
+            spec.scenario_overrides.remove(override)
     else:
-        local_scenario = next(s for s in spec.scenarios if s.id == scenario.id)
+        local_scenario = next((s for s in spec.scenarios if s.uuid == scenario.uuid), None)
+        if local_scenario is None:
+            # The default scenario an instance without declared scenarios runs on is not in its spec.
+            raise ValidationError(f'Scenario {scenario.id} is not declared in this instance')
         if reset or cleaned == parameter.serialize_value():
             local_scenario.param_values.pop(identifier, None)
         else:

@@ -108,7 +108,7 @@ pages:
     tonnage.
 
 scenarios:
-- id: baseline
+- id: default
   name: Observed inventory
   default: true
 

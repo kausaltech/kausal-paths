@@ -4946,7 +4946,7 @@ scenarios:
 # one `baseline` already carries, so what this scenario adds is district heating, commercial
 # transport and process coal -- municipal decisions (Beschlusspunkte 3-5), not federal ones,
 # which is why it is not called "beschleunigte Maßnahmen des Bundes".
-- id: zielpfad_2045
+- id: default  # The Zielpfad 2045 package. The default scenario's identifier is fixed; its name says what it is.
   default: true
   all_actions_enabled: true
   # Named by the city on 21 Oct 2026 (set in production by paths-data
@@ -5020,7 +5020,7 @@ scenarios:
   - id: knsv_vegetarische_verpflegung.selected_number
     value: 0
 
-# # The `zielpfad_2045` package above with the grid on the faster of the two statutory readings -- near
+# # The Zielpfad 2045 package (`default`) above with the grid on the faster of the two statutory readings -- near
 # # greenhouse-gas neutrality for electricity before 2035 rather than for the whole economy by
 # # 2045. It exists because Stadtratsbeschluss 0024/2021/1 aims for climate neutrality
 # # "möglichst schon 2035", and the honest answer to how much earlier that is reachable turns
@@ -5049,7 +5049,7 @@ scenarios:
 #   - id: zp_strommix_zielpfad.enabled
 #     value: true
 #   # Variant 1: near greenhouse-gas neutrality for electricity before 2035, per section 1(2) of
-#   # the Renewable Energy Sources Act. The only difference from `zielpfad_2045` is this line.
+#   # the Renewable Energy Sources Act. The only difference from `default` is this line.
 #   - id: zp_strommix_zielpfad.selected_number
 #     value: 1
 #   - id: zp_fw_mhkw_fossiler_kohlenstoff.enabled

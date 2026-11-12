@@ -10,13 +10,17 @@ from django.db import migrations, models
 def migrate_authoring_inputs(apps, schema_editor):  # noqa: C901
     from django.db.models.functions import Cast
 
+    from uuid import UUID
+
     from nodes.defs.instance_defs import InstanceModelSpec
+    from nodes.scenario import legacy_scenario_uuids, upgrade_scenarios_v20
 
     connection_alias = schema_editor.connection.alias
     InstanceConfig = apps.get_model('nodes', 'InstanceConfig')
     Revision = apps.get_model('wagtailcore', 'Revision')
     TemplatePin = apps.get_model('nodes', 'InstanceRevisionTemplatePin')
-    instances = InstanceConfig.objects.using(connection_alias).annotate(
+    # `spec` is read as JSON only: today's `InstanceModelSpec` does not load the old container.
+    instances = InstanceConfig.objects.using(connection_alias).defer('spec').annotate(
         stored_definition=Cast('spec', output_field=models.JSONField()),
     )
     for instance in instances.iterator():
@@ -41,6 +45,14 @@ def migrate_authoring_inputs(apps, schema_editor):  # noqa: C901
             for field in ('result_excels', 'pages', 'impact_overviews', 'normalizations', 'action_groups')
         ):
             raise ValueError('Explicit replacement lists require migration to additive declarations')
+        # Today's `InstanceModelSpec` reads scenarios in their v20 shape, where the values for a
+        # template's scenarios name them by UUID.
+        template_scenarios = None
+        if instance.template_revision_id is not None:
+            template = Revision.objects.using(connection_alias).get(pk=instance.template_revision_id)
+            structured = template.content['model_snapshot']['structured']
+            template_scenarios = legacy_scenario_uuids(structured.get('spec') or {}, UUID(structured['metadata']['uuid']))
+        upgrade_scenarios_v20(data, instance.uuid, template_scenarios=template_scenarios)
         spec = InstanceModelSpec.model_validate(data)
         InstanceConfig.objects.using(connection_alias).filter(pk=instance.pk).update(spec=spec)
     # Older publications were flattened, but their template pins are still

@@ -703,9 +703,9 @@ class Context:
         param.set(value)
 
     def add_scenario(self, scenario: Scenario):
-        assert scenario.id not in self.scenarios
         if scenario.kind is not None and self.scenario_for(scenario.kind) is not None:
             raise ValueError(f'Scenario {scenario.id} cannot be the {scenario.kind.value} scenario: the role is already held')
+        assert scenario.id not in self.scenarios
         scenario._context = self
         self.scenarios[scenario.id] = scenario
         for node in self.nodes.values():
@@ -716,8 +716,24 @@ class Context:
         self.add_scenario(scenario)
         self.custom_scenario = scenario
 
-    def get_scenario(self, id: str) -> Scenario:
-        return self.scenarios[id]
+    def find_scenario(self, ref: str | UUID) -> Scenario | None:
+        """
+        Return the scenario a reference names, or None.
+
+        A reference is an identifier or a UUID. `scenarios` is keyed by `Scenario.id`, which
+        is the identifier where there is one, so a scenario with both is found by either.
+        """
+        ref = str(ref)
+        scenario = self.scenarios.get(ref)
+        if scenario is not None:
+            return scenario
+        return next((scenario for scenario in self.scenarios.values() if str(scenario.uuid) == ref), None)
+
+    def get_scenario(self, ref: str | UUID) -> Scenario:
+        scenario = self.find_scenario(ref)
+        if scenario is None:
+            raise KeyError(ref)
+        return scenario
 
     def set_option(self, id: Literal['normalizer'], val: Any):
         if id == 'normalizer':

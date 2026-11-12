@@ -56,7 +56,7 @@ from nodes.models import InstanceConfig
 from nodes.node import Node, NodeErrorPhase, NodeMetric, NodeStatus, NodeStatusError
 from nodes.normalization import Normalization
 from nodes.runtime_input import RuntimeInputBinding
-from nodes.scenario import CustomScenario, Scenario, ScenarioKind
+from nodes.scenario import CustomScenario, Scenario, ScenarioKind, fallback_default_scenario, scenario_uuid
 from nodes.shapes import resolve_shapes
 from nodes.simple import AdditiveNode
 from nodes.transforms import QualifierSource
@@ -1611,25 +1611,19 @@ class InstanceLoader:
     def _snapshot_scenarios(self) -> list[Scenario]:
         """Runtime scenarios from the typed spec (param values re-cleaned like the dict path)."""
         if not self.snapshot.spec.scenarios:
-            fallback = Scenario(id='default', name=TranslatedString(_('Default')), kind=ScenarioKind.DEFAULT)
+            fallback = fallback_default_scenario(self.snapshot.metadata.uuid, TranslatedString(_('Default')))
             fallback._context = self.context
             return [fallback]
         scenarios: list[Scenario] = []
         for sc in self.snapshot.spec.scenarios:
-            kind = sc.kind
-            if kind is None:
-                if sc.id == 'progress_tracking':
-                    kind = ScenarioKind.PROGRESS_TRACKING
-                elif sc.id == 'baseline':
-                    kind = ScenarioKind.BASELINE
             scenario = Scenario(
-                id=sc.id,
+                uuid=sc.uuid,
+                identifier=sc.identifier,
                 name=sc.name,
                 description=sc.description,
-                kind=kind,
+                kind=sc.kind,
                 all_actions_enabled=sc.all_actions_enabled,
                 is_selectable=sc.is_selectable,
-                actual_historical_years=list(sc.actual_historical_years) if sc.actual_historical_years is not None else None,
             )
             scenario._context = self.context
             for param_id, value in sc.param_values.items():
@@ -1658,7 +1652,7 @@ class InstanceLoader:
             parameter.capture_default_value()
 
         custom_scenario = CustomScenario(
-            id='custom',
+            uuid=scenario_uuid(self.snapshot.metadata.uuid, ScenarioKind.CUSTOM.value),
             name=self.snapshot.spec.terms.custom_scenario or _('Custom'),
             base_scenario=default_scenario,
         )
