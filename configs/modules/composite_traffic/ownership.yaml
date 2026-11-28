@@ -1,0 +1,97 @@
+# Falling car ownership (Round 4, stage 4c, of paths-data modules/composite-traffic/docs/plan.md),
+# for the instance composite-traffic. Include it after model.yaml and rollout.yaml.
+#
+# A passenger counts only part of the car's capital cost per trip (Cap in the original model),
+# because the car is often owned anyway. Once composite traffic is reliable, some car users would
+# give up their car, and for them the whole capital cost counts. That makes the car dearer at the
+# margin, so a smaller subsidy wins over the same share of car passengers.
+#
+# The societal cost does not change: the model already counts the cars that the car trips need
+# (composite_traffic_cars_needed), so the cars left unbought are in it from the start. Only the
+# subsidies change. The mean passenger's cost per car trip (composite_traffic_passenger_cost_per_trip)
+# keeps the Cap of today, from Cost allocation.
+#
+# The subsidies come from the Monte Carlo in paths-data, which varies Cap between passengers.
+# It runs twice: with car ownership as today, and with the share car_shedding of the passengers
+# counting the full capital cost (`car_ownership`: as_today, falling). The action adds the
+# difference. It scales the difference by its own share over the one the Monte Carlo used, so a
+# changed path is followed linearly; the share in Unit costs is the one the data were computed
+# with.
+
+actions:
+
+- id: composite_traffic_car_shedding
+  name_en: Car users give up their cars
+  description_en: |
+    Once composite traffic is reliable, some car users sell their car or do not replace it. For
+    them, a car trip costs the whole car, not only its running costs, so composite traffic wins
+    them over with a smaller subsidy.
+  type: formula.FormulaAction
+  quantity: fraction
+  unit: dimensionless
+  input_datasets:
+  - id: composite_traffic/unit_costs
+    column: car_shedding
+    tags: [share]
+    filters:
+    - column: assumption_case
+      ref: composite_traffic_assumption_case
+  params:
+  - id: formula
+    value: share
+  output_nodes:
+  - id: composite_traffic_car_shedding_share
+
+nodes:
+
+- id: composite_traffic_car_shedding_share
+  name_en: Share of car users who would give up their car
+  description_en: |
+    The share of car passengers who would give up their car, or not replace it, now that
+    composite traffic is there. They count the whole cost of the car.
+  type: generic.GenericNode
+  quantity: fraction
+  unit: dimensionless
+
+- id: composite_traffic_subsidy_change_from_car_shedding
+  name_en: Change in the subsidy per trip from falling car ownership
+  description_en: |
+    Car users who would give up their car find a car trip dearer, so the subsidy needed to win
+    over the same share of car passengers falls.
+  type: formula.FormulaNode
+  quantity: unit_price
+  unit: EUR/trip
+  input_dimensions: [coverage_level, composite_fraction, trip_length, day_period]
+  output_dimensions: [coverage_level, composite_fraction, trip_length, day_period]
+  input_nodes:
+  - id: composite_traffic_car_shedding_share
+    tags: [share]
+  input_datasets:
+  - id: composite_traffic/subsidy_per_trip
+    column: subsidy_per_trip
+    tags: [falling]
+    filters:
+    - column: assumption_case
+      ref: composite_traffic_assumption_case
+    - column: car_ownership
+      value: falling
+  - id: composite_traffic/subsidy_per_trip
+    column: subsidy_per_trip
+    tags: [today]
+    filters:
+    - column: assumption_case
+      ref: composite_traffic_assumption_case
+    - column: car_ownership
+      value: as_today
+  - id: composite_traffic/unit_costs
+    column: car_shedding
+    tags: [computed]
+    filters:
+    - column: assumption_case
+      ref: composite_traffic_assumption_case
+  params:
+  - id: formula
+    # Before anyone gives up a car the computed share is 0 and so is the difference: 0/0, taken as 0.
+    value: empty_to_zero(share / computed) * (falling - today)
+  output_nodes:
+  - id: composite_traffic_subsidy_per_trip

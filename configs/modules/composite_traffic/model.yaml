@@ -33,7 +33,8 @@
 # are dimensions throughout. Two further files pick from them: `replication.yaml`, the article's
 # figures for the area a parameter chooses (instance composite-traffic-2005), and `rollout.yaml`,
 # the years 2025-2050 along a rollout path (instance composite-traffic). `automation.yaml` adds
-# driverless composite vehicles to the latter, as cost changes beside this file's nodes.
+# driverless composite vehicles to the latter, as cost changes beside this file's nodes, and
+# `ownership.yaml` falling car ownership, as a change in the subsidies.
 #
 # What the including instance must provide: the dimensions in `dimensions.yaml`, and the global
 # parameter `composite_traffic_assumption_case` (an assumption_case category); `replication.yaml`
@@ -1194,6 +1195,8 @@ nodes:
     filters:
     - column: assumption_case
       ref: composite_traffic_assumption_case
+    - column: car_ownership
+      value: as_today
 
 - id: composite_traffic_subsidies
   name_en: Subsidies needed
