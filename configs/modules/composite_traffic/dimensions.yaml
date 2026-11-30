@@ -189,3 +189,20 @@ dimensions:
     label_en: As today
   - id: falling
     label_en: Falling as car users give up their cars
+
+# The value frameworks that judge the chosen scenario (Round 6, arguments.yaml).
+- id: composite_traffic_value_framework
+  label_en: Value framework
+  categories:
+  - id: every_tonne_counts
+    label_en: Every tonne counts
+  - id: clean_air_safe_streets
+    label_en: Clean air and safe streets
+  - id: resources_well_used
+    label_en: Society's resources well used
+  - id: no_public_money
+    label_en: No public money for services that do not pay
+  - id: free_choice_of_travel
+    label_en: Free choice of how to travel
+  - id: work_for_drivers
+    label_en: Work for drivers

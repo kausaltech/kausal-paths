@@ -1,0 +1,501 @@
+# Arguments and value frameworks (Round 6 of paths-data modules/composite-traffic/docs/plan.md;
+# design and decisions in docs/arguments.md), for the instance composite-traffic. Include it
+# after rollout.yaml, automation.yaml and ownership.yaml.
+#
+# Value frameworks: each judges the scenario the visitor has chosen against no composite
+# traffic, with output_with_scenario(..., 'baseline'). A verdict is 1 (accepts) or 0 (rejects)
+# in each year for the years up to it, so its value in 2050 is the verdict over the whole
+# period. The consequences are summed over the years (CO₂, deaths, costs and subsidies all add
+# up), and compared relative to the baseline, so that rounding noise in the years before
+# composite traffic starts cannot flip a verdict. An every-year test was tried first: it rejected
+# every plan for a rise of 0.04 % in deaths in 2027-2028, when composite traffic starts downtown. cumulative() integrates over the years, so its
+# unit is a year: a count of years is compared with 0, which needs no unit.
+#
+# Arguments compute nothing (quantity `argument`); the edge only shows what each is about. They
+# will move to output-port links (kausal-paths docs/plans/argument-links-on-output-ports.md).
+# C1-C12 are claims of the 2005 article and model, each with what the model says today; N1-N5 are
+# arguments the later rounds raised.
+
+nodes:
+
+# ///// Value frameworks /////
+
+- id: composite_traffic_every_tonne_counts
+  name_en: 'Value framework "every tonne counts": is less CO₂ emitted in sum than without composite traffic?'
+  description_en: |
+    Whoever holds that every avoided tonne of CO₂ counts accepts the plan if car and composite
+    traffic emit less CO₂ than without it, summed over the years so far: the tonnes add up in
+    the atmosphere. 1 means accepted, 0 rejected. The chain is long: from the plan through trips
+    and vehicle-kilometres to emissions.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_nodes:
+  - id: composite_traffic_co2_by_year
+    tags: [co2]
+  params:
+  - id: formula
+    value: cumulative(co2 - output_with_scenario(co2, 'baseline')) / cumulative(output_with_scenario(co2, 'baseline')) < 0.000001
+  output_nodes:
+  - id: composite_traffic_verdicts
+    to_dimensions:
+    - id: composite_traffic_value_framework
+      categories: [every_tonne_counts]
+
+- id: composite_traffic_clean_air_safe_streets
+  name_en: 'Value framework "clean air and safe streets": are fewer people killed by fine particles and accidents in sum?'
+  description_en: |
+    Whoever holds that air should be clean and streets safe accepts the plan if fewer people die
+    of fine particles and in traffic accidents together than without composite traffic, summed
+    over the years so far. 1 means accepted, 0 rejected.<br/>
+    In the first years downtown, composite vehicles drive slightly more kilometres than the cars
+    they replace, and the deaths rise by a few hundredths a year. From the third year on they
+    fall clearly.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_nodes:
+  - id: composite_traffic_pm_deaths_by_year
+    tags: [pm]
+  - id: composite_traffic_accidents_by_year
+    tags: [accidents]
+  params:
+  - id: formula
+    value: >-
+      cumulative(pm + select_category(accidents, accident_type='death')
+      - output_with_scenario(pm, 'baseline') - select_category(output_with_scenario(accidents, 'baseline'), accident_type='death'))
+      / cumulative(output_with_scenario(pm, 'baseline') + select_category(output_with_scenario(accidents, 'baseline'), accident_type='death'))
+      < 0.000001
+  output_nodes:
+  - id: composite_traffic_verdicts
+    to_dimensions:
+    - id: composite_traffic_value_framework
+      categories: [clean_air_safe_streets]
+
+- id: composite_traffic_resources_well_used
+  name_en: 'Value framework "society''s resources well used": is the societal cost with subsidies lower in sum?'
+  description_en: |
+    Whoever holds that society's resources should go where they do most good accepts the plan
+    if the societal cost of the traffic, subsidies included, is lower than without composite
+    traffic, summed over the years so far. 1 means accepted, 0 rejected.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_nodes:
+  - id: composite_traffic_societal_cost_by_year
+    tags: [cost]
+  - id: composite_traffic_subsidies_by_year
+    tags: [subsidies]
+  params:
+  - id: formula
+    value: >-
+      cumulative(sum_dim(cost + subsidies, day_period) - sum_dim(output_with_scenario(cost, 'baseline'), day_period))
+      / cumulative(sum_dim(output_with_scenario(cost, 'baseline'), day_period)) < 0.000001
+  output_nodes:
+  - id: composite_traffic_verdicts
+    to_dimensions:
+    - id: composite_traffic_value_framework
+      categories: [resources_well_used]
+
+- id: composite_traffic_no_public_money
+  name_en: 'Value framework "no public money for services that do not pay": do the subsidies sum to zero or less?'
+  description_en: |
+    Whoever holds that public money should not go to a transport service that cannot pay its way
+    accepts the plan if the subsidies, summed over the years so far, are zero or negative: a
+    deficit in the early years may be paid back by a margin later. 1 means accepted, 0 rejected.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_nodes:
+  - id: composite_traffic_subsidies_by_year
+    tags: [subsidies]
+  - id: composite_traffic_societal_cost_by_year
+    tags: [cost]
+  params:
+  - id: formula
+    # Divided by the societal cost to make it dimensionless; only the sign matters.
+    value: >-
+      cumulative(sum_dim(subsidies, day_period))
+      / cumulative(sum_dim(output_with_scenario(cost, 'baseline'), day_period)) < 0.000001
+  output_nodes:
+  - id: composite_traffic_verdicts
+    to_dimensions:
+    - id: composite_traffic_value_framework
+      categories: [no_public_money]
+
+- id: composite_traffic_free_choice_of_travel
+  name_en: 'Value framework "free choice of how to travel": is anyone made to give up the car?'
+  description_en: |
+    Whoever holds that people should be free to travel as they choose accepts a plan that
+    forces nobody out of the car. Composite traffic is offered, not imposed: car passengers
+    switch only when it is cheaper for them, so this value framework always accepts it. It is
+    listed because a congestion charge or a cap on parking would not pass, and composite traffic
+    does. The chain has no causal steps; it judges the plan itself.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  params:
+  - id: formula
+    value: constant_frame(1)
+  output_nodes:
+  - id: composite_traffic_verdicts
+    to_dimensions:
+    - id: composite_traffic_value_framework
+      categories: [free_choice_of_travel]
+
+- id: composite_traffic_work_for_drivers
+  name_en: 'Value framework "work for drivers": does every composite vehicle keep a driver?'
+  description_en: |
+    Whoever holds that a public service should not do away with the work of the people who run
+    it accepts the plan only while every composite vehicle has a driver on board. 1 means
+    accepted for the years so far, 0 rejected. The chain has no causal steps; it judges the plan
+    itself.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_nodes:
+  - id: composite_traffic_driverless_share
+    tags: [share]
+  params:
+  - id: formula
+    value: cumulative(share > 0) <= 0
+  output_nodes:
+  - id: composite_traffic_verdicts
+    to_dimensions:
+    - id: composite_traffic_value_framework
+      categories: [work_for_drivers]
+
+- id: composite_traffic_verdicts
+  name_en: The plan judged by value framework
+  description_en: |
+    Which value framework accepts (1) or rejects (0) the plan you have chosen, for the years up
+    to each year; 2050 gives the verdict over the whole period.<br/>
+    Accepted by all six: <b>robust</b>. Accepted by some: <b>negotiable</b>, and the ones that
+    reject show what the negotiation is about. With drivers it is public money; with driverless
+    vehicles it is the drivers' work.
+  type: generic.GenericNode
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [composite_traffic_value_framework]
+  output_dimensions: [composite_traffic_value_framework]
+
+- id: composite_traffic_value_frameworks_accepting
+  name_en: How many value frameworks accept the plan
+  description_en: |
+    6 means robust: whoever holds any of the six value frameworks can accept the plan. 1-5 means
+    negotiable, 0 that none accepts it.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_nodes:
+  - id: composite_traffic_verdicts
+    tags: [verdicts]
+  params:
+  - id: formula
+    value: sum_dim(verdicts, composite_traffic_value_framework)
+
+# ///// The 2005 article's claims, and what the model says today /////
+
+- id: composite_traffic_claim_pressures
+  name_en: '"Composite traffic reduces pressures typically by 50-70 %."'
+  description_en: |
+    A conclusion of the 2005 model. With the article's values, half of the car passengers in
+    composite traffic cut CO₂ by 28 %, deaths from fine particles by 8 % and accidents by 14 %;
+    three quarters cut them by 47 %, 21 % and 24 %. The claim holds at high shares for CO₂ and
+    vehicle costs, not for accidents.<br/>
+    With the values of 2025, half of the car passengers cut CO₂ by 46 % and deaths from fine
+    particles by 33 %, since today's composite vehicles are electric. As the cars too turn
+    electric, the cut stays near half but shrinks in tonnes.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_co2_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_optimum
+  name_en: '"45-60 % composite fraction is optimal."'
+  description_en: |
+    A conclusion of the 2005 article, read from its figure of the daytime societal cost with
+    subsidies. In the model's mean case the lowest cost is at 65 % of the car passengers in the
+    whole area and 75 % in the city of Helsinki, both with the article's values and with those
+    of 2025. The article read the figure with its uncertainty, which is wide at high shares. The
+    rollout here stops at 50 %.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_societal_cost_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_no_subsidies
+  name_en: '"Within a broad operational range composite traffic would require no public subsidies."'
+  description_en: |
+    From the article's abstract. In the model's mean case this holds in the city of Helsinki up
+    to 40 % of the car passengers; in the whole area some subsidy is needed at every share. The
+    values of 2025 give the same, and as the cars turn electric and cheap to run, Helsinki's
+    range narrows.<br/>
+    With driverless vehicles the claim holds widely: no driver's wage to pay, and composite
+    traffic can leave the operator a margin.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_subsidies_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_inefficiency_bump
+  name_en: '"There is an inefficiency bump at 0-20 % composite fraction."'
+  description_en: |
+    A finding of the 2005 trip aggregation: with few trips, the vehicles run half empty and
+    detour, so a little composite traffic is worse than none. The rollout therefore starts
+    downtown at a quarter of the car passengers rather than creeping up from zero. HSL's
+    Kutsuplus (2012-2015) ran at low volumes inside this bump, and it failed on cost.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_case_weight
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_marginal_car_cost
+  name_en: '"The marginal cost of a car is low given the passenger already owns one."'
+  description_en: |
+    A premise of the 2005 model. A car owner counts only part of the car's price for each trip,
+    since the car is there anyway; on average a third. This is why composite traffic needs a
+    subsidy to win car passengers over, though it is cheaper to society.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_car_shedding_share
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_new_car_cost
+  name_en: '"The marginal cost of buying a new car, given a good composite traffic, is high."'
+  description_en: |
+    The other side of the previous claim, noted in the 2005 model but not computed there. Once
+    composite traffic is reliable, a household deciding whether to replace its car counts the
+    whole car. The action "Car users give up their cars" computes this.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_car_shedding_share
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_willingness_to_drive
+  name_en: '"The highest value of information is in the willingness to drive."'
+  description_en: |
+    A finding of the 2005 analysis, replicated: of the passenger's value of information, 0.13 of
+    0.19 euros per trip lies in how much people value driving itself. It is a value, not a
+    fact: whether driving is a pleasure or a chore. It enters the costs as a share of a driver's
+    wage, with a minus sign for those who enjoy it.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_stakeholder_costs
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_robust
+  name_en: '"The total societal value of information is 30,000 euros a day, which implies robust conclusions."'
+  description_en: |
+    A finding of the 2005 analysis, replicated: 28,000 euros a day for the choice between no
+    composite traffic and half of the car passengers, and zero for every single uncertain input.
+    Whatever the truth about any one input, the better choice for society stays the same. Not
+    rerun with the values of 2025.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_societal_cost_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_long_trips
+  name_en: '"Composite traffic is more attractive to those with long trips."'
+  description_en: |
+    A finding of the 2005 analysis: a daytime trip over 5 km needs a smaller subsidy than a
+    short one. It still holds with the values of 2025, but by 2040 it turns: electric cars are so
+    cheap per kilometre that long daytime trips need slightly more.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_subsidies_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_not_all_needs
+  name_en: '"Composite traffic alone cannot cover all needs of car ownership, but it is almost as good combined with taxis and car rental."'
+  description_en: |
+    A claim of the 2005 model, not computed. It is why a household could give up its car: the
+    rare trips composite traffic does not serve can be made by taxi or a rented car.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_car_shedding_share
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_costs_not_included
+  name_en: '"Costs not included: street infrastructure, city planning, recreational values, secondary health effects."'
+  description_en: |
+    The scope of the 2005 model, and of this one. Less car traffic would also change street
+    maintenance, the use of land and people's physical activity when they walk to a pick-up
+    point; none of these is counted.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_societal_cost_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_claim_additional_benefits
+  name_en: '"Composite traffic also feeds mass transit and can replace quiet bus lines."'
+  description_en: |
+    A claim of the 2005 model, not computed: the same system could take passengers to trains
+    and metro, and serve the hours and areas where buses run nearly empty. Here composite
+    passengers come only from cars.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_case_weight
+    tags: [ignore_content]
+
+# ///// Arguments raised later /////
+
+- id: composite_traffic_argument_strangers
+  name_en: '"People will not share a ride with strangers."'
+  description_en: |
+    Partly a fact, partly a value about comfort and privacy. The model does not assume that
+    everyone is willing: it lets the subsidy buy each further share of car passengers, and the
+    last ones won over are those who dislike sharing most, which is why the subsidy grows with
+    the share.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_subsidies_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_argument_drivers_jobs
+  name_en: '"Driverless vehicles take away the drivers'' jobs."'
+  description_en: |
+    A value about work. With drivers, composite traffic for half of the car passengers in the
+    whole area would employ some 5,000-6,000 drivers; driverless, about a seventh of that in
+    remote and field staff. The value framework "work for drivers" turns this into a verdict.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_work_for_drivers
+    tags: [ignore_content]
+
+- id: composite_traffic_argument_pays_for_itself
+  name_en: '"With driverless vehicles composite traffic pays for itself."'
+  description_en: |
+    A finding of the model, and only as good as its assumptions about driverless vehicles: the
+    staff a vehicle still needs, its extra price, and when it comes. Without a driver's wage,
+    composite traffic is cheaper than the car for the last passenger it has to win, and the
+    subsidy turns into a margin.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_subsidies_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_argument_electric_cars
+  name_en: '"Electric cars solve the emission problem anyway."'
+  description_en: |
+    Partly true: without composite traffic, too, the CO₂ of car traffic falls as the cars turn
+    electric. But tyre, brake and road wear still give fine particles, and accidents, congestion,
+    parking land and the price of the cars stay. Most of composite traffic's saving to society
+    is in vehicles and their use, not in CO₂.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_co2_by_year
+    tags: [ignore_content]
+
+- id: composite_traffic_argument_parking_land
+  name_en: '"Fewer cars need less parking land."'
+  description_en: |
+    A fact the model counts: the parking places that car and composite traffic need. The land
+    freed is valued only at the cost of a parking place, not at what the city could build on it.
+  type: generic.ConstantNode
+  quantity: argument
+  unit: dimensionless
+  params:
+  - id: constant
+    value: 0
+    unit: dimensionless
+  output_nodes:
+  - id: composite_traffic_parking_places_by_year
+    tags: [ignore_content]

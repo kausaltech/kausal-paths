@@ -8,7 +8,8 @@ id: composite-traffic # defines which instance is updated
 #
 # The quantities are per working day of each year. One action introduces composite traffic
 # along the rollout path a scenario chooses, one makes the composite vehicles driverless, and one
-# lets car users give up their cars; the baseline has none of them.
+# lets car users give up their cars; the baseline has none of them. The pages are made by
+# paths-data modules/composite-traffic/scripts/create_pages.py.
 default_language: en
 supported_languages: []
 dataset_repo:
@@ -35,10 +36,21 @@ include:
   allow_override: false
 - file: modules/composite_traffic/rollout.yaml
   allow_override: false
+  action_group: composite_traffic
 - file: modules/composite_traffic/automation.yaml
   allow_override: false
+  action_group: composite_traffic
 - file: modules/composite_traffic/ownership.yaml
   allow_override: false
+  action_group: composite_traffic
+- file: modules/composite_traffic/arguments.yaml
+  allow_override: false
+
+# The scenario editor lists only actions that belong to a group.
+action_groups:
+- id: composite_traffic
+  name_en: Composite traffic
+  color: '#1E7B6F'
 
 params:
 - id: composite_traffic_assumption_case
