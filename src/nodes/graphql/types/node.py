@@ -749,6 +749,10 @@ class NodeInterface(UserPermissionsMixin):
         with_scenarios: list[str] | None = None,
         include_scenario_kinds: list[ScenarioKind] | None = None,
     ) -> 'DimensionalMetric | None':
+        # An argument node computes nothing: its output is a placeholder for the edge that says
+        # what the argument is about, so a graph of it would only show a line at zero.
+        if root.quantity == 'argument':
+            return None
         context = root.context
         extra_scenarios: list[Scenario] = []
         for scenario_id in with_scenarios or []:

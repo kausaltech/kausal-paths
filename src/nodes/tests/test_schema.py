@@ -7,13 +7,14 @@ from django.utils.translation import get_language
 import pytest
 
 from nodes.defs.instance_defs import ActionGroup
-from nodes.metric import Metric
+from nodes.metric import DimensionalMetric, Metric
 from nodes.tests.factories import ActionNodeFactory, NodeConfigFactory, NodeFactory
 from nodes.units import unit_registry
 
 if TYPE_CHECKING:
     from nodes.actions.simple import AdditiveAction
     from nodes.context import Context
+    from nodes.node import Node
     from nodes.scenario import Scenario
 
 pytestmark = pytest.mark.django_db
@@ -428,3 +429,33 @@ def test_explanation_has_its_own_field_and_never_fills_the_description(
 
     assert data['node']['description'] is None
     assert data['node']['explanation'] == ('<p>How it is computed</p>' if show_explanations else None)
+
+
+NODE_METRIC_DIM = """
+query($id: ID!) {
+  node(id: $id) {
+    metricDim {
+      id
+    }
+  }
+}
+"""
+
+
+@pytest.mark.parametrize(('quantity', 'has_graph'), [('energy', True), ('argument', False)])
+def test_argument_node_has_no_metric_to_graph(graphql_client_query_data, context, monkeypatch, quantity: str, has_graph: bool):
+    # An argument node outputs a placeholder zero; served as a metric, the node page drew it as a
+    # line at zero with an axis that had no range. Whether the metric is built at all is what
+    # differs, so the build itself is recorded rather than run.
+    built: list[str] = []
+
+    def from_node(node: Node, extra_scenarios: list[Scenario] | None = None) -> None:
+        built.append(node.id)
+
+    monkeypatch.setattr(DimensionalMetric, 'from_node', from_node)
+    node = NodeFactory.create(context=context, quantity=quantity)
+
+    data = graphql_client_query_data(NODE_METRIC_DIM, variables={'id': node.id})
+
+    assert data['node']['metricDim'] is None
+    assert built == ([node.id] if has_graph else [])
