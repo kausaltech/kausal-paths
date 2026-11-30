@@ -31,13 +31,7 @@ nodes:
     Put the other way round: no set of values makes "no phase-out" a rule for everyone while any
     temperature limit is accepted. Only a set of facts could, namely capture and storage on the
     scale of today's fossil fuel use, indefinitely, and no one claims those facts.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_net_zero_year
     tags: [ignore_content]
@@ -60,13 +54,7 @@ nodes:
     what can be checked is whether a proposed timetable fits the budget. The formula agreed in
     Dubai in 2023, transitioning away from fossil fuels "so as to achieve net zero by 2050",
     matches a limit of about 1.7 °C (see "The year world CO₂ emissions must reach net zero").
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_net_zero_year
     tags: [ignore_content]
@@ -96,13 +84,7 @@ nodes:
     So in practice this position is a phase-out of unabated fossil fuels with room for capture
     where emissions are hard to avoid, which is how the IPCC pathways use capture. It reaches the
     same endpoint as the transition away; the objection is to naming the fuels.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_capture_scale_up_needed
     tags: [ignore_content]
@@ -135,13 +117,7 @@ nodes:
     their share cannot un-emit what they overdrew. The rule therefore holds only if they settle
     that debt, by removing CO₂ or by paying (see "Do the fair shares add up to the budget?" and
     "CO₂ owed by the countries that have spent their fair share").
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_national_fair_share
     tags: [ignore_content]
@@ -170,13 +146,7 @@ nodes:
     ground anyway.<br/>
     The size of the claim can be large: oil provided about three fifths of Saudi Arabia's
     government revenue in 2023.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_developed_reserves
     tags: [ignore_content]
@@ -200,13 +170,7 @@ nodes:
     This does not make sovereignty illegitimate. Sovereignty settles how a country cuts its
     emissions, not how much the world may emit. The resource is the country's; the atmosphere it
     is burned into is no one's territory.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_reserves_to_remaining_budget
     tags: [ignore_content]
@@ -230,13 +194,7 @@ nodes:
     zero. Only a view that never lets warming stop escapes the endgame, and that view gives harm
     to future people no weight at all. And it cannot be held together with the Paris Agreement's
     "well below 2 °C", which every party that objected at Antalya has ratified.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_years_to_net_zero
     tags: [ignore_content]

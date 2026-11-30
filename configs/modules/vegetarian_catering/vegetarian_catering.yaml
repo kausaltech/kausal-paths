@@ -566,13 +566,7 @@ nodes:
     current menu is also the city's decision. Whoever denies the city the right to decide what is
     eaten must apply that to the current menu too. Taken seriously, the argument does not ask
     for nothing to change; it asks for the choice to be kept. Package B does that.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_choice_as_limit
     tags: [ignore_content]
@@ -606,13 +600,7 @@ nodes:
     home).<br/>
     Whoever supports the measure should therefore not justify it by the tonnes saved, but by
     values or by the longer chain.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_reduction_share_of_total
     tags: [ignore_content]
@@ -635,13 +623,7 @@ nodes:
     no lasting change beyond the setting of the intervention for many interventions. That is not
     enough for a number, so spillover is an argument here, not an assumption in the model. It
     becomes one when a study measures it.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_emission_reduction
     tags: [ignore_content]
@@ -659,13 +641,7 @@ nodes:
     Less red and processed meat is good for health; the German Nutrition Society recommends
     eating considerably less meat than is usual in Germany. For a single canteen meal the benefit
     can hardly be quantified, so it stands here as an argument rather than a number.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_meals_moved
     tags: [ignore_content]
@@ -687,13 +663,7 @@ nodes:
     poll on a vegetarian default with meat on request (package B) is known.<br/>
     Popularity does not decide whether a value framework counts. But it describes how much
     opposition a measure must expect, and opposition costs time.
-  type: generic.ConstantNode
-  quantity: argument
-  unit: dimensionless
-  params:
-  - id: constant
-    value: 0
-    unit: dimensionless
+  type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_verdicts
     tags: [ignore_content]
