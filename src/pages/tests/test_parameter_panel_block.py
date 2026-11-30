@@ -287,6 +287,23 @@ def test_the_admin_form_accepts_only_customizable_parameters(panel_config: Insta
             block.clean(fixed)
 
 
+def test_a_panel_may_have_graphs_and_no_parameters(panel_config: InstanceConfig) -> None:
+    # A page for comparing ready-made scenarios shows graphs that follow the chosen scenario,
+    # with nothing for the visitor to change; a panel with neither shows nothing and is refused.
+    from wagtail.blocks import StructBlockValidationError
+
+    meals = NodeConfig.objects.get(instance=panel_config, identifier='meal_emissions')
+    block = ParameterPanelBlock()
+    with realm_context.activate(RealmContext(realm=panel_config, user=None)):
+        graphs_only = block.to_python({'title': '', 'parameter_ids': [], 'show_reset': False, 'graphs': [{'node': meals.pk}]})
+        block.clean(graphs_only)
+        assert block.parameters(_info(panel_config), {'parameter_ids': []}) == []
+
+        empty = block.to_python({'title': '', 'parameter_ids': [], 'show_reset': False, 'graphs': []})
+        with pytest.raises(StructBlockValidationError):
+            block.clean(empty)
+
+
 def _options(panel_config: InstanceConfig, node_pk: object) -> Any:
     request = RequestFactory().get('/admin/pages/node-graph-options/', {'node': str(node_pk)})
     with realm_context.activate(RealmContext(realm=panel_config, user=None)):

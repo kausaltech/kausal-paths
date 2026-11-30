@@ -389,11 +389,15 @@ register_telepath_adapter(ParameterPanelGraphBlockAdapter(), ParameterPanelGraph
 @register_streamfield_block
 class ParameterPanelBlock(blocks.StructBlock):
     """
-    A panel of parameters, chosen by the editor, that the visitor can change.
+    A panel of parameters, chosen by the editor, that the visitor can change, and of graphs.
 
     The panel writes to the visitor's session, as the settings panel does, so a change applies
     to every page the visitor reads afterwards, and graphs elsewhere on the page follow it. The
     text shown for each parameter is the parameter's own `description`, so it is written once.
+
+    A panel may have graphs and no parameters. The graphs then follow the scenario the visitor
+    has chosen, which suits a page meant for comparing ready-made scenarios. A panel with
+    neither is refused.
     """
 
     title = blocks.CharBlock(required=False, label=_('Title'))
@@ -403,9 +407,12 @@ class ParameterPanelBlock(blocks.StructBlock):
             choices=admin_instance_parameter_choices,  # type: ignore[arg-type]
             label=_('Parameter'),
         ),
-        min_num=1,
+        default=[],
         label=_('Parameters'),
-        help_text=_('Only parameters that visitors may change are listed. They are shown in this order.'),
+        help_text=_(
+            'Only parameters that visitors may change are listed. They are shown in this order. Leave empty '
+            'for a panel of graphs only.'
+        ),
     )
     show_reset = blocks.BooleanBlock(
         required=False,
@@ -423,6 +430,13 @@ class ParameterPanelBlock(blocks.StructBlock):
             'change as the parameters do.'
         ),
     )
+
+    def clean(self, value: blocks.StructValue) -> blocks.StructValue:
+        """Refuse a panel with neither parameters nor graphs, which would show nothing."""
+        value = super().clean(value)
+        if not value.get('parameter_ids') and not value.get('graphs'):
+            raise StructBlockValidationError(non_block_errors=[str(_('Choose at least one parameter or graph.'))])
+        return value
 
     graphql_fields = [
         GraphQLString('title', required=False),
