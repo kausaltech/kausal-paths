@@ -608,6 +608,24 @@ dimensions:
 #
 # Units are the inventory's own throughout (kWh, therms, US gallons, VMT, US
 # short tons, acres, metric tonnes CO2e); see data/king_county/README.md §4.
+#
+# Node classes say what a node does (docs/architecture/action-design.md rule 5):
+# AdditiveNode2 sums, MultiplicativeNode2 multiplies, FormulaNode where the order
+# matters. A dataset scaled by a growth driver or an action is tagged non_additive, so
+# it is a factor rather than an addend. Three binding flags state what GenericNode used
+# to do silently:
+# * `extend: true` carries an inventory series' last value to 2050, where the growth
+#   driver and the actions then scale it;
+# * `backfill: true` copies a series' first value back over the years before it. It is
+#   used only for emission factors, which do not change with time, never for
+#   activities; two factor series need it, for the gap years between inventories
+#   (finding F19). Fuel economy is not a constant and its leading gap meets no
+#   miles, so it is not back-cast;
+# * `filters: - column: vehicle_class` drops a dimension the emission-factor dataset
+#   carries for its other metrics.
+# The conversion from GenericNode (2026-11-30) changed no value in any node, scenario
+# or action combination, except vehicle_fuel_economy, which no longer shows a
+# heavy-duty gasoline fuel economy for 2008-2019, years with no such miles.
 # ---------------------------------------------------------------------------
 nodes:
 
@@ -632,7 +650,7 @@ nodes:
   description: Population plus employment. The growth driver the county's 
     forecast uses for transport, waste, aviation, refrigerants and everything 
     else outside building energy, and the basis of the 2007 back-cast.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: population
   unit: pcs
   input_datasets:
@@ -644,7 +662,7 @@ nodes:
   name: Electricity demand growth driver
   description: Population for residential demand, employment for commercial and 
     industrial.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: population
   unit: pcs
   input_dimensions: [consumer_sector]
@@ -662,7 +680,7 @@ nodes:
   name: Natural gas demand growth driver
   description: Population for residential demand, employment for commercial and 
     industrial.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: population
   unit: pcs
   input_dimensions: [consumer_sector]
@@ -682,7 +700,7 @@ nodes:
     commercial demand. Propane follows population in every sector -- the 
     workbook's activity rows say population while its emission rows say 
     employment, and it is the activity rows that get projected. See finding F16.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: population
   unit: pcs
   input_dimensions: [consumer_sector, energy_carrier]
@@ -698,14 +716,16 @@ nodes:
 # --- Built environment: electricity ----------------------------------------
 - id: electricity_consumption
   name: Electricity consumption
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: energy
   unit: kWh/a
   input_dimensions: [utility, consumer_sector]
   output_dimensions: [utility, consumer_sector]
   input_datasets:
   - id: king-county/electricity_consumption
+    tags: [non_additive]
     column: electricity_consumption
+    extend: true
     # The dataset carries a single-valued energy_carrier column; the node is
     # already electricity-specific, so it is dropped rather than modelled.
     filters:
@@ -715,7 +735,7 @@ nodes:
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: electricity_growth_driver
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions:
     - id: consumer_sector
 
@@ -724,26 +744,28 @@ nodes:
   description: Utility-specific grid factor. Puget Sound Energy Green Program 
     carries a zero factor while Green Power carries the full grid factor; see 
     finding F3.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/kWh
   input_dimensions: [utility]
   output_dimensions: [utility]
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: electricity_emission_factor
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
 
 - id: electricity_emissions
   name: Electricity emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [utility, consumer_sector]
   output_dimensions: [utility, consumer_sector]
   input_nodes:
   - id: electricity_consumption
+    tags: [non_additive]
   - id: electricity_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -757,14 +779,16 @@ nodes:
 # --- Built environment: natural gas ----------------------------------------
 - id: natural_gas_consumption
   name: Natural gas consumption
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: energy
   unit: therm/a
   input_dimensions: [consumer_sector]
   output_dimensions: [consumer_sector]
   input_datasets:
   - id: king-county/natural_gas_consumption
+    tags: [non_additive]
     column: delivered_natural_gas
+    extend: true
     filters:
     - dimension: energy_carrier
       flatten: true
@@ -774,19 +798,21 @@ nodes:
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: natural_gas_growth_driver
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions:
     - id: consumer_sector
 
 - id: natural_gas_emission_factor
   name: Natural gas emission factor
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/therm
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: natural_gas_emission_factor
     filters:
+    - column: vehicle_class
     - dimension: utility
       categories: [puget_sound_energy]
       flatten: true
@@ -797,13 +823,14 @@ nodes:
 
 - id: natural_gas_emissions
   name: Natural gas combustion emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [consumer_sector]
   output_dimensions: [consumer_sector]
   input_nodes:
   - id: natural_gas_consumption
+    tags: [non_additive]
   - id: natural_gas_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -816,14 +843,16 @@ nodes:
   name: Natural gas transmission and distribution losses
   description: The same therms as delivered gas; the inventory applies a second 
     factor to them for leakage. See finding F2 on which factor that is.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: energy
   unit: therm/a
   input_dimensions: [consumer_sector]
   output_dimensions: [consumer_sector]
   input_datasets:
   - id: king-county/natural_gas_consumption
+    tags: [non_additive]
     column: natural_gas_td_losses
+    extend: true
     filters:
     - dimension: energy_carrier
       flatten: true
@@ -835,20 +864,22 @@ nodes:
   # Service population, not the sector-specific driver that delivered gas uses:
   # the workbook tags the T&D row that way even though the therms are the same.
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
 
 - id: natural_gas_td_emission_factor
   name: Natural gas T&D emission factor
   description: The factor the inventory actually applied, derived from reported 
     emissions and therms. The forecast sheet tabulates a different value (F2).
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/therm
   input_datasets:
   - id: king-county/emission_factors
     column: natural_gas_td_emission_factor_derived
+    extend: true
     filters:
+    - column: vehicle_class
     - dimension: utility
       categories: [puget_sound_energy]
       flatten: true
@@ -859,13 +890,14 @@ nodes:
 
 - id: natural_gas_td_emissions
   name: Natural gas T&D emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [consumer_sector]
   output_dimensions: [consumer_sector]
   input_nodes:
   - id: natural_gas_td_losses
+    tags: [non_additive]
   - id: natural_gas_td_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -877,26 +909,28 @@ nodes:
 # --- Built environment: fuel oil and propane -------------------------------
 - id: other_fuel_consumption
   name: Fuel oil and propane consumption
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: fuel_consumption
   unit: gal/a
   input_dimensions: [consumer_sector, energy_carrier]
   output_dimensions: [consumer_sector, energy_carrier]
   input_datasets:
   - id: king-county/other_fuel_consumption
+    tags: [non_additive]
     column: fuel_consumption
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: other_fuel_growth_driver
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions:
     - id: consumer_sector
     - id: energy_carrier
 
 - id: liquid_fuel_emission_factor
   name: Liquid fuel emission factor
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/gal
   input_dimensions: [energy_carrier]
@@ -912,13 +946,14 @@ nodes:
 
 - id: other_fuel_emissions
   name: Fuel oil and propane emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [consumer_sector, energy_carrier]
   output_dimensions: [consumer_sector, energy_carrier]
   input_nodes:
   - id: other_fuel_consumption
+    tags: [non_additive]
   - id: liquid_fuel_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -933,12 +968,14 @@ nodes:
   name: Industrial process emissions
   description: Reported facility emissions from EPA FLIGHT. No activity basis, 
     so only an emissions-level action can act on this.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_datasets:
   - id: king-county/emissions_without_activity_basis
+    tags: [non_additive]
     column: emissions
+    extend: true
     filters:
     - dimension: emission_source
       categories: [industrial_processes]
@@ -978,19 +1015,21 @@ nodes:
     that the 2020 value is not carried forward as the current fleet. Without that
     it
     put about 270,000 t_co2e into 2023 and every forecast year.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: vehicle_mileage
   unit: VMT/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_datasets:
   - id: king-county/on_road_vehicles
+    tags: [non_additive]
     column: vehicle_mileage
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
 
 # --- Transportation: EV adoption --------------------------------------------
@@ -1009,20 +1048,17 @@ nodes:
   description: The share of new vehicles sold that are electric, in addition to 
     the no-action fleet, by vehicle class. Set by the state and federal vehicle 
     policies.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: fraction
   unit: dimensionless
   input_dimensions: [vehicle_class]
   output_dimensions: [vehicle_class]
-  params:
-  - id: operations
-    value: add
 
 - id: fleet_turnover_rate
   name: Fleet turnover rate
   description: The share of each class's vehicle-miles driven by vehicles bought 
     that year.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: rate
   unit: 1/a
   input_dimensions: [vehicle_class]
@@ -1050,14 +1086,11 @@ nodes:
 
 - id: fuel_vehicle_mileage_by_class
   name: Fuel vehicle mileage before EV adoption
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: vehicle_mileage
   unit: VMT/a
   input_dimensions: [vehicle_class]
   output_dimensions: [vehicle_class]
-  params:
-  - id: operations
-    value: add
   input_nodes:
   - id: vehicle_mileage
     from_dimensions:
@@ -1109,14 +1142,11 @@ nodes:
 
 - id: electric_vehicle_mileage_added
   name: Vehicle-miles added to electric vehicles
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: vehicle_mileage
   unit: VMT/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
-  params:
-  - id: operations
-    value: add
   input_nodes:
   - id: vehicle_mileage_moved_to_electricity
     from_dimensions:
@@ -1133,18 +1163,19 @@ nodes:
   description: Vehicle-miles by vehicle type and fuel, after EV adoption has moved
     miles from fuel vehicles to electric ones, and after any action that changes 
     how much people drive.
-  type: generic.GenericNode
+  type: formula.FormulaNode
   quantity: vehicle_mileage
   unit: VMT/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
+  # Miles move from fuel to electric vehicles first; Vision 2050 then scales the
+  # driving that results, electric miles included.
   params:
-  - id: operations
-    value: add,multiply
+    formula: (vehicle_mileage - vehicle_mileage_moved_to_electricity + electric_vehicle_mileage_added)
+      * vision_2050_scenario_1
   input_nodes:
   - id: vehicle_mileage
   - id: vehicle_mileage_moved_to_electricity
-    tags: [arithmetic_inverse]
   - id: electric_vehicle_mileage_added
 
 - id: vehicle_fuel_economy
@@ -1152,14 +1183,16 @@ nodes:
   description: Fuel economy implied by the inventory, per vehicle type. The 
     workbook's own class-level figures do not reconcile at vehicle-type level; 
     see finding F10.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: factor
   unit: VMT/gal
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_datasets:
   - id: king-county/fuel_economy
+    tags: [non_additive]
     column: fuel_economy_implied
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
 
@@ -1178,13 +1211,14 @@ nodes:
 
 - id: vehicle_fuel_emission_factor
   name: Vehicle fuel emission factor
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/gal
   input_dimensions: [energy_carrier]
   output_dimensions: [energy_carrier]
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: vehicle_fuel_emission_factor
     filters:
     - dimension: utility
@@ -1194,13 +1228,14 @@ nodes:
 
 - id: on_road_emissions
   name: On-road vehicle emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_nodes:
   - id: vehicle_fuel_consumption
+    tags: [non_additive]
   - id: vehicle_fuel_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1221,20 +1256,24 @@ nodes:
   description: Implied by the inventory for passenger cars. The inventory has no 
     electric freight vehicles, so for those the workbook's class-level figure is 
     assumed.
-  type: generic.GenericNode
+  type: formula.FormulaNode
   quantity: factor
   unit: VMT/kWh
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
+  # The two series cover different vehicles (passenger cars, freight), so their sum is
+  # the whole fleet; the federal regulations then scale it.
   params:
-  - id: operations
-    value: add_datasets,multiply
+    formula: (implied + assumed) * federal_vehicle_regulations_on_road_vehicles
   input_datasets:
   - id: king-county/fuel_economy
     column: electric_fuel_economy_implied
+    extend: true
+    tags: [implied]
     forecast_from: 2024
   - id: king-county/fuel_economy
     column: electric_fuel_economy_assumed
+    tags: [assumed]
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
 
@@ -1253,13 +1292,15 @@ nodes:
 
 - id: vehicle_electricity_emission_factor
   name: Vehicle electricity emission factor
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/kWh
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: vehicle_electricity_emission_factor
     filters:
+    - column: vehicle_class
     - dimension: energy_carrier
       flatten: true
     - dimension: utility
@@ -1269,13 +1310,14 @@ nodes:
 
 - id: electric_vehicle_emissions
   name: Electric vehicle emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_nodes:
   - id: electric_vehicle_electricity_consumption
+    tags: [non_additive]
   - id: vehicle_electricity_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1293,30 +1335,33 @@ nodes:
 # economy entirely (the workbook's transit "mpg" of ~1.0 is a pass-through).
 - id: transit_fuel_consumption
   name: Transit fuel consumption
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: fuel_consumption
   unit: gal/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_datasets:
   - id: king-county/on_road_vehicles
+    tags: [non_additive]
     column: fuel_consumption
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
 
 - id: transit_fuel_emissions
   name: Transit fuel emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_nodes:
   - id: transit_fuel_consumption
+    tags: [non_additive]
   - id: transit_fuel_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1339,14 +1384,21 @@ nodes:
     three account for the whole 5,699 t_co2e by which the published factors 
     overstate the 2023 transit total; this is the residual finding F10 
     identifies.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/gal
   input_dimensions: [energy_carrier]
   output_dimensions: [energy_carrier]
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: transit_fuel_emission_factor_derived
+    # Gasoline and propane enter the inventory in 2015 and biodiesel in 2022, and the
+    # gallons between the inventory years are interpolated up from zero. An emission
+    # factor does not change with time, so the first derived factor applies to those
+    # gallons too; without it they would emit nothing (up to 6 kt a year in 2009-2014).
+    backfill: true
+    extend: true
     filters:
     - dimension: utility
       flatten: true
@@ -1357,19 +1409,21 @@ nodes:
 
 - id: transit_electricity_consumption
   name: Transit electricity consumption
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: energy
   unit: kWh/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_datasets:
   - id: king-county/on_road_vehicles
+    tags: [non_additive]
     column: electricity_consumption
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
 
 - id: transit_electricity_emission_factor
@@ -1379,12 +1433,14 @@ nodes:
     of the tabulated vehicle electricity factor, which does reproduce 
     passenger-EV emissions exactly - so the two vehicle classes are charged 
     different grid factors. See finding F12.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/kWh
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: transit_electricity_emission_factor_derived
+    extend: true
     filters:
     - dimension: energy_carrier
       flatten: true
@@ -1397,13 +1453,14 @@ nodes:
 
 - id: transit_electricity_emissions
   name: Transit electricity emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   output_dimensions: [vehicle_type, energy_carrier, vehicle_class]
   input_nodes:
   - id: transit_electricity_consumption
+    tags: [non_additive]
   - id: transit_electricity_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1419,30 +1476,33 @@ nodes:
 # --- Transportation: aviation ----------------------------------------------
 - id: aviation_fuel_consumption
   name: Aviation fuel consumption
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: fuel_consumption
   unit: gal/a
   input_dimensions: [energy_carrier, airport]
   output_dimensions: [energy_carrier, airport]
   input_datasets:
   - id: king-county/aviation_fuel_consumption
+    tags: [non_additive]
     column: fuel_consumption
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
 
 - id: aviation_fuel_emission_factor
   name: Aviation fuel emission factor
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emission_factor
   unit: t_co2e/gal
   input_dimensions: [energy_carrier]
   output_dimensions: [energy_carrier]
   input_datasets:
   - id: king-county/emission_factors
+    tags: [non_additive]
     column: aviation_fuel_emission_factor
     filters:
     - dimension: utility
@@ -1452,13 +1512,14 @@ nodes:
 
 - id: aviation_emissions
   name: Aviation emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [energy_carrier, airport]
   output_dimensions: [energy_carrier, airport]
   input_nodes:
   - id: aviation_fuel_consumption
+    tags: [non_additive]
   - id: aviation_fuel_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1474,14 +1535,16 @@ nodes:
   name: Off-road equipment emissions
   description: MOVES 4.0 model output. No activity basis in the inventory, so 
     only an emissions-level action can act on this.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [equipment_sector, energy_carrier]
   output_dimensions: [equipment_sector, energy_carrier]
   input_datasets:
   - id: king-county/emissions_without_activity_basis
+    tags: [non_additive]
     column: emissions
+    extend: true
     filters:
     - dimension: emission_source
       categories: [off_road_equipment]
@@ -1494,7 +1557,7 @@ nodes:
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
   output_nodes:
   - id: transportation_emissions
@@ -1509,14 +1572,16 @@ nodes:
   description: Ocean-going vessels and freight and passenger rail, reported with
     no activity basis and projected on service population. Ferries are modelled 
     separately because the workbook holds them flat.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [emission_process]
   output_dimensions: [emission_process]
   input_datasets:
   - id: king-county/emissions_without_activity_basis
+    tags: [non_additive]
     column: emissions
+    extend: true
     filters:
     - dimension: emission_source
       categories: [marine_vessels_and_rail]
@@ -1536,7 +1601,7 @@ nodes:
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
   output_nodes:
   - id: transportation_emissions
@@ -1552,12 +1617,14 @@ nodes:
     population. Whether that is a deliberate assumption about Washington State 
     Ferries or an omission is worth asking Cascadia; it is reproduced here 
     either way.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_datasets:
   - id: king-county/emissions_without_activity_basis
+    tags: [non_additive]
     column: emissions
+    extend: true
     filters:
     - dimension: emission_process
       categories: [ferries]
@@ -1599,19 +1666,21 @@ nodes:
   description: Short tons landfilled and composted, by material, as the trend 
     would have them without the county's waste actions. Stored carbon is 
     counted on this tonnage.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: mass
   unit: short_ton/a
   input_dimensions: [material_type, waste_treatment]
   output_dimensions: [material_type, waste_treatment]
   input_datasets:
   - id: king-county/waste_disposal
+    tags: [non_additive]
     column: waste_tonnage
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
 
 - id: waste_disposal
@@ -1619,7 +1688,7 @@ nodes:
   description: Short tons landfilled and composted, by material, including the
     tonnes the county's waste actions move out of landfill. This tonnage 
     carries the disposal, compost and transport factors.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: mass
   unit: short_ton/a
   input_dimensions: [material_type, waste_treatment]
@@ -1632,7 +1701,7 @@ nodes:
   description: Landfill methane, per material. Glass, metals, electronics and 
     plastics carry no factor - the inventory assigns them no landfill methane at
     all, so they drop out of this product rather than contributing zero.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/short_ton
   input_dimensions: [material_type, waste_treatment]
@@ -1646,7 +1715,7 @@ nodes:
 - id: waste_fugitive_emission_factor
   name: Compost fugitive emission factor
   description: Fugitive methane and nitrous oxide from composting, per material.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/short_ton
   input_dimensions: [material_type, waste_treatment]
@@ -1661,7 +1730,7 @@ nodes:
   name: Waste transport emission factor
   description: Hauling emissions per ton, charged on landfilled and composted 
     tonnage alike and independent of material.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/short_ton
   input_dimensions: [waste_treatment]
@@ -1681,7 +1750,7 @@ nodes:
     by applying compost - both negative. Tabulated nowhere in the forecast 
     workbook, so derived from reported sequestration and tonnes, and held flat 
     thereafter.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/short_ton
   input_dimensions: [material_type, waste_treatment]
@@ -1689,18 +1758,25 @@ nodes:
   input_datasets:
   - id: king-county/waste_emission_factors
     column: waste_sequestration_emission_factor
+    # The inventory splits materials out of other/mixed from 2019, so 2018's tonnes
+    # per material are interpolated up from zero. The stored-carbon factor of a
+    # material does not change with time, so its 2019 factor applies to them;
+    # without it 2018 would lose 185 kt of stored carbon.
+    backfill: true
+    extend: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
 
 - id: waste_disposal_emissions
   name: Landfill disposal emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [material_type, waste_treatment]
   output_dimensions: [material_type, waste_treatment]
   input_nodes:
   - id: waste_disposal
+    tags: [non_additive]
   - id: waste_disposal_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1713,13 +1789,14 @@ nodes:
 
 - id: waste_fugitive_emissions
   name: Compost fugitive emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [material_type, waste_treatment]
   output_dimensions: [material_type, waste_treatment]
   input_nodes:
   - id: waste_disposal
+    tags: [non_additive]
   - id: waste_fugitive_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1738,13 +1815,14 @@ nodes:
     average over the other four materials, so charging it that average would add
     396 t that the inventory does not report. The workbook's own Total compost 
     tonnage row excludes it too.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [material_type, waste_treatment]
   output_dimensions: [material_type, waste_treatment]
   input_nodes:
   - id: waste_disposal
+    tags: [non_additive]
     from_dimensions:
     - id: material_type
       categories: [non_compostable]
@@ -1763,13 +1841,14 @@ nodes:
 
 - id: waste_sequestration_emissions
   name: Waste disposal sequestration
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [material_type, waste_treatment]
   output_dimensions: [material_type, waste_treatment]
   input_nodes:
   - id: waste_disposal_before_actions
+    tags: [non_additive]
   - id: waste_sequestration_emission_factor
     tags: [non_additive]
   output_nodes:
@@ -1784,12 +1863,14 @@ nodes:
   name: Wastewater process emissions
   description: Reported by King County wastewater treatment facilities; no 
     activity basis.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_datasets:
   - id: king-county/emissions_without_activity_basis
+    tags: [non_additive]
     column: emissions
+    extend: true
     filters:
     - dimension: emission_source
       categories: [wastewater_process_emissions]
@@ -1806,7 +1887,7 @@ nodes:
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
   output_nodes: [solid_waste_emissions]
 
@@ -1815,12 +1896,14 @@ nodes:
   name: Refrigerant emissions
   description: EPA national inventory scaled to the county by population; no 
     activity basis.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_datasets:
   - id: king-county/emissions_without_activity_basis
+    tags: [non_additive]
     column: emissions
+    extend: true
     filters:
     - dimension: emission_source
       categories: [refrigerants]
@@ -1837,19 +1920,20 @@ nodes:
   input_dataset_processors: [LinearInterpolation]
   input_nodes:
   - id: service_population
-    tags: [ratio_to_max_hist_year]
+    tags: [non_additive, ratio_to_max_hist_year]
     to_dimensions: []
   output_nodes: [refrigerant_sector_emissions]
 
 # --- Land use ---------------------------------------------------------------
 - id: tree_cover_loss
   name: Tree cover loss
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: area
   unit: acre/a
   input_datasets:
   - id: king-county/land_use_activity
     column: tree_cover_loss
+    extend: true
     filters:
     - dimension: emission_source
       flatten: true
@@ -1858,7 +1942,7 @@ nodes:
 
 - id: tree_loss_emission_factor
   name: Tree loss emission factor
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/acre
   input_datasets:
@@ -1872,11 +1956,12 @@ nodes:
 
 - id: tree_loss_emissions
   name: Tree loss emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_nodes:
   - id: tree_cover_loss
+    tags: [non_additive]
   - id: tree_loss_emission_factor
     tags: [non_additive]
   output_nodes: [land_use_emissions]
@@ -1889,7 +1974,7 @@ nodes:
   name: Livestock population
   description: Head of livestock, reported for 2022 and 2023 only. The same head
     count feeds both enteric fermentation and manure management.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: number
   unit: pcs
   input_dimensions: [livestock]
@@ -1897,6 +1982,7 @@ nodes:
   input_datasets:
   - id: king-county/agriculture_activity
     column: livestock_population
+    extend: true
     filters:
     - dimension: emission_process
       flatten: true
@@ -1905,7 +1991,7 @@ nodes:
 
 - id: livestock_emission_factor
   name: Livestock emission factor
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/pcs/a
   input_dimensions: [livestock, emission_process]
@@ -1920,13 +2006,14 @@ nodes:
   name: Livestock emissions
   description: Enteric fermentation and manure management. Poultry carry no 
     enteric factor, which is a real zero rather than missing data.
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_dimensions: [livestock, emission_process]
   output_dimensions: [livestock, emission_process]
   input_nodes:
   - id: livestock_population
+    tags: [non_additive]
     to_dimensions:
     - id: livestock
   - id: livestock_emission_factor
@@ -1950,12 +2037,13 @@ nodes:
     is 19,170 acres x 0.5324877 = 10,207.79 t, the value that was copied. Holding
     2022 forward therefore reproduces King County's published 2023 agriculture total
     - which is itself carrying 2022's soil emissions. See finding F13.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: area
   unit: acre
   input_datasets:
   - id: king-county/agriculture_activity
     column: managed_soil_area
+    extend: true
     filters:
     - dimension: emission_process
       flatten: true
@@ -1966,7 +2054,7 @@ nodes:
 
 - id: soil_management_emission_factor
   name: Soil management emission factor
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emission_factor
   unit: t_co2e/acre/a
   input_datasets:
@@ -1983,11 +2071,12 @@ nodes:
 
 - id: soil_management_emissions
   name: Soil management emissions
-  type: generic.GenericNode
+  type: simple.MultiplicativeNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_nodes:
   - id: managed_soil_area
+    tags: [non_additive]
   - id: soil_management_emission_factor
     tags: [non_additive]
   output_nodes: [land_use_emissions]
@@ -2006,12 +2095,13 @@ nodes:
     so
     the disagreement is invisible in the headline numbers; but the two rows say
     different things about whether the county keeps its 5.2 Mt/a. See finding F15.
-  type: generic.GenericNode
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt_co2e/a
   input_datasets:
   - id: king-county/emissions_without_activity_basis
     column: emissions
+    extend: true
     filters:
     - dimension: emission_source
       categories: [tree_sequestration]

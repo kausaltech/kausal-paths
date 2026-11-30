@@ -2,6 +2,7 @@
 
 *Produced by Claude Opus 5.0 on 2026-09-09.*
 *Version 2 produced by Claude Opus 5.5 on 2026-09-26 (paths repointed after the Mainz setup directory was restructured).*
+*Version 3 produced by Claude Opus 5.5 on 2026-11-30 (rule 5: the node class says what the node does).*
 *Responsible: Jouni Tuomisto.*
 
 An action is a node whose output is switched on and off by the scenario. Deciding
@@ -72,7 +73,7 @@ Three rules come with it:
 Derive the untouched categories from the target node's full category set rather than
 listing them by hand. A forgotten category deletes real activity and nothing says so.
 
-The target node is a `generic.GenericNode` — see rule 5.
+The target node is a `MultiplicativeNode2`, with its own dataset tagged as a factor — see rule 5.
 
 
 ## 3. Keep the data at the granularity the source has; split in the model
@@ -163,80 +164,89 @@ output node reads. Bind a **copy** rather than the node itself: the action feeds
 node, so reading the node would close a cycle.
 
 
-## 5. Choose the node class for the actions it will attract, not for today
+## 5. Choose the node class that says what the node does
 
-A node a relative action will probably hit should be a `generic.GenericNode` **from
-the start**, so that no city has to change a node class in a module it merely
-includes. A node that will only ever be added to should be an `AdditiveNode2`.
+The model editor draws every node with its class, prominently. A reader of the graph
+should be able to tell from the class alone whether a node sums its inputs or
+multiplies them, without opening an operations string. So:
 
-This matters most in shared modules, where changing a class later means changing it
-under every city at once.
+| The node | Class |
+|---|---|
+| sums its inputs, or only reads a dataset | `AdditiveNode2` |
+| multiplies two or more factors, with anything additive added to the product | `MultiplicativeNode2` |
+| needs more than one product plus a sum: a different order, a division, a function | `FormulaNode` |
+| needs an operation no class above expresses (`split_dims`, `do_correction`, ...) | `generic.GenericNode` |
 
-### Why `GenericNode` and not `MultiplicativeNode2`
+`GenericNode` is for special purposes only. It can express everything above, which is
+exactly why it says nothing in the editor.
 
-`MultiplicativeNode2` is the obvious choice and the wrong one. It requires **two**
-factors:
+### A dataset that is scaled by factors must be tagged as a factor
 
-```
-Multiplication needs at least two inputs, got none
-```
-
-A node whose only input is its own dataset has none — a unit-compatible dataset is
-classified as an addend, not a factor. So a measure-bearing node in a module that
-some cities include *without* measures would need the module to ship a neutral `1.0`
-factor purely to keep it computing.
-
-`GenericNode` needs no such prop. Its operations are explicit and each is a no-op
-when its bucket is empty:
+The usual measure-bearing node reads its own data and is multiplied by a growth driver,
+an action factor or both. That is a `MultiplicativeNode2`, and **its dataset binding
+must carry `tags: [non_additive]`**:
 
 ```yaml
-type: generic.GenericNode
-params:
-  operations: add_datasets,add,multiply
+type: simple.MultiplicativeNode2
+input_datasets:
+- id: city/natural_gas_consumption
+  column: gas_consumption
+  tags: [non_additive]      # a factor, so the actions below scale it
+input_nodes:
+- id: natural_gas_growth_driver
+  tags: [non_additive, ratio_to_max_hist_year]
 ```
 
-* `add_datasets` (**not** `get_single_dataset`, even where a node reads exactly one —
-  see the extend caveat below) puts the node's own data on the table.
-* `add` applies every input **node** tagged `additive`, or untagged with a compatible
-  unit — the absolute changes of rule 1.
-* `multiply` applies the rest: every input tagged `non_additive`, or untagged with a
-  unit that cannot be added. One factor is fine; none is fine.
+Without the tag the dataset has the node's own unit, so the unit rule makes it an
+**addend**, and an addend is added *after* the product: the actions multiply nothing and
+the dataset passes through untouched. Nothing fails. In
+`modules/gpc/municipal_balance.yaml`, `municipal_building_energy` read two datasets,
+the building management records and the rented properties the records do not cover;
+with the second one as an addend no renovation measure touched it, understating the
+effect by about 225 t CO2e at 2035, a quiet 5 % error.
 
-With no measure bound, the last two find nothing and the output is the dataset.
+A binding's tag decides its role exactly as a node edge's tag does
+(`resolve_operands` in `nodes/operands.py`).
 
-**Add before multiply.** An absolute change describes the activity, and a factor scales
-the activity as it then stands. A building connected to district heating should still
-benefit from the renovation measure, so the carrier switch is added first and the
-renovation factor applies to the result. Multiplying first would leave the added
-quantity untouched by every factor on the node.
+### Add before multiply means two nodes, or a formula
 
-**Datasets do not go through the add/multiply buckets** — those are resolved from
-input nodes (`resolve_input_nodes` in `nodes/operands.py`) — so a dataset binding
-needs no tag, and tagging one is misleading.
+An absolute change describes the activity, and a factor scales the activity as it
+then stands: a building connected to district heating should still benefit from the
+renovation measure. `MultiplicativeNode2` adds *after* it multiplies, so it cannot
+express that on one node. Either put the absolute changes on an `AdditiveNode2` and
+feed it into a `MultiplicativeNode2` that carries the factors (the clearer of the two
+in the editor), or write the order out in a `FormulaNode`.
 
-### Operation order is a correctness question, not a style one
+### A node with nothing to multiply yet
 
-`add_datasets,multiply,add` multiplies the *whole* base and then adds. Putting the
-node's second dataset in the additive bucket instead — which is what
-`MultiplicativeNode2` does with any unit-compatible dataset — adds it **after** the
-multiply, so that part of the branch escapes the measure entirely.
+`MultiplicativeNode2` needs at least two factors, and a node that only reads its
+dataset has one. Such a node is an `AdditiveNode2` until something multiplies it,
+and changes class when the first factor attaches. In a city's own config that is a
+one-line change. In a **shared module**, where some cities attach a measure and some
+do not, the class would have to change under every city at once; there a
+`GenericNode` with `operations: add_datasets,add,multiply`, which computes with or
+without the factor, is still the right choice, and the reason belongs in a comment.
 
-That is not hypothetical. In `modules/gpc/municipal_balance.yaml`,
-`municipal_building_energy` reads two datasets: the building management records and
-the rented properties the records do not cover. Under `MultiplicativeNode2` the
-rented properties were an addend and no renovation measure touched them, understating
-the effect by about 225 t CO2e at 2035 — a quiet 5 % error in the answer, from an
-operation order.
+### Converting a node to the v2 classes
 
-### One caveat when converting an existing node
+The v2 classes do nothing they are not asked to, where `GenericNode` did several things
+silently. When converting, say out loud what the node relied on, per binding:
 
-`AdditiveNode2` honours the binding's `extend` flag; `GenericNode` does not, and a
-series that stopped will start being held forward. `extend: false` on the binding
-does not suppress it, and `get_single_dataset` makes it worse — it calls
-`_extend_values` itself, so prefer `add_datasets` even for a single dataset. Snapshot the branch before converting and diff it after —
-this is exactly the kind of change that does not announce itself.
+* `extend: true` carries the dataset's last value to the model end year;
+* `backfill: true` back-casts a series' first value into earlier years. Use it for
+  emission factors, which are usually constant in time, and never for activities,
+  which are not. Check whether the back-cast years meet any activity: if not, the
+  flag only invents values, so leave it off;
+* `filters: - column: <dim>` drops a dimension that belongs to the dataset's other
+  metrics and is empty here;
+* interpolation is **on** by default for the v2 classes (`interpolate: false` turns
+  it off).
 
-The disagreement is a known defect awaiting a fix; see paths-data `docs/TODO.md` item 50.
+A null counts as zero in a sum and propagates through a product. Snapshot the
+branch before converting and diff it after: none of these differences announces
+itself. The measured list of what `GenericNode` did implicitly is in
+[`docs/plans/additive-multiplicative-modernization.md`](../plans/additive-multiplicative-modernization.md).
+
 
 ## 6. Target the node that makes causal sense
 
@@ -317,8 +327,8 @@ every value that is not quoted straight from the source is in the row's own `Com
 - [ ] Is any dimension in the dataset finer than the source actually is? If so, take it
       out and let `split_dims` do it.
 - [ ] Is the target the node where the effect physically happens?
-- [ ] Does the target's class match what will attach to it, in every city that
-      includes it — and does it still compute where no action is attached?
+- [ ] Does the target's class say what it does (rule 5) — and in a shared module, does
+      it still compute in a city that attaches no action?
 - [ ] Does the operation order multiply the whole base, or does part of it slip in
       after the multiply?
 - [ ] Is the branch unchanged when the action is off? Snapshot and diff.

@@ -299,10 +299,11 @@ full rationale. In brief:
   differentiating dimension in the action's dataset; **data at the granularity
   the source has, with `split_dims` doing any disaggregation in the model rather
   than a producer script inventing it**; a target value via
-  `DatasetReduceAction`; a node class chosen for the actions it will attract,
-  not for today (`generic.GenericNode` with
-  `operations: add_datasets,add,multiply`, not `MultiplicativeNode2`, which
-  needs two factors); and always the node where the effect causally happens.
+  `DatasetReduceAction`; a node class that says what the node does, because
+  the model editor shows it (`AdditiveNode2` to sum, `MultiplicativeNode2` to
+  multiply, with a scaled dataset tagged `non_additive`, `FormulaNode` for
+  anything more, `generic.GenericNode` only for special operations); and always
+  the node where the effect causally happens.
   See
   [`docs/architecture/action-design.md`](docs/architecture/action-design.md).
 - **`historical_values` / `forecast_values` in YAML are deprecated.** Fine as a

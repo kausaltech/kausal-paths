@@ -5,6 +5,7 @@
 *Version 3 produced by Claude Opus 5.5 on 2026-11-17.*
 *Version 4 produced by Claude Opus 5.5 on 2026-11-18.*
 *Version 5 produced by Claude Opus 5.5 on 2026-11-20.*
+*Version 6 produced by Claude Opus 5.5 on 2026-11-30 (king-county migrated).*
 *Responsible: Jouni Tuomisto.*
 
 `AdditiveNode` and `MultiplicativeNode` are the oldest node classes in the codebase.
@@ -421,6 +422,27 @@ second instance is the real test: a city's data run through the 2.0 module, whic
 does yet. Six data-quality nodes fail on both sides with `Unknown qualifier 'bisko_quality'`,
 because the quality catalogue is not provisioned on the database used. The change reaches the
 stored template only through `setup_bisko --sync-template`.
+
+### king-county
+
+Migrated 2026-11-30: of 63 `GenericNode`s, 22 became `AdditiveNode2`, 39
+`MultiplicativeNode2` and 2 `FormulaNode`; the 7 `SectorEmissions` stay, having no v2 class.
+Apart from the dropped back-cast in the table below, nothing changed in 5,300 node outputs
+(every node in every scenario, plus each of the 25 actions alone on the no-action scenario and each switched off from the plan), nor in the
+1,000 of `king-county-switched-off-wedges`, which includes it.
+
+| marker | uses | why |
+| --- | ---: | --- |
+| `tags: [non_additive]` on a dataset binding | 23 | the node's own data, scaled by a growth driver or an action; in the node's unit, so the unit rule would have added it after the product, where no action reaches it |
+| `extend: true` | 25 | inventory series end in 2023 and are scaled to 2050 by growth drivers |
+| `backfill: true` | 2 | emission factors whose categories enter the inventory late (transit gasoline, propane and biodiesel; waste materials split out in 2019), so the interpolated activity in the gap years gets a factor. `GenericNode` also back-cast a third series, heavy-duty gasoline fuel economy; that one is an intensity that changes with time and meets no miles in its gap, so it is no longer back-cast, and `vehicle_fuel_economy` is the one node whose output changed |
+| `filters: - column: vehicle_class` | 3 | an emission-factor dataset whose other metrics carry the dimension; the default interpolation fails on the empty column (decision 6) |
+
+The two formula nodes add before they multiply, which `MultiplicativeNode2` cannot: EV fuel
+economy is two datasets (passenger, freight) times the federal regulations, and on-road
+mileage is miles moved to and from EVs, then times Vision 2050. A coverage check run through
+the `GenericNode` loading path reported every dataset reaching 2050; read through the v2
+path, 25 of them end in 2023. Check coverage with the class the node is converted *to*.
 
 ### What is left
 

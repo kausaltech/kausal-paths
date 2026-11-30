@@ -9,7 +9,7 @@ id: composite-traffic # defines which instance is updated
 # The quantities are per working day of each year. One action introduces composite traffic
 # along the rollout path a scenario chooses, one makes the composite vehicles driverless, and one
 # lets car users give up their cars; the baseline has none of them. The pages are made by
-# paths-data modules/composite-traffic/scripts/create_pages.py.
+# paths-data modules/composite-traffic/scripts/create_composite_traffic_pages.py.
 default_language: en
 supported_languages: []
 dataset_repo:
