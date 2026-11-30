@@ -449,7 +449,7 @@ def test_argument_node_has_no_metric_to_graph(graphql_client_query_data, context
     # differs, so the build itself is recorded rather than run.
     built: list[str] = []
 
-    def from_node(node: Node, extra_scenarios: list[Scenario] | None = None) -> None:
+    def from_node(node: Node, *, extra_scenarios: list[Scenario], historical_only: bool) -> None:
         built.append(node.id)
 
     monkeypatch.setattr(DimensionalMetric, 'from_node', from_node)
