@@ -725,11 +725,7 @@ nodes:
     <li><strong>net_reduction:</strong> 70% of trips eliminated, only 30% relocates (substantial net benefit)</li>
     <li><strong>empirical_estimate:</strong> 50% displacement based on London/Stockholm data</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: spillover_factor
     tags: [ignore_content]
@@ -754,11 +750,7 @@ nodes:
     <li><code>total_vehicle_km</code> - Urban driving represents substantial mileage</li>
     </ul>
     <p><strong>Counters Objections:</strong> OBJ-G1 (drop in ocean)</p>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: road_transportation_emissions
     tags: [ignore_content]
@@ -780,11 +772,7 @@ nodes:
     <li><strong>ARG-20:</strong> Norm cascades - early movers trigger others</li>
     <li><strong>ARG-7:</strong> Co-benefits (air quality) accrue locally regardless</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: road_transportation_emissions
     tags: [ignore_content]
@@ -814,11 +802,7 @@ nodes:
     <li>Evidence from existing schemes shows real reductions</li>
     <li>Related to OBJ-CC13 (displacement) - already modeled via hypotheses</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: total_vehicle_km
     tags: [ignore_content]
@@ -851,11 +835,7 @@ nodes:
     <li>productivity_gains</li>
     </ul>
     </p>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: total_vehicle_km
     tags: [ignore_content]
@@ -881,11 +861,7 @@ nodes:
     <li>Not either/or: city budgets can do multiple things</li>
     <li>Climate inaction has huge future costs</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: total_charge_revenue
     tags: [ignore_content]
@@ -912,11 +888,7 @@ nodes:
     <li>History of "dedicated" funds being raided creates skepticism</li>
     <li>Evidence: If effective at reducing driving, revenue declines (not addictive)</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: total_charge_revenue
     tags: [ignore_content]
@@ -949,11 +921,7 @@ nodes:
     <li>Goal is behavior change, revenue is means not end</li>
     <li>Can adjust charge level if needed</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: total_charge_revenue
     tags: [ignore_content]
@@ -989,11 +957,7 @@ nodes:
     <li>BUT: These don't fully resolve burden on low-income drivers</li>
     </ul>
     <p><strong>Critical Note:</strong> This is GENUINE TENSION within common values framework. Requires careful design, not just argumentation.</p>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: driver_costs_by_income
     tags: [ignore_content]
@@ -1019,11 +983,7 @@ nodes:
     <li>Reduced congestion can improve delivery and accessibility</li>
     <li>Revenue recycling can support local improvements</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: vehicles_in_zone
     tags: [ignore_content]
@@ -1050,11 +1010,7 @@ nodes:
     <li>Demand is predictable; capacity planning can respond</li>
     <li>Overcrowding is a success problem - indicates strong mode shift</li>
     </ul>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: transit_demand_from_mode_shift
     tags: [ignore_content]
@@ -1096,11 +1052,7 @@ nodes:
     <li>OBJ-CC1 (regressive) - Transit improvements help low-income</li>
     </ul>
     <p><strong>Note:</strong> Future phases should model full transit system chain to show this mechanism explicitly.</p>
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: transportation/zeros
+  type: argument.ArgumentNode
   output_nodes:
   - id: revenue_to_transit
     tags: [ignore_content]

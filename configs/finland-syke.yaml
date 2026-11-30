@@ -845,14 +845,7 @@ nodes:
 - id: forest_emission_targets_must_be_reasonable
   name: Metsien päästötavoitteita pitää kohtuullistaa
   name_en: Forest emission goals must be made reasonable
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: forests_and_wood_products
     tags: [ignore_content]

@@ -704,14 +704,7 @@ nodes:
     <li><a href="https://publish.kuopio.fi/kuulutus/2022833538.1119746.PDF">Kuopio 2022: Valkoselkätikka-alueiden inventointi ja arvotus</a></li>
     <li><a href="https://must-project.fi/must-hankkeen-ensimmainen-politiikkasuositus-laittaa-keskioon-kaupunkiluonnon-laadun/">MUST-hanke 2025: Politiikkasuositus laittaa keskiöön kaupunkiluonnon laadun</a></li>
     </ul>'
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: land_use_change
     tags: [ignore_content]
@@ -961,14 +954,7 @@ nodes:
     <li><a href="https://yle.fi/a/74-20087923">Ylen tiedot: Vanhat metsät aiotaan määritellä niin tiukasti, että Etelä-Suomesta ei löydy suojeltavaa</a> (Yle 13.5.2024)</li>
     <li><a href="https://www.lausuntopalvelu.fi/FI/Proposal/Participation?proposalId=ea3f3238-5483-4954-9100-0f464b874258">Vanhojen metsien kriteerit Suomessa. Lausuntopyyntö VN/7491/2024</a></li>
     </ul>'
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: protect_the_forest
     tags: [ignore_content]
@@ -976,14 +962,7 @@ nodes:
 - id: forest_owners_right_to_self_determination
   name: Forest owner's right to self determination
   name_fi: Metsänomistajan itsemääräämisoikeus
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: private_forest_protection_is_voluntary
     tags: [ignore_content]
@@ -1008,14 +987,7 @@ nodes:
 - id: responsibility_of_nature_protection
   name: Everyone has the responsibility to protect nature as a part of their own actions
   name_fi: Jokaisella on velvollisuus suojella luontoa oman toimintansa puitteissa
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: protect_the_forest
     tags: [ignore_content]
@@ -1023,14 +995,7 @@ nodes:
 - id: forest_property_protection
   name: Forest owner's property must be protected
   name_fi: Metsänomistajan omaisuus ja päätösvalta on suojattu
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: private_forest_protection_is_voluntary
     tags: [ignore_content]
@@ -1038,14 +1003,7 @@ nodes:
 - id: biodiversity_strategy_requires_action
   name: EU biodiversity strategy requires nature conservation
   name_fi: EU:n biodiversiteettistrategia vaatii luonnonsuojelua
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: protect_the_forest
     tags: [ignore_content]
@@ -1053,14 +1011,7 @@ nodes:
 - id: premature_cuts_destroy_income
   name: Premature forest cuts destroy income opportunities
   name_fi: Aavustushakkuut tuhavat ansaintamahdollisuuksia
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: harvest_probabilities
     tags: [ignore_content]
@@ -1068,14 +1019,7 @@ nodes:
 - id: threat_of_forced_conseervation
   name: Threat of forced conservation
   name_fi: Pakkosuojelu on metsänomistajan uhka
-  type: generic.GenericNode
-  quantity: argument
-  unit: dimensionless
-  input_datasets:
-  - id: sunnydale/forestry_fi
-    filters:
-    - column: Sector
-      value: Argument placeholder
+  type: argument.ArgumentNode
   output_nodes:
   - id: cut_the_virtanen_forest
     tags: [ignore_content]
