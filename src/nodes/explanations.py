@@ -257,6 +257,10 @@ NODE_CLASS_DESCRIPTIONS: dict[str, NodeInfo] = {
         _("""AlasEmissions is a specified node to handle emissions from the ALas model by Syke."""), deprecated=True
     ),
     'AlasNode': NodeInfo(_("""AlasNode is a specified node to handle data from the ALas model by Syke."""), deprecated=True),
+    'ArgumentNode': NodeInfo(
+        _("""An argument about the number it is joined to: a claim, an objection or a value statement.
+        It computes nothing, and the number it is about does not use it.""")
+    ),
     'AttributableFractionRR': NodeInfo(
         _(
             """

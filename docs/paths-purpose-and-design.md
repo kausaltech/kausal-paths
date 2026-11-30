@@ -89,7 +89,7 @@ The model is a directed acyclic graph (DAG) of nodes.
 
 **Value nodes** are technically actions (`simple.ValueAction`), but their main purpose is to let users express their values about the moral and other topics in the model by setting parameters (often shown as sliders on the pages). They do not affect the model about the physical world; instead, they affect the utilities and other valuation nodes.
 
-**Argument nodes** are metadata or documentation nodes. They are pure documentation and not used in calculations. Their timeseries are filled with zeros. They connect *to* computational nodes via `output_nodes`. Use `quantity: argument`, `unit: dimensionless`, and a dataset with zeros.
+**Argument nodes** are metadata or documentation nodes. They are pure documentation and not used in calculations. They connect *to* computational nodes via `output_nodes`, with the edge tagged `ignore_content`. Use `type: argument.ArgumentNode`: the class sets the quantity (`argument`), the unit (dimensionless) and an output of zeros, so the config gives only the names, the description and the edges.
 
 ### Dimensions
 

@@ -10,7 +10,7 @@ This module specifies a **generic model for moral argumentation** in local clima
 
 In kausal-paths:
 
-- **Argument nodes**: `type: generic.GenericNode`, `quantity: argument`. They do not compute numbers; they link via `output_nodes` to **evaluation nodes** that operationalize whether a duty is met.
+- **Argument nodes**: `type: argument.ArgumentNode`, which sets `quantity: argument` itself. They do not compute numbers; they link via `output_nodes` to **evaluation nodes** that operationalize whether a duty is met.
 - **Evaluation nodes**: e.g. `formula.FormulaNode` or `generic.ConstantNode` with `is_outcome: true`. They represent *whether a duty is fulfilled* (e.g. fair share, acceptable emissions).
 - **Values** can be represented implicitly (in argument descriptions) or via a dimension tagging arguments.
 

@@ -1,6 +1,7 @@
 # Argument nodes attach to output ports, not input ports
 
 *Produced by Claude Opus 5.5 on 2026-10-10.*
+*Version 2 produced by Claude Opus 5.5 on 2026-11-30 (`ArgumentNode` as a first step).*
 *Responsible: Jouni Tuomisto.*
 
 Status: proposal, not agreed. To be built after action hooks reach `main` from
@@ -21,7 +22,19 @@ cache keys, impact paths or cycle detection.
 Reference edges (`reference` tag / `REFERENCE_ROLE`) are **out of scope** and stay on
 the input side. See *What stays*.
 
-## How it works today
+## First step: one class for argument nodes (30 November 2026)
+
+Before the links move, every argument node got the class `argument.ArgumentNode`
+(`src/nodes/argument.py`), a `ConstantNode` that fixes the quantity `argument`, the unit and the
+zero output, and refuses a dataset or another quantity or unit. The zeros datasets, the
+`Argument placeholder` rows and `ConstantNode(0)` are gone from the configs, and the model editor
+shows the class as "Argument" on the node card. The configs name the class, so the change below
+replaces its base and the `output_nodes`, not the `type:` lines. Every computational output of
+the instances concerned stayed the same.
+
+Arguments may later stop being nodes altogether, as a separate object type; that design is open.
+
+## How it worked before the first step
 
 Since `0e38af08` / `93efc5b6` (merged 2026-10-09):
 

@@ -608,7 +608,7 @@ argument:
     fi: Argumentti
     de: Argument
     sv: Argument
-  icon: "🔣"
+  icon: "⁉️"
 
 quality_of_data:
   label:
