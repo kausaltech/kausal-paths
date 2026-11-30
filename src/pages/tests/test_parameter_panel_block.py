@@ -84,7 +84,7 @@ def panel_config() -> InstanceConfig:
             NumberParameter(local_id='warming_limit', label='Warming limit', value=1.5, is_customizable=True),
             BoolParameter(local_id='locked', label='Locked', value=False, is_customizable=False),
         ],
-        scenarios=[Scenario(id='default', name='Default', kind=ScenarioKind.DEFAULT)],
+        scenarios=[Scenario(uuid=uuid4(), name='Default', kind=ScenarioKind.DEFAULT)],
         dimensions=[
             {
                 'id': 'meal',
