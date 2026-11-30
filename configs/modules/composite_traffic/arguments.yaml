@@ -3,7 +3,7 @@
 # after rollout.yaml, automation.yaml and ownership.yaml.
 #
 # Value frameworks: each judges the scenario the visitor has chosen against no composite
-# traffic, with output_with_scenario(..., 'baseline'). A verdict is 1 (accepts) or 0 (rejects)
+# traffic, with baseline_values(...). A verdict is 1 (accepts) or 0 (rejects)
 # in each year for the years up to it, so its value in 2050 is the verdict over the whole
 # period. The consequences are summed over the years (CO₂, deaths, costs and subsidies all add
 # up), and compared relative to the baseline, so that rounding noise in the years before
@@ -35,7 +35,7 @@ nodes:
     tags: [co2]
   params:
   - id: formula
-    value: cumulative(co2 - output_with_scenario(co2, 'baseline')) / cumulative(output_with_scenario(co2, 'baseline')) < 0.000001
+    value: cumulative(co2 - baseline_values(co2)) / cumulative(baseline_values(co2)) < 0.000001
   output_nodes:
   - id: composite_traffic_verdicts
     to_dimensions:
@@ -63,8 +63,8 @@ nodes:
   - id: formula
     value: >-
       cumulative(pm + select_category(accidents, accident_type='death')
-      - output_with_scenario(pm, 'baseline') - select_category(output_with_scenario(accidents, 'baseline'), accident_type='death'))
-      / cumulative(output_with_scenario(pm, 'baseline') + select_category(output_with_scenario(accidents, 'baseline'), accident_type='death'))
+      - baseline_values(pm) - select_category(baseline_values(accidents), accident_type='death'))
+      / cumulative(baseline_values(pm) + select_category(baseline_values(accidents), accident_type='death'))
       < 0.000001
   output_nodes:
   - id: composite_traffic_verdicts
@@ -89,8 +89,8 @@ nodes:
   params:
   - id: formula
     value: >-
-      cumulative(sum_dim(cost + subsidies, day_period) - sum_dim(output_with_scenario(cost, 'baseline'), day_period))
-      / cumulative(sum_dim(output_with_scenario(cost, 'baseline'), day_period)) < 0.000001
+      cumulative(sum_dim(cost + subsidies, day_period) - sum_dim(baseline_values(cost), day_period))
+      / cumulative(sum_dim(baseline_values(cost), day_period)) < 0.000001
   output_nodes:
   - id: composite_traffic_verdicts
     to_dimensions:
@@ -116,7 +116,7 @@ nodes:
     # Divided by the societal cost to make it dimensionless; only the sign matters.
     value: >-
       cumulative(sum_dim(subsidies, day_period))
-      / cumulative(sum_dim(output_with_scenario(cost, 'baseline'), day_period)) < 0.000001
+      / cumulative(sum_dim(baseline_values(cost), day_period)) < 0.000001
   output_nodes:
   - id: composite_traffic_verdicts
     to_dimensions:

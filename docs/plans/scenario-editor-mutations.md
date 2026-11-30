@@ -268,7 +268,7 @@ Steps 1 and 2, on the branch `feat/scenario-roles`. The current state is describ
 
 Where it differs from the design above, or adds to it:
 
-- **Migration `nodes.0091_scenario_identity`** rewrites the drafts and also every published
+- **Migration `nodes.0092_scenario_identity`** rewrites the drafts and also every published
   revision, and restamps the template hash that a dependant's revision records. The change
   alters a template's content, so leaving revisions to be upgraded on read would have broken
   every template pin.

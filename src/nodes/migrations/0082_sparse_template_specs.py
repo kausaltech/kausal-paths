@@ -62,7 +62,7 @@ def migrate_specs(apps, schema_editor):
             continue
         # Today's `InstanceModelSpec` reads scenarios in their v20 shape. An instance that follows a
         # template still holds copies of its scenarios at this point, which `local_spec_from_template`
-        # turns into overrides; `0091_scenario_identity` then finds nothing left to do.
+        # turns into overrides; `0092_scenario_identity` then finds nothing left to do.
         upgrade_scenarios_v20(spec, instance_uuid)
         local = InstanceModelSpec.model_validate(spec)
         if template_revision_id is not None:

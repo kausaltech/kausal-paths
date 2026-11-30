@@ -431,7 +431,7 @@ nodes:
     tags: [emissions]
   params:
   - id: formula
-    value: reduction / sum_dim(output_with_scenario(emissions, 'baseline'))
+    value: reduction / sum_dim(baseline_values(emissions))
 
 # ///// The value frameworks: which package can whom accept? /////
 

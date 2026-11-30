@@ -333,7 +333,7 @@ def test_scenario_impact_on_a_qualified_target() -> None:
     )
     ctx.add_node(target)
     with ctx.run():
-        impact = compute_scenario_impact(target, 'baseline')
+        impact = compute_scenario_impact(target, target.require_baseline_scenario())
 
     qual = qualifiers.qualifier_column(VALUE_COLUMN)
     assert qual in impact.columns

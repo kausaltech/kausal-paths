@@ -93,7 +93,7 @@ def forwards(apps: Any, schema_editor: Any) -> None:
 
 class Migration(migrations.Migration):
     dependencies = [
-        ('nodes', '0090_split_legacy_edge_roles'),
+        ('nodes', '0091_extend_history_binding_op'),
         ('wagtailcore', '0097_baselogentry_uuid_action_timestamp_indexes'),
     ]
 

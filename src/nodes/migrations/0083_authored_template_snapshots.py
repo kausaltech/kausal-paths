@@ -20,8 +20,13 @@ def migrate_authoring_inputs(apps, schema_editor):  # noqa: C901
     Revision = apps.get_model('wagtailcore', 'Revision')
     TemplatePin = apps.get_model('nodes', 'InstanceRevisionTemplatePin')
     # `spec` is read as JSON only: today's `InstanceModelSpec` does not load the old container.
-    instances = InstanceConfig.objects.using(connection_alias).defer('spec').annotate(
-        stored_definition=Cast('spec', output_field=models.JSONField()),
+    instances = (
+        InstanceConfig.objects
+        .using(connection_alias)
+        .defer('spec')
+        .annotate(
+            stored_definition=Cast('spec', output_field=models.JSONField()),
+        )
     )
     for instance in instances.iterator():
         data = instance.stored_definition
