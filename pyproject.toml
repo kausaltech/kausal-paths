@@ -60,6 +60,7 @@ dependencies = [
   "dvc-pandas>=0.4.0",
   "easy-thumbnails>=2.10",
   "factory-boy",
+  "fastmcp>=4.2.6",
   "gql[requests]",
   "graphene-django",
   "graphene-django-optimizer",
@@ -178,6 +179,7 @@ lint = [
   # The type checker needs everything the checked code imports, and `content_l10n/llm/client.py`
   # imports `anthropic`, which lives in the `l10n` group so the web and worker images skip it.
   { include-group = "l10n" },
+  "types-jsonschema>=4.26.0.20261006",
   "types-jwcrypto>=1.5.0.20251102",
   "types-networkx",
   "types-oauthlib",
