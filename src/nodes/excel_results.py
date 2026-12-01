@@ -188,8 +188,8 @@ class InstanceResultExcel(I18nBaseModel):
             return
         start_row = sheet.max_row + 1
 
-        df = df.select(cols)
-        for row in df.iter_rows():
+        # Plain polars select: PathsDataFrame.select would add the metrics' qualifier structs.
+        for row in pl.DataFrame.select(df, cols).iter_rows():
             sheet.append(row)
         end_row = sheet.max_row
 
