@@ -464,18 +464,12 @@ dimensions:
   - id: building_renewable_electricity_production_pv
     label: Hajautettu uusiutuva energia (aurinkosähkö)
     label_en: Building renewable electricity production (PV)
-  - id: replacing_oil_heating_with_heat_pumps
-    label: Öljylämmityksestä siirtyminen lämpöpumppuihin
-    label_en: Replacing oil heating with heat pumps
   - id: energy_efficiency_renovations_in_city_buildings
     label: Korjausrakentaminen kaupungin kiinteistössä
     label_en: Energy efficiency renovations in city buildings
   - id: energy_efficiency_measures_for_new_construction
     label: Uusien rakennusten energiatehokkuustoimet
     label_en: Energy efficiency measures for new construction
-  - id: replacing_oil_heating_with_geothermal
-    label: Öljylämmityksestä siirtyminen maalämpöihin
-    label_en: Replacing oil heating with geothermal
   - id: tramline_3_construction
     label: Ratikan 3 vaihe
     label_en: Tramline 3 construction
@@ -6386,8 +6380,6 @@ actions:
   quantity: energy
   input_dimensions: [action, owner, heating, energy_carrier, scope]
   output_dimensions: [action, owner, heating, energy_carrier, scope]
-  params:
-    allow_null_categories: true
   input_datasets:
   - id: tampere/stationary_actions
     column: energy
@@ -6421,19 +6413,6 @@ actions:
       categories: [direct_electric_heat]
     to_dimensions:
     - id: heating
-    - id: energy_carrier
-    - id: scope
-  - id: other_electricity_consumption
-    from_dimensions:
-    - id: action
-      flatten: true
-    - id: owner
-      flatten: true
-    - id: heating
-      categories: [district_heat, direct_electric_heat]
-      exclude: true
-      flatten: true
-    to_dimensions:
     - id: energy_carrier
     - id: scope
   - id: energy_consumption_impacts
