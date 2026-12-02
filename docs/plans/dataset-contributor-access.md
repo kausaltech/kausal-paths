@@ -3,20 +3,22 @@
 *Produced by Claude Opus 5.5 on 2026-12-01.*
 *Responsible: Jouni Tuomisto.*
 
-Status: draft. Decisions 1–6 are Jouni's (2026-12-01). To be discussed with Juha before
-any work starts; the questions for him are at the end.
+Status: draft. Decisions 1–4 are Jouni's (2026-12-01); decisions 5–7 were settled with
+Juha on 2026-12-02, and decision 8 is Jouni's from the same day. The remaining
+questions for Juha are at the end.
 
 ## Why
 
 A city admin should be able to hand a set of datasets to the people who know the
 data (the building office, the energy utility contact, the transport planner) without
-giving them the model. Those people should see only their datasets, edit the numbers,
-and see what their edits do. An admin reviews and publishes.
+giving them the model. Those people should see only their datasets and edit the
+numbers. An admin reviews and publishes.
 
 The backend for this exists. The way to use it does not:
 
 - An admin cannot grant a dataset to anyone. The only grant UI was removed in September
-  2026 and nothing replaced it.
+  2026 and nothing replaced it. There was no particular reason; it went with a larger
+  change.
 - A person who holds only dataset grants cannot open the model editor at all.
 
 One production instance already uses the intended structure: a city's development
@@ -64,10 +66,13 @@ models in `kausal_common` exist only under `IS_PATHS`.
 - No GraphQL type or mutation reads or writes grants or person groups.
 - The model editor's front door, `EditorAccessGate`, requires `instance.editor`, which
   requires `change` on the instance (`_instance_editor_allowed`). So does the
-  `instanceEditor` mutation root (`src/nodes/graphql/editor.py`, `instance_editor`).
+  `instanceEditor` mutation root (`instance_editor` in `src/nodes/graphql/editor.py`).
   A grant gives only `view` on the instance.
-- Draft preview requires an instance admin or editor role (`user_can_preview_draft`), so
-  a grantee cannot see the effect of their own edits anywhere.
+- Every operation the editor UI sends under `/model` asks for the draft
+  (`editorPreviewModeVar`, applied in `ApolloWrapper.tsx`), and the backend refuses
+  draft preview to anyone without an instance admin or editor role
+  (`user_can_preview_draft`, enforced in `_resolve_preview_source`,
+  `src/paths/schema_context.py`). A grantee is refused before any field is resolved.
 - Grants hang on `Person`, but the editor's Users page and the invitation flow work with
   `User` and never create a `Person`. In one regional database, 17 of 68 active users
   have no `Person`.
@@ -81,11 +86,40 @@ models in `kausal_common` exist only under `IS_PATHS`.
 3. **Two roles: `viewer` and `editor`.** Deleting a dataset stays with the instance
    admins; the UI does not offer the dataset `admin` role.
 4. **Behind `enable_user_management`**, like the Users page.
-5. **A separate, narrow entry point for contributors.** The existing `instance.editor`
-   check is not loosened.
+5. **Contributors enter through `instance.editor`, loosened** (Juha, 2026-12-02). There
+   is no separate entry point. `instance.editor` and the `instanceEditor` mutation root
+   admit contributors, and each field that is not about datasets refuses them.
 6. **Contributor edits reach visitors only when an admin publishes**, so that an admin
-   can review them first. That is how draft and published already work. A contributor
-   should be able to see what their edits do before that.
+   can review them first. That is how draft and published already work.
+7. **Deferred: letting contributors see the effects of their edits.** It would be
+   useful, but there is no clear design yet (see *Deferred* below).
+8. **Contributors may read the draft for the whole request, as editors can** (Jouni,
+   2026-12-02). The editor sends every operation with the draft selected, so without
+   this the contributor's dataset editor fails. The UI shows a contributor only their
+   own datasets. Through the API, though, the contributor can also read the draft of the
+   instance's public model: nodes, their descriptions and graph links, computed results,
+   actions, scenarios and goals, including admins' unpublished work. Computed results
+   can show other datasets' draft values indirectly, where a node passes a dataset
+   through. Editor-only fields stay closed (B), and other datasets' rows, comments and
+   sources stay out of reach, because the dataset fields check each dataset.
+
+   The alternative, the draft only within the contributor's own datasets and everything
+   else published, was rejected for now. It is harder to build, and a contributor who
+   checked their edits through the API would see the published results unchanged and
+   conclude that the edit had failed. Whether the extra read access needs limiting is
+   decided later (step 5).
+
+   The public UI never asks for the draft (`ApolloWrapper.tsx` sends it only on `/model`
+   routes), so none of this is visible outside the model editor.
+
+## Note: Wagtail access is not changed now
+
+Grantees currently get `SubsectorAdminRole` and with it the Wagtail admin
+(`src/people/signals.py`, `src/users/signals.py`). Once contributors work in the model
+editor they have no need for Wagtail: they work only on datasets, and they do not edit
+pages. **This plan does not change that access.** It is not known how the customer
+cities rely on it today, and removing it could cut someone off. Revisit it once the
+contributor mode is in use, after checking who holds the role and what they do with it.
 
 ## Design
 
@@ -107,52 +141,50 @@ Rules:
 - Members are picked from the instance's members (the Users page list). Adding a user
   creates their `Person` when there is none.
 - A group belongs to one instance (`PersonGroup.instance`); a grant must stay within it.
-- The existing signals keep `SubsectorAdminRole` in step with grants. Whether
-  contributors still need Wagtail admin access once contributor mode exists is an open
-  question.
+- The existing signals keep `SubsectorAdminRole` in step with grants, unchanged (see the
+  note above).
 - Every mutation records a change event, so grant changes show in the change history.
 
-### B. The contributor entry point (backend)
+### B. Loosening `instance.editor` (backend)
 
 A user is a **contributor** on an instance when they hold a grant on at least one of its
-datasets, whatever their instance role.
+datasets and have no instance role that already gives `change`.
 
-- **Query:** `instance.contributor` returns `null` unless the user is a contributor (or
-  has `instance.editor`). It exposes only:
-  - `datasets`: the datasets the user may view, as `InstanceEditorFields.datasets` already
-    builds them with `viewable_by`.
-  - `dataset(id)`: one of them.
-  - `effects(datasetId)`: see C.
-- **Mutation root:** `instanceContributor(instanceId)`, which admits contributors and
-  exposes only `datasetEditor(datasetId)`, reusing `DatasetEditorMutation` unchanged. The
-  per-dataset `change` check there is the actual guard; the root only lets the request
-  through.
-- Schema edits stay out of reach: the schema policy already limits grantees to reading
-  structure. Creating datasets and data sources is not exposed.
+**The entry checks.**
 
-Nothing under `InstanceEditorFields` or `InstanceEditorMutation` changes, so the existing
-editor surface keeps its single check.
+- `_instance_editor_allowed` admits instance editors as now, and contributors as well.
+- The `instanceEditor` mutation root admits the same users.
+- `instance.editor` gains a field saying which kind of access the user has, e.g.
+  `access: FULL | DATASETS`, so that the UI does not have to infer it from failures.
+- `user_can_preview_draft` admits contributors (decision 8). Without this, every editor
+  query fails at `_resolve_preview_source`.
 
-### C. Seeing the effect of an edit
+**The fields.** Everything under `instance.editor` and the mutation root was written on
+the assumption that the entry check had already required `change` on the instance. That
+is 30 fields on `InstanceEditorFields` and 57 on `InstanceEditorMutation` today, plus
+`node.editor`, which has its own check and can stay as it is. After the change:
 
-A contributor edits the draft and cannot preview it. Two ways to close that gap:
+- **Open to contributors**, because they are about datasets and already check each
+  dataset: `datasets`, `dataset`, the mutation `datasetEditor`, and the read-only
+  context that the dataset editor needs (`dimensions`, `quantityKinds`, the dataset's
+  validation violations and plausibility findings, `dataSources` for reading). Which of
+  these the dataset editor really needs is settled while building the UI.
+- **Closed to contributors**: everything else, including `spec`, `edges`, `hooks`,
+  `changeHistory` (it covers the whole instance), publishing, and every node, edge,
+  scenario and instance mutation.
 
-- **Option 1: let contributors preview the whole draft.** Extend `user_can_preview_draft`
-  to contributors, and they can open the public UI in draft preview. It is little work,
-  but it shows the entire draft model, including admins' unfinished work, which is the
-  opposite of the focused view.
-- **Option 2 (recommended): an Effects panel in the dataset editor.** For the nodes the
-  dataset feeds, and for the instance's outcome node (the one the active goal is on),
-  show draft against published by year, with the difference. Exposed only through
-  `instance.contributor.effects(datasetId)`, and computed with the comparison that
-  `compare_draft_published` already does (`compare_outputs`), moved out of the management
-  command into a module both can use.
+The closing should be **default-deny**: a field is open to contributors only if it is
+marked as such, so that a field added later is closed unless someone decides otherwise.
+One way is a guard that the closed fields call, plus a test that walks the schema's
+`InstanceEditorFields` and `InstanceEditorMutation` fields, calls each as a contributor,
+and fails on any unmarked field that answers. The test is what keeps the loosening safe
+as the editor grows.
 
-Option 2 reads the draft for a few nodes only, so nothing else of the draft is exposed.
-It also serves admins reviewing a contributor's edit: the same panel tells them what
-publishing that dataset would change.
+The schema policy already limits grantees to reading a dataset's structure, so metric
+and dimension changes stay refused at the object level. Creating datasets and data
+sources stays closed.
 
-### D. UI (kausal-paths-ui)
+### C. UI (kausal-paths-ui)
 
 Admin side:
 
@@ -163,42 +195,64 @@ Admin side:
 
 Contributor side:
 
-- `EditorAccessGate` gets a third outcome, *contributor*, decided by
-  `instance.contributor` when `instance.editor` is null.
-- In contributor mode the nav shows only Datasets, and the dataset list and editor query
-  through `instance.contributor` and `instanceContributor`. The query documents are
-  shared with editor mode through fragments.
+- `EditorAccessGate` keeps using `instance.editor`, and reads the new access field to
+  choose between the full editor and contributor mode.
+- In contributor mode the nav shows only Datasets. The dataset list and editor use the
+  same queries as in the full editor.
 - Hidden in contributor mode:
   - `DataPointChangeHistorySection`, which shows the whole instance's change history.
     A dataset-scoped history could replace it later.
-  - `ConnectedNodeChips`, which queries the node editor. The Effects panel replaces it.
+  - `ConnectedNodeChips`, which queries the node editor.
   - Creating datasets and data sources, metric editing, deleting datasets.
   - The draft/published toggle and Publish.
 - A short notice that edits become public when an admin publishes them.
+
+Hiding is for clarity only. The backend refuses the closed fields regardless, and the
+UI must not rely on hiding for safety.
+
+## Deferred: seeing the effects of an edit
+
+A contributor edits the draft but has no way to see what the edit does to the model's
+results. Today that is possible only in the nodes view, which contributors will not
+have, and the public UI always shows the published model. Two ideas were considered,
+and neither is settled:
+
+- a draft preview of the public UI, which does not exist yet and is needed for other
+  reasons too; it would show the whole draft model, including admins' unfinished work;
+- an Effects panel in the dataset editor comparing draft and published for the nodes the
+  dataset feeds and for the outcome node, reusing `compare_outputs` from the
+  `compare_draft_published` command.
+
+Decision 8 means a contributor's API access already reaches the draft results, so
+neither idea needs new read permissions, only UI.
 
 ## Steps
 
 1. Backend A, with tests: permissions per mutation, Person creation, scope checks.
 2. UI for groups and the Access section. After this, admins can set up groups, and
-   grantees keep using whatever they can reach today.
+   grantees keep whatever access they have today.
 3. Backend B, with tests: a contributor sees only granted datasets, can write only those
-   with `editor`, and is refused by every `instanceEditor` field and mutation.
+   with `editor`, and is refused by every field not marked open (the schema-walking
+   test).
 4. UI contributor mode.
-5. Effects (C, option 2), backend and UI.
+5. Later, once contributors use it: decide whether their API read access beyond what the
+   UI shows (decision 8) needs limiting.
 
-Steps 1–2 and 3–4 are independent and can be built in parallel. Step 5 depends on 3.
+Steps 1–2 and 3–4 are independent and can be built in parallel.
 
 Rough size, for someone who knows the code: 2–3 days for step 1, 2–3 for step 2, 3–5
-for steps 3–4 together, 2–3 for step 5. These are estimates, not measurements.
+for step 3 (most of it the guard and the test over 87 fields), 2–3 for step 4. These
+are estimates, not measurements.
 
 ## Questions for Juha
 
-1. Was the grant panel deprioritised, or dropped for a reason that affects this plan?
-2. Is the separate contributor entry point (B) acceptable, or does he see a better place
-   for it, e.g. a scoped `InstanceEditorFields`?
-3. How is a contributor admitted to an instance that requires authentication? Proposal:
-   they are invited as instance viewers, and the group membership adds the datasets.
-4. Should contributors keep `SubsectorAdminRole` and Wagtail admin access, or should the
-   model editor be their only way in?
-5. Effects: is the outcome node the right second target, or should the panel follow the
-   graph downstream from the dataset's nodes?
+1. **Draft access for contributors.** Decision 8 admits contributors to the draft for the
+   whole request. Does he see a problem with that beyond the extra API read access the
+   decision already accepts?
+2. **The access field.** Is `instance.editor.access` (or a list of capabilities) the
+   right way for the UI to know it is in contributor mode?
+3. **Default-deny.** Does he agree with marking the open fields and testing that all
+   others refuse, rather than adding checks field by field?
+4. **Admission.** How is a contributor admitted to an instance that requires
+   authentication? Proposal: they are invited as instance viewers, and the group
+   membership adds the datasets.
