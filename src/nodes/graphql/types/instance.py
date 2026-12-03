@@ -51,7 +51,7 @@ from nodes.graphql.types.shape import ShapeType
 from nodes.instance import Instance
 from nodes.instance_problems import collect_instance_problems
 from nodes.instance_serialization import InstanceSnapshot, export_instance
-from nodes.membership import seats_in_use
+from nodes.membership import seats_in_use, user_is_instance_admin
 from nodes.models import (
     InstanceChangeOperation,
     InstanceConfig,
@@ -69,6 +69,8 @@ from nodes.units import Unit
 from nodes.value_validation import collect_instance_value_violations
 from pages.models import ActionListPage
 from params.overrides import InvalidModelOverrideError, ModelOverrides, ParameterOverride
+from people.graphql import PersonGroupType, instance_person_groups
+from people.models import PersonGroup
 from users.models import User
 
 from .constraints import ConstraintConflictType
@@ -226,11 +228,7 @@ def _instance_admin_allowed(ic: InstanceConfig, info: gql.Info) -> bool:
     user = user_or_none(info.context.user)
     if user is None:
         return False
-    if user.is_superuser:
-        return True
-    if ic.owned_by_id == user.pk:
-        return True
-    return ic.permission_policy().is_admin(user, ic)
+    return user_is_instance_admin(user, ic)
 
 
 def _parse_uuid(value: str) -> UUID | None:
@@ -1269,6 +1267,15 @@ class InstanceType:
 
     @sb.field(
         description=(
+            'Whether the viewer administers this instance: a superuser, the owner or an admin. '
+            'The admin-only fields (users, personGroups, invitations) answer empty to everyone else.'
+        )
+    )
+    def viewer_is_admin(self, info: gql.Info) -> bool:
+        return _instance_admin_allowed(self._config, info)
+
+    @sb.field(
+        description=(
             'Members of this instance, including suspended ones (their suspendedAt is set). Only visible to instance admins.'
         )
     )
@@ -1276,6 +1283,16 @@ class InstanceType:
         if not _instance_admin_allowed(self._config, info):
             return []
         return _collect_instance_members(self._config)
+
+    @sb.field(
+        graphql_type=list[PersonGroupType],
+        description='Person groups of this instance, which hold roles on its datasets. Only visible to instance admins.',
+    )
+    def person_groups(self, info: gql.Info) -> list[PersonGroup]:
+        user = user_or_none(info.context.user)
+        if user is None:
+            return []
+        return instance_person_groups(user, self._config)
 
     @sb.field(
         graphql_type=list[Annotated['OrganizationAccessGrantType', sb.lazy('frameworks.mutations')]],

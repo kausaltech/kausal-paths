@@ -26,6 +26,7 @@ from kausal_common.datasets.models import (
 from kausal_common.strawberry.ordering import with_sibling_ids
 from kausal_common.strawberry.permissions import UserPermissionsMixin
 from kausal_common.strawberry.registry import register_strawberry_type
+from kausal_common.users import user_or_none
 
 from paths import gql
 from paths.graphql_types import UnitType
@@ -73,6 +74,7 @@ from nodes.metric_gen import metric_from_dataframe_standalone
 from nodes.models import InstanceConfig, NodeInputPortBinding, PreferredInstanceSource
 from nodes.quantities import get_registry
 from nodes.units import Unit, unit_registry
+from people.graphql import DatasetGroupGrantType, dataset_group_grants
 from users.models import User
 from users.schema import UserType
 
@@ -921,6 +923,19 @@ class DatasetType(UserPermissionsMixin):
         row = self._edition.row
         owner = row.scope_node if row is not None else None
         return sb.ID(str(owner.uuid)) if owner is not None else None
+
+    @sb.field(
+        description=(
+            'The roles that person groups hold on this dataset. Grants are not versioned, so every '
+            'edition shows the current ones. Only visible to admins of the instance governing the dataset.'
+        )
+    )
+    def group_grants(self, info: gql.Info) -> list[DatasetGroupGrantType]:
+        row = self._edition.row
+        user = user_or_none(info.context.user)
+        if row is None or user is None:
+            return []
+        return dataset_group_grants(user, row)
 
     @sb.field
     def name(self) -> str:

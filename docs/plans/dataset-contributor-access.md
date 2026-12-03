@@ -125,25 +125,70 @@ contributor mode is in use, after checking who holds the role and what they do w
 
 ### A. Grants and groups (backend)
 
-GraphQL, for instance admins, gated on `enable_user_management`:
+GraphQL, for instance admins (built on `feat/dataset-group-grants`, `src/people/graphql.py`):
 
-- `instance.editor.personGroups`: id, name, members (as `User`s).
-- `Dataset.groupGrants`: group and role. Visible to instance admins only.
-- Mutations under the existing `instanceAdmin(instanceId)` root in
-  `src/users/graphql/mutations.py`:
+- `instance.personGroups`: id (the group's new `uuid`), name, members (as `User`s). It sits
+  beside `instance.users` and, like it, returns an empty list to anyone but an instance
+  admin.
+- `Dataset.groupGrants`: group and role. Instance admins only.
+- Mutations merged into the existing `instanceAdmin(instanceId)` root, each also requiring
+  `enable_user_management`:
   `createPersonGroup`, `renamePersonGroup`, `deletePersonGroup`,
-  `addGroupMember(groupId, userId)`, `removeGroupMember`,
-  `setDatasetGroupRole(datasetId, groupId, role: VIEWER | EDITOR)`,
-  `removeDatasetGroupRole(datasetId, groupId)`.
+  `addPersonGroupMember(groupId, userId)`, `removePersonGroupMember`,
+  `setDatasetGroupRole(datasetId, groupId, role)`, `removeDatasetGroupRole(datasetId, groupId)`.
+  The role enum `DatasetGrantRole` includes `ADMIN` so that an existing admin grant can be
+  read, but `setDatasetGroupRole` refuses it.
 
-Rules:
+Rules, as built:
 
-- Members are picked from the instance's members (the Users page list). Adding a user
-  creates their `Person` when there is none.
+- Members must be active members of the instance (`nodes.membership.is_active_member`).
+  Adding a user without a `Person` creates one linked to their account
+  (`Person.get_or_create_for_user`). That bypasses `Person.save()`, which would set the
+  user's `is_staff` and so admit them to the Wagtail admin; joining a group changes
+  neither.
 - A group belongs to one instance (`PersonGroup.instance`); a grant must stay within it.
-- The existing signals keep `SubsectorAdminRole` in step with grants, unchanged (see the
-  note above).
-- Every mutation records a change event, so grant changes show in the change history.
+- `SubsectorAdminRole` is kept as the existing signals manage it. The mutations add one
+  correction: removing a member and deleting a group recompute the access of the users
+  who left. The `people.signals` handlers miss them (on removal they notify only the
+  members who remain), so they kept the role and a stale instance list.
+- **No change events.** The plan expected grant changes in the change history, but
+  `change_operation` always marks the instance as having unpublished changes, and grants
+  are not part of the draft. An audit trail for grants needs its own record, like
+  `InstanceMemberEvent` for membership; not built.
+
+**Found while building step 1.**
+
+- **An instance viewer already sees every dataset of the instance**, through the role.
+  A grant adds `change` for them, nothing to what they see. Only a user with no instance
+  role sees exactly the granted datasets. This bears on question 4: contributors invited
+  as viewers would see all datasets in the editor's list, editable only where granted,
+  which is not the "only their own datasets" view of decision 8. Either contributors are
+  admitted without an instance role (the grant alone makes the instance viewable to
+  them), or contributor mode lists only the datasets they may change.
+- **A suspended member keeps their dataset grants.** Suspension removes the instance
+  roles, but `_dataset_grant_q` does not look at suspension, so the grants still give
+  view and change. Not fixed in step 1; it belongs with the policy work of step 3.
+
+**Found while building step 2.**
+
+- **Instance membership is stored twice, and the two copies can disagree without any
+  warning.** An instance role is an `InstanceMemberAssignment` row, which the Users page
+  reads, and membership of the instance's role group (e.g. *Test City Admins*), which
+  the permission policy reads. The Users page writes both. Wagtail's user editor saves
+  the user's whole group list on every save (the "Roles" tab), so a save without the
+  instance group ticked removes the role, and leaves the assignment row in place.
+  Observed locally: a user added as admin on the Users page and then saved once in
+  Wagtail (for an unrelated field) was still listed as "admin" on the Users page, had
+  no access, and could not join a person group, because that check goes by the role
+  groups. A role change on the Users page, or ticking the group in Wagtail, restores it.
+  This predates the branch. Options: the Users page reads the role from the groups;
+  Wagtail's user form stops saving instance role groups; or one copy is derived from
+  the other. Question 5.
+- **The Users page decided whether the viewer is an admin from whether the member list
+  came back non-empty.** An instance with no owner and no members (common locally; no
+  instance has an owner in the local `paths_de`) therefore told a superuser that only
+  admins can manage users. `instance.viewerIsAdmin` now says it explicitly, and the
+  Users page and both new sections use it.
 
 ### B. Loosening `instance.editor` (backend)
 
@@ -254,5 +299,13 @@ are estimates, not measurements.
 3. **Default-deny.** Does he agree with marking the open fields and testing that all
    others refuse, rather than adding checks field by field?
 4. **Admission.** How is a contributor admitted to an instance that requires
-   authentication? Proposal: they are invited as instance viewers, and the group
-   membership adds the datasets.
+   authentication? The first proposal, inviting them as instance viewers, gives them view
+   on every dataset (see *Found while building step 1*), so the editor's list would show
+   all of them. Should a contributor have no instance role at all, with the grant making
+   the instance viewable to them? That would need a way to invite someone without a role,
+   which the membership model does not have, and step 1 only lets instance members join a
+   group.
+5. **Two records of membership.** Which should be the source of truth: the
+   `InstanceMemberAssignment` row or the role group? Today a Wagtail user save can remove
+   the group and leave the row (see *Found while building step 2*). Should Wagtail's user
+   form stop saving instance role groups, or should the Users page read the groups?

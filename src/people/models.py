@@ -20,6 +20,7 @@ from kausal_common.datasets.models import Dataset
 # from wagtail.images.rect import Rect
 from kausal_common.models.permissions import PermissionedModel, PermissionedQuerySet
 from kausal_common.models.types import MLModelManager, ModelManager
+from kausal_common.models.uuid import UUIDIdentifiedModel
 from kausal_common.people.models import (
     BasePerson,
     ObjectGroupPermissionBase,
@@ -107,6 +108,34 @@ class Person(PermissionedModel, BasePerson):
             return ''
         return format_html('<span class="avatar"><img src="{}" /></span>', avatar_url)
 
+    @classmethod
+    def get_or_create_for_user(cls, user: User, organization: Organization) -> Person:
+        """
+        Return the user's Person, creating one linked to the user if there is none.
+
+        Grants are held by persons, but users who register through the model editor get no
+        Person. This creates one without going through `save()`, which would run
+        `create_corresponding_user()`: that makes the user staff, which admits them to the
+        Wagtail admin, and overwrites their name. Joining a group must not change either.
+        """
+        person = cls.objects.filter(user=user).first()
+        if person is not None:
+            return person
+        unlinked = cls.objects.filter(email__iexact=user.email, user__isnull=True).first()
+        if unlinked is not None:
+            cls.objects.filter(pk=unlinked.pk).update(user=user)
+            unlinked.user = user
+            return unlinked
+        person = cls(
+            first_name=user.first_name,
+            last_name=user.last_name,
+            email=user.email,
+            organization=organization,
+            user=user,
+        )
+        super(BasePerson, person).save()
+        return person
+
     @override
     def create_corresponding_user(self):
         user = self.get_corresponding_user()
@@ -189,7 +218,7 @@ class PersonGroupManager(_PersonGroupManager):
     """Model manager for PersonGroup."""
 
 
-class PersonGroup(PathsModel, ClusterableModel):
+class PersonGroup(UUIDIdentifiedModel, PathsModel, ClusterableModel):
     """
     Group of persons for various purposes such as assigning permissions on certain models or model instances.
 
