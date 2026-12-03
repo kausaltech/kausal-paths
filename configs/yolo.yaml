@@ -3,7 +3,7 @@ default_language: en
 supported_languages: []
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 40a99d4105b5d2510847f0d0436441906ade605f
+  commit: 161c55be8656e2a9ba80ebbe8d11c3863db794b8
   dvc_remote: kausal-s3
 name: Yolo County Greenhouse Gas Emissions
 owner: Yolo County
@@ -1310,9 +1310,68 @@ nodes:
   - id: net_emissions
 
 # ----- Solid Waste
-- id: solid_waste_emissions
-  name: Solid Waste
-  color: '#59A14F'
+- id: landfilled_waste
+  name: Landfilled Waste
+  type: simple.AdditiveNode
+  quantity: mass
+  unit: t/a
+  input_dimensions: [subsector]
+  output_dimensions: [subsector]
+  input_datasets:
+  - id: yolo/solid_waste
+    column: mass
+    forecast_from: 2023
+  input_dataset_processors: [LinearInterpolation]
+
+- id: landfill_gas_generation_factors
+  name: Landfill Gas Generation Factors
+  type: simple.AdditiveNode
+  quantity: emission_factor
+  unit: t/t
+  input_dimensions: [ghg, scope, subsector]
+  output_dimensions: [ghg, scope, subsector]
+  input_datasets:
+  - id: yolo/solid_waste
+    column: emission_factor
+    forecast_from: 2023
+  input_dataset_processors: [LinearInterpolation]
+
+- id: landfill_gas_capture_efficiency
+  name: Landfill Gas Capture Efficiency
+  type: simple.AdditiveNode
+  quantity: fraction
+  unit: '%'
+  input_dimensions: [ghg, subsector]
+  output_dimensions: [ghg, subsector]
+  input_datasets:
+  - id: yolo/solid_waste
+    column: fraction
+    forecast_from: 2023
+  input_dataset_processors: [LinearInterpolation]
+
+- id: landfill_gas_emissions
+  name: Landfill Gas Emissions
+  type: simple.MultiplicativeNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [ghg, scope, subsector]
+  output_dimensions: [ghg, scope, subsector]
+  input_nodes:
+  - id: landfilled_waste
+    to_dimensions:
+    - id: subsector
+  - id: landfill_gas_generation_factors
+  - id: landfill_gas_capture_efficiency
+    tags: [complement]
+    to_dimensions:
+    - id: ghg
+    - id: subsector
+  - id: global_warming_potential
+    to_dimensions:
+    - id: ghg
+
+- id: waste_generation_emissions
+  name: Waste Generation Emissions
   type: simple.AdditiveNode
   quantity: emissions
   unit: t_co2e/a
@@ -1323,6 +1382,21 @@ nodes:
     column: emissions
     forecast_from: 2023
   input_dataset_processors: [LinearInterpolation]
+
+- id: solid_waste_emissions
+  name: Solid Waste
+  color: '#59A14F'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [subsector, scope]
+  output_dimensions: [subsector, scope]
+  input_nodes:
+  - id: landfill_gas_emissions
+    from_dimensions:
+    - id: ghg
+      flatten: true
+  - id: waste_generation_emissions
   output_nodes:
   - id: net_emissions
 
