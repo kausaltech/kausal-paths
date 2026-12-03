@@ -288,6 +288,20 @@ Contributor side:
 Hiding is for clarity only. The backend refuses the closed fields regardless, and the
 UI must not rely on hiding for safety.
 
+**As built (step 4).** `EditorAccessGate` reads `instance.editor.access` and provides it
+through a React context (`model-editor/editorAccess.tsx`, `useIsDatasetContributor`).
+A contributor who opens any other editor route is sent to the datasets; the datasets,
+Settings and the model picker stay open to them. Besides the list above:
+
+- The nav has only Datasets, and its title links there.
+- Renaming a dataset is hidden, as are the dimension edit links, the connected-nodes
+  section and the "Used by nodes" chips. The query behind the chips is skipped.
+- A data source can be attached from the instance's library, but not defined anew.
+- In an import or paste, a label that matches no category defaults to "discard"
+  instead of "new category", and "new" is not offered, since creating categories
+  changes the model's dimensions.
+- The notice appears on the dataset list and on each dataset.
+
 ## Deferred: seeing the effects of an edit
 
 A contributor edits the draft but has no way to see what the edit does to the model's
