@@ -3,7 +3,7 @@ default_language: en
 supported_languages: []
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 9e15f8717bf70d89d35d492604e5f4d9c3104fd5
+  commit: 960093796798b1361b8134b7acb1e3a101583425
   dvc_remote: kausal-s3
 name: Yolo County Greenhouse Gas Emissions
 owner: Yolo County
@@ -366,7 +366,7 @@ dimensions:
   - id: sw3
     label: Reduce Emissions from Waste Management
   - id: ofr1
-    label: Decarbonize Off-Road & Landscaping Equipment
+    label: Increase Electric and Zero-Emission Off-Road and Landscaping Equipment Adoption
   - id: ofr2
     label: Decarbonize Agricultural Equipment
   - id: nwl1
@@ -2485,26 +2485,24 @@ actions:
     to_dimensions: []
 
 # ----- Off-Road Equipment
-# - id: ofr1
-#   name: Decarbonize offroad & landscaping equipment
-#   type: simple.AdditiveAction
-#   group: offroad_act
-#   quantity: emissions
-#   unit: t_co2e/a
-#   input_dimensions: [subsector, scope]
-#   output_dimensions: [subsector, scope]
-#   input_datasets:
-#   - id: yolo/actions-input
-#     forecast_from: 2023
-#     filters:
-#     - column: action
-#       value: ofr1
-#   input_dataset_processors: [LinearInterpolation]
-#   output_nodes: 
-#   - id: offroad_emissions 
-#     filters: 
-#     - dimension: subsector
-#       categories: [construction_eq, tru_eq, industrial_eq, lawn_garden_eq, light_commercial_eq, pleasure_craft, recreational_eq, portable_eq]
+- id: ofr1
+  name: Increase Electric and Zero-Emission Off-Road and Landscaping Equipment Adoption
+  type: simple.AdditiveAction
+  group: offroad_equipment
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [subsector, scope]
+  output_dimensions: [subsector, scope]
+  input_datasets:
+  - id: yolo/actions
+    column: emissions
+    forecast_from: 2023
+    filters:
+    - column: action
+      value: ofr1
+  input_dataset_processors: [LinearInterpolation]
+  output_nodes:
+  - id: offroad_equipment_emissions
 
 - id: ofr2
   name: Decarbonize Agricultural Equipment
