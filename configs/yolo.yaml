@@ -3,7 +3,7 @@ default_language: en
 supported_languages: []
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 161c55be8656e2a9ba80ebbe8d11c3863db794b8
+  commit: 9e15f8717bf70d89d35d492604e5f4d9c3104fd5
   dvc_remote: kausal-s3
 name: Yolo County Greenhouse Gas Emissions
 owner: Yolo County
@@ -41,9 +41,9 @@ action_groups:
 - id: water
   name: Optimize Water Use
   color: '#76B7B2'
-# - id: waste_act
-#   name: Minimize Waste
-#   color: '#897C24'
+- id: waste
+  name: Minimize Waste
+  color: '#59A14F'
 - id: offroad_equipment
   name: Reduce Off-Road Equipment Emissions
   color: '#F28E2B'
@@ -362,9 +362,9 @@ dimensions:
   - id: w4
     label: Conserve Water in Unincorporated Areas
   - id: sw1
-    label: Waste Diversion
+    label: Reduce Landfill Waste
   - id: sw3
-    label: Landfill Gas Capture Improvements
+    label: Reduce Emissions from Waste Management
   - id: ofr1
     label: Decarbonize Off-Road & Landscaping Equipment
   - id: ofr2
@@ -1310,8 +1310,8 @@ nodes:
   - id: net_emissions
 
 # ----- Solid Waste
-- id: landfilled_waste
-  name: Landfilled Waste
+- id: baseline_landfilled_waste
+  name: Baseline Landfilled Waste
   type: simple.AdditiveNode
   quantity: mass
   unit: t/a
@@ -1322,6 +1322,17 @@ nodes:
     column: mass
     forecast_from: 2023
   input_dataset_processors: [LinearInterpolation]
+
+- id: landfilled_waste
+  name: Landfilled Waste
+  type: simple.AdditiveNode
+  quantity: mass
+  unit: t/a
+  input_dimensions: [subsector]
+  output_dimensions: [subsector]
+  input_nodes:
+  - id: baseline_landfilled_waste
+  - id: sw1_landfilled_waste_reduction
 
 - id: landfill_gas_generation_factors
   name: Landfill Gas Generation Factors
@@ -1349,6 +1360,27 @@ nodes:
     forecast_from: 2023
   input_dataset_processors: [LinearInterpolation]
 
+- id: baseline_landfill_gas_emissions
+  name: Baseline Landfill Gas Emissions
+  type: simple.MultiplicativeNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [ghg, scope, subsector]
+  output_dimensions: [ghg, scope, subsector]
+  input_nodes:
+  - id: baseline_landfilled_waste
+    to_dimensions:
+    - id: subsector
+  - id: landfill_gas_generation_factors
+  - id: landfill_gas_capture_efficiency
+    tags: [complement]
+    to_dimensions:
+    - id: ghg
+    - id: subsector
+  - id: global_warming_potential
+    to_dimensions:
+    - id: ghg
+
 - id: landfill_gas_emissions
   name: Landfill Gas Emissions
   type: simple.MultiplicativeNode
@@ -1369,12 +1401,14 @@ nodes:
   - id: global_warming_potential
     to_dimensions:
     - id: ghg
+  - id: sw3_landfill_gas_emissions_reduction
+    tags: [additive]
 
-- id: waste_generation_emissions
-  name: Waste Generation Emissions
+- id: baseline_waste_generation_emissions
+  name: Baseline Waste Generation Emissions
   type: simple.AdditiveNode
   quantity: emissions
-  unit: t_co2e/a
+  unit: kt_co2e/a
   input_dimensions: [subsector, scope]
   output_dimensions: [subsector, scope]
   input_datasets:
@@ -1382,6 +1416,19 @@ nodes:
     column: emissions
     forecast_from: 2023
   input_dataset_processors: [LinearInterpolation]
+
+- id: waste_generation_emissions
+  name: Waste Generation Emissions
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [subsector, scope]
+  output_dimensions: [subsector, scope]
+  params:
+    formula: baseline_waste_generation_emissions + sw3_waste_generation_emissions_reduction
+  input_nodes:
+  - id: baseline_waste_generation_emissions
+  - id: sw3_waste_generation_emissions_reduction
 
 - id: solid_waste_emissions
   name: Solid Waste
@@ -1399,6 +1446,41 @@ nodes:
   - id: waste_generation_emissions
   output_nodes:
   - id: net_emissions
+
+# ---------- SW1
+- id: sw1_landfilled_waste_reduction
+  name: SW1 Landfilled Waste Reduction
+  type: simple.MultiplicativeNode
+  quantity: mass
+  unit: t/a
+  input_dimensions: [subsector]
+  output_dimensions: [subsector]
+  input_nodes:
+  - id: baseline_landfilled_waste
+    tags: [non_additive]
+
+# ---------- SW3
+- id: sw3_landfill_gas_emissions_reduction
+  name: SW3 Landfill Gas Emissions Reduction
+  type: simple.MultiplicativeNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [ghg, scope, subsector]
+  output_dimensions: [ghg, scope, subsector]
+  input_nodes:
+  - id: baseline_landfill_gas_emissions
+    tags: [non_additive]
+
+- id: sw3_waste_generation_emissions_reduction
+  name: SW3 Waste Generation Emissions Reduction
+  type: simple.MultiplicativeNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [subsector, scope]
+  output_dimensions: [subsector, scope]
+  input_nodes:
+  - id: baseline_waste_generation_emissions
+    tags: [non_additive]
 
 # ----- Water
 - id: water_usage
@@ -2348,41 +2430,59 @@ actions:
   - id: water_usage
     to_dimensions: []
 
-# - id: sw1
-#   name: Waste diversion
-#   type: simple.AdditiveAction
-#   group: waste_act
-#   quantity: emissions
-#   unit: t_co2e/a
-#   input_dimensions: []
-#   output_dimensions: []
-#   input_datasets:
-#   - id: yolo/actions-input
-#     forecast_from: 2023
-#     filters: 
-#     - column: action
-#       value: sw1
-#   input_dataset_processors: [LinearInterpolation]
-#   output_nodes: 
-#   - id: solid_waste_emissions
+# ----- Solid Waste
+- id: sw1
+  name: Reduce Landfill Waste
+  type: simple.AdditiveAction
+  group: waste
+  quantity: fraction
+  unit: '%'
+  input_dimensions: []
+  output_dimensions: []
+  input_datasets:
+  - id: yolo/actions
+    column: fraction
+    forecast_from: 2023
+    filters:
+    - column: action
+      value: sw1
+    - column: scope
+    - column: factor_type
+    - column: subsector
+    - column: building_status
+  input_dataset_processors: [LinearInterpolation]
+  output_nodes:
+  - id: sw1_landfilled_waste_reduction
+    tags: [arithmetic_inverse]
+    to_dimensions: []
 
-# - id: sw3
-#   name: Landfill gas capture improvements
-#   type: simple.AdditiveAction
-#   group: waste_act
-#   quantity: emissions
-#   unit: t_co2e/a
-#   input_dimensions: []
-#   output_dimensions: []
-#   input_datasets:
-#   - id: yolo/actions-input
-#     forecast_from: 2023
-#     filters: 
-#     - column: action
-#       value: sw3
-#   input_dataset_processors: [LinearInterpolation]
-#   output_nodes: 
-#   - id: solid_waste_emissions
+- id: sw3
+  name: Reduce Emissions from Waste Management
+  type: simple.AdditiveAction
+  group: waste
+  quantity: fraction
+  unit: '%'
+  input_dimensions: []
+  output_dimensions: []
+  input_datasets:
+  - id: yolo/actions
+    column: fraction
+    forecast_from: 2023
+    filters:
+    - column: action
+      value: sw3
+    - column: scope
+    - column: factor_type
+    - column: subsector
+    - column: building_status
+  input_dataset_processors: [LinearInterpolation]
+  output_nodes:
+  - id: sw3_landfill_gas_emissions_reduction
+    tags: [arithmetic_inverse]
+    to_dimensions: []
+  - id: sw3_waste_generation_emissions_reduction
+    tags: [arithmetic_inverse]
+    to_dimensions: []
 
 # ----- Off-Road Equipment
 # - id: ofr1
