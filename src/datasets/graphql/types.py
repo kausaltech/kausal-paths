@@ -71,7 +71,7 @@ from nodes.graphql.types.problems import (
 )
 from nodes.graphql.types.shape import ShapeType
 from nodes.metric_gen import metric_from_dataframe_standalone
-from nodes.models import InstanceConfig, NodeInputPortBinding, PreferredInstanceSource
+from nodes.models import InstanceConfig, NodeInputPortBinding
 from nodes.quantities import get_registry
 from nodes.units import Unit, unit_registry
 from people.graphql import DatasetGroupGrantType, dataset_group_grants
@@ -957,8 +957,9 @@ class DatasetType(UserPermissionsMixin):
             return True  # Node-owned data follows its node editor's permissions.
         if model.scope_id != instance.pk:
             return False
-        resources = info.context.instance_resources
-        return bool(resources and resources.node_edit_context(info, instance, PreferredInstanceSource.DRAFT).can_change_instance)
+        # Whether this user may change this dataset, not the whole instance: a dataset
+        # contributor's granted dataset is editable to them, though the instance is not.
+        return model.gql_action_allowed(info, 'change', raise_on_denied=False)
 
     @sb.field(description='Default or effective first forecast year for this dataset.')
     def forecast_from(self) -> int | None:

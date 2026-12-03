@@ -573,6 +573,8 @@ class DatasetEditorMutation:
             metric = DatasetMetric.objects.get(schema=dataset.schema, uuid=metric_id)
         except DatasetMetric.DoesNotExist as exc:
             raise ValidationError(f'Metric {metric_id} does not belong to this dataset') from exc
+        # Rules are part of the schema, which a dataset grant lets its holder read only.
+        metric.ensure_gql_action_allowed(info, 'change')
         converted: list[tuple[UUID | None, ValidationRule]] = []
         for item in rules:
             try:

@@ -30,7 +30,7 @@ from paths.context import realm_context
 
 from frameworks.models import Framework
 from frameworks.roles import framework_admin_role
-from nodes.models import InstanceConfig, InstanceConfigPermissionPolicy, NodeConfig
+from nodes.models import InstanceConfig, InstanceConfigPermissionPolicy, InstanceMemberAssignment, NodeConfig
 from nodes.roles import (
     InstanceGroupMembershipRole,
 )
@@ -179,14 +179,23 @@ class InstanceConfigScopedPermissionPolicy[
         return any(user.has_instance_role(role, active_instance) for role in roles)
 
 
-def _dataset_grant_q(user: User, action: BaseObjectAction) -> Q | None:
-    """Match the datasets an explicit person or group grant gives the user `action` on."""
+def dataset_grant_q(user: User, action: BaseObjectAction) -> Q | None:
+    """
+    Match the datasets an explicit person or group grant gives the user `action` on.
+
+    A grant does not reach the datasets of an instance where the user is suspended:
+    suspension removes the instance roles, and must not leave the grants working.
+    """
     roles = ObjectRole.get_roles_for_action(action)
     if not roles:
         return None
-    return Q(pk__in=DatasetPersonPermission.objects.filter(person__user=user, role__in=roles).values('object_id')) | Q(
+    granted = Q(pk__in=DatasetPersonPermission.objects.filter(person__user=user, role__in=roles).values('object_id')) | Q(
         pk__in=DatasetGroupPermission.objects.filter(group__persons__user=user, role__in=roles).values('object_id')
     )
+    suspended_in = InstanceConfig.objects.filter(
+        pk__in=InstanceMemberAssignment.objects.filter(user=user, suspended_at__isnull=False).values('instance_config_id')
+    )
+    return granted & ~Dataset.instance_scope_q(suspended_in)
 
 
 @final
@@ -229,7 +238,7 @@ class DatasetSchemaPermissionPolicy(InstanceConfigScopedPermissionPolicy[Dataset
         if action == 'view':
             q |= make_q('instance-viewer') | make_q('instance-reviewer')
             # A dataset grant lets its holder read the schema's structure, never change it.
-            grant_q = _dataset_grant_q(user, 'view')
+            grant_q = dataset_grant_q(user, 'view')
             if grant_q is not None:
                 q |= Q(pk__in=Dataset.objects.filter(grant_q).values('schema_id'))
 
@@ -281,7 +290,7 @@ class DatasetSchemaPermissionPolicy(InstanceConfigScopedPermissionPolicy[Dataset
         if action in ('change', 'delete') and not obj.is_editable and not user.is_superuser:
             return False
         if action == 'view':
-            grant_q = _dataset_grant_q(user, 'view')
+            grant_q = dataset_grant_q(user, 'view')
             if grant_q is not None and obj.datasets.filter(grant_q).exists():
                 return True
         return super().user_has_perm(user, action, obj)
@@ -340,7 +349,7 @@ class DatasetPermissionPolicy(ParentInheritedPolicy[Dataset, DatasetSchema, Data
 
     def construct_perm_q(self, user: User, action: BaseObjectAction) -> Q | None:
         q = self._scope_q(user, action)
-        grant_q = _dataset_grant_q(user, action)
+        grant_q = dataset_grant_q(user, action)
         if grant_q is not None:
             q |= grant_q
         if action in ('change', 'delete'):
@@ -393,7 +402,7 @@ class DatasetPermissionPolicy(ParentInheritedPolicy[Dataset, DatasetSchema, Data
         if not self.user_is_authenticated(user) or action == 'review':
             return False
         grant_action: BaseObjectAction = 'view' if action == 'view' else 'delete' if action == 'delete' else 'change'
-        grant_q = _dataset_grant_q(user, grant_action)
+        grant_q = dataset_grant_q(user, grant_action)
         return grant_q is not None and Dataset.objects.filter(grant_q).exists()
 
     @override

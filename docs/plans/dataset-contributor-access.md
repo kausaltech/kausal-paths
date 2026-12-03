@@ -229,6 +229,39 @@ The schema policy already limits grantees to reading a dataset's structure, so m
 and dimension changes stay refused at the object level. Creating datasets and data
 sources stays closed.
 
+**As built (step 3).**
+
+- `nodes/editor_access.py` decides the access: `editor_access(user, instance)` is `FULL`
+  for anyone with `change` on the instance, `DATASETS` for a contributor, and None
+  otherwise. A contributor holds a grant (viewer or editor) on a dataset the instance
+  governs, its nodes' included. A grant alone admits them; an instance role is not
+  needed. A suspended member is no contributor, and neither is anyone on a locked
+  instance, as editors are refused there too.
+- `instance.editor` and the `instanceEditor` mutation root admit both. The mutation root
+  no longer requires `change` before it looks at the access. `instance.editor.access`
+  says which access the user has.
+- `nodes/graphql/editor_guard.py` gives the default-deny: the `contributor_fields(...)`
+  class decorator adds a guard to every field of the type except the ones it names. Open
+  on `InstanceEditor`: `access`, the publish state (`configSource`, `isLocked`, `live`,
+  `hasUnpublishedChanges`, `draftHeadToken`, `firstPublishedAt`, `lastPublishedAt`),
+  `datasets`, `dataset`, `dataSources`, `dimensions` and `quantityKinds`. Open on
+  `InstanceEditorMutation`: `datasetEditor` only. The test walks both types and fails on a
+  field that is neither open nor guarded, and on any change to the open set.
+- **A contributor's `datasets` and `dataset` are limited to the datasets granted to
+  them**, whatever their instance role. This answers question 4 for the editor: a
+  contributor invited as a viewer sees only their datasets there. Other queries (the
+  public API, the draft for the whole request) still read what the viewer role allows,
+  as decision 8 accepts.
+- `user_can_preview_draft` admits contributors.
+- `dataset_grant_q` (`paths/dataset_permission_policy.py`, public now) leaves out the
+  datasets of instances where the user is suspended, so suspension ends the grants.
+- **Fixed on the way:** `setMetricValidationRules` did not check the schema, and relied on
+  the entry check having required `change` on the instance. A grantee could have changed a
+  dataset's rules. It now requires `change` on the metric, as the other metric mutations do.
+- Closed for now, and needed by the UI in step 4: `changeHistory`, which the dataset
+  panel's history section reads, covers the whole instance. A contributor's version would
+  need filtering to their datasets.
+
 ### C. UI (kausal-paths-ui)
 
 Admin side:
@@ -304,7 +337,9 @@ are estimates, not measurements.
    all of them. Should a contributor have no instance role at all, with the grant making
    the instance viewable to them? That would need a way to invite someone without a role,
    which the membership model does not have, and step 1 only lets instance members join a
-   group.
+   group. Step 3 settles the editor's part: a contributor sees only their datasets there,
+   whatever their role, so inviting them as viewers works. What remains is whether the
+   viewer role's wider read access outside the editor is acceptable, and that is step 5.
 5. **Two records of membership.** Which should be the source of truth: the
    `InstanceMemberAssignment` row or the role group? Today a Wagtail user save can remove
    the group and leave the row (see *Found while building step 2*). Should Wagtail's user

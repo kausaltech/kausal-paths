@@ -67,11 +67,13 @@ from nodes.defs.binding_def import EdgeBindingDef
 from nodes.defs.instance_defs import ActionGroup
 from nodes.defs.node_defs import ActionConfig, FormulaConfig, NodeKind, NodeSpec, PipelineConfig, SimpleConfig, TypeConfig
 from nodes.defs.port_def import InputPortDef, OutputPortDef, pair_input_ports_to_outputs
+from nodes.editor_access import EditorAccess, editor_access
 from nodes.exceptions import NodeError
 from nodes.formula import FormulaNode, spec_with_formula
 from nodes.graphql.binding_storage import LocalBindingEditor
 from nodes.graphql.bindings import bind_dataset, binding_editor, port_occupants
 from nodes.graphql.constraint_checks import check_binding_change, edge_candidate, require_draft_graph
+from nodes.graphql.editor_guard import contributor_fields
 from nodes.graphql.inputs import get_input_port, get_output_port, is_maybe_set
 from nodes.graphql.types.graph import DatasetPortType
 from nodes.input_bindings import compact_port_positions, next_port_position
@@ -139,12 +141,16 @@ def _instance_ct(ic: InstanceConfig) -> ContentType:
     return ContentType.objects.get_for_model(type(ic))
 
 
-def _get_instance_config(info: gql.Info, instance_id: sb.ID) -> InstanceConfig:
+def _find_instance_config(instance_id: sb.ID) -> InstanceConfig:
     qs = InstanceConfig.objects.qs.by_all_identifiers(str(instance_id))
     try:
-        ic = qs.defer(None).get()
+        return qs.defer(None).get()
     except InstanceConfig.DoesNotExist:
         raise GraphQLError(f'Instance "{instance_id}" not found') from None
+
+
+def _get_instance_config(info: gql.Info, instance_id: sb.ID) -> InstanceConfig:
+    ic = _find_instance_config(instance_id)
     ic.ensure_gql_action_allowed(info, 'change')
     return ic
 
@@ -2128,9 +2134,12 @@ def create_edge_binding(
     return NodeEdgeType.from_input_binding(edge)
 
 
+# Dataset contributors may only reach the dataset editor, which checks each dataset.
+@contributor_fields('dataset_editor')
 @sb.type
 class InstanceEditorMutation:
     instance: sb.Private[InstanceConfig]
+    editor_access: sb.Private[EditorAccess]
     type Me = InstanceEditorMutation
 
     @gql.mutation(
@@ -3661,9 +3670,13 @@ class ModelEditorMutation:
             ),
         ] = None,
     ) -> InstanceEditorMutation:
-        ic = _get_instance_config(info, instance_id)
-        if not ic.gql_action_allowed(info, 'change'):
-            raise PermissionDeniedError(info, 'Model editor access denied')
+        # Not `_get_instance_config`, which requires `change`: contributors have less.
+        ic = _find_instance_config(instance_id)
+        access = editor_access(user_or_none(info.context.user), ic)
+        if access is None:
+            # Raises with the reason where there is one, such as a locked instance.
+            ic.ensure_gql_action_allowed(info, 'change')
+            raise PermissionDeniedError(info, 'Model editor access denied', code='permission_denied')
         if ic.config_source != 'database':
             raise GraphQLError('Cannot edit YAML-sourced instances')
         # Stash the expected version on the context so child mutations can
@@ -3672,4 +3685,4 @@ class ModelEditorMutation:
         # when both are present.
         if version is not None:
             info.context.expected_version = version
-        return InstanceEditorMutation(instance=ic)
+        return InstanceEditorMutation(instance=ic, editor_access=access)
