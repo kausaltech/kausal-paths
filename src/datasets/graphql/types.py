@@ -71,7 +71,7 @@ from nodes.graphql.types.problems import (
 )
 from nodes.graphql.types.shape import ShapeType
 from nodes.metric_gen import metric_from_dataframe_standalone
-from nodes.models import InstanceConfig, NodeInputPortBinding
+from nodes.models import InstanceConfig, NodeInputPortBinding, PreferredInstanceSource
 from nodes.quantities import get_registry
 from nodes.units import Unit, unit_registry
 from people.graphql import DatasetGroupGrantType, dataset_group_grants
@@ -957,8 +957,13 @@ class DatasetType(UserPermissionsMixin):
             return True  # Node-owned data follows its node editor's permissions.
         if model.scope_id != instance.pk:
             return False
-        # Whether this user may change this dataset, not the whole instance: a dataset
-        # contributor's granted dataset is editable to them, though the instance is not.
+        # The instance-wide check is computed once per request, so an editor of the
+        # instance costs no query per dataset. Only someone who cannot change the
+        # instance, such as a dataset contributor, is checked per dataset, because a
+        # grant can make a dataset editable to them although the instance is not.
+        resources = info.context.instance_resources
+        if resources and resources.node_edit_context(info, instance, PreferredInstanceSource.DRAFT).can_change_instance:
+            return True
         return model.gql_action_allowed(info, 'change', raise_on_denied=False)
 
     @sb.field(description='Default or effective first forecast year for this dataset.')
