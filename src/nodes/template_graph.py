@@ -562,6 +562,33 @@ def ensure_own_dataset_copy(instance: InstanceConfig, source: Dataset) -> Datase
     return dataset
 
 
+def _own_datasets_by_template_identifier(instance: InstanceConfig, template: InstanceSnapshot) -> dict[str, Dataset]:
+    """
+    Map each template dataset identifier to the instance's own dataset that stands for it.
+
+    That is the instance's dataset of the same identifier or, failing one, its only dataset on the
+    same schema: a replacement a city kept under its own name, such as a YAML city's
+    `dataset_replacements` target carried over by conversion. Two datasets of one instance on one
+    schema would share metric UUIDs, which composition refuses, so a copy beside the replacement
+    is never valid; the replacement is the instance's copy.
+    """
+    own = list(Dataset.objects.for_instance_config(instance).select_related('schema'))
+    by_identifier = {dataset.identifier: dataset for dataset in own if dataset.identifier}
+    by_schema: dict[int, list[Dataset]] = {}
+    for dataset in own:
+        if dataset.schema_id is not None:
+            by_schema.setdefault(dataset.schema_id, []).append(dataset)
+    wanted = {meta.id: meta.identifier for meta in template.all_datasets() if meta.identifier}
+    result: dict[str, Dataset] = {}
+    for uuid, schema_id in Dataset.objects.filter(uuid__in=wanted).values_list('uuid', 'schema_id'):
+        identifier = wanted[uuid]
+        if identifier in by_identifier:
+            result[identifier] = by_identifier[identifier]
+        elif schema_id is not None and len(candidates := by_schema.get(schema_id, [])) == 1:
+            result[identifier] = candidates[0]
+    return result
+
+
 def _copy_template_placeholders(instance: InstanceConfig, template: InstanceSnapshot) -> list[Dataset]:
     """
     Give the instance its own copy of every placeholder an instance-owned input reads.
@@ -571,9 +598,10 @@ def _copy_template_placeholders(instance: InstanceConfig, template: InstanceSnap
     when the instance was set up already read its copies; this covers a placeholder that a new
     template revision introduces. The copy is empty, with blank cells for the latest historical
     year as a new instance's slots have; `_bind_inputs_to_own_datasets` then points the inputs at it.
+    A placeholder the instance already holds under another name, on the same schema, gets no copy.
     """
     placeholders = {meta.id: meta for meta in template.all_datasets() if meta.is_external_placeholder and meta.identifier}
-    own = set(Dataset.objects.for_instance_config(instance).values_list('identifier', flat=True))
+    own = set(_own_datasets_by_template_identifier(instance, template))
     overridden = {(override.node_uuid, override.port_uuid) for override in instance.binding_overrides.all()}
     nodes = {node.uuid: node for node in template.nodes}
     wanted: dict[str, DatasetMeta] = {}
@@ -606,13 +634,10 @@ def _bind_inputs_to_own_datasets(instance: InstanceConfig, template: InstanceSna
     An instance overrides the inputs that existed when it was set up. A new template revision
     may read the same dataset from another port -- a plant parameter split into one port per
     column, say -- and that port would still read the template's copy, so one dataset would
-    be read from two rows, which composition refuses.
+    be read from two rows, which composition refuses. The instance's copy may be a replacement
+    under another name; see `_own_datasets_by_template_identifier`.
     """
-    own = {
-        dataset.identifier: dataset
-        for dataset in Dataset.objects.for_instance_config(instance).select_related('schema')
-        if dataset.identifier
-    }
+    own = _own_datasets_by_template_identifier(instance, template)
     overridden = {(override.node_uuid, override.port_uuid) for override in instance.binding_overrides.all()}
     nodes = {node.uuid: node for node in template.nodes}
     by_port: dict[tuple[UUID, UUID], list[InputBindingSnapshot]] = {}
@@ -640,7 +665,12 @@ def _bind_inputs_to_own_datasets(instance: InstanceConfig, template: InstanceSna
                 raise ValidationError(
                     f'{local.identifier} has no metric {source.metric} for {node.identifier if node else node_uuid}'
                 )
-            update = {'dataset_uuid': local.uuid, 'metric_uuid': metric.uuid, 'dataset_revision': None}
+            update = {
+                'dataset': local.identifier,
+                'dataset_uuid': local.uuid,
+                'metric_uuid': metric.uuid,
+                'dataset_revision': None,
+            }
             replacement.append(binding.model_copy(update={'source': source.model_copy(update=update)}))
         InputPortBindingSet.objects.create(instance=instance, node_uuid=node_uuid, port_uuid=port_uuid, bindings=replacement)
 

@@ -30,6 +30,7 @@ from nodes.defs.instance_defs import InstanceModelSpec, InstanceResultExcelSpec,
 from nodes.defs.node_defs import FormulaConfig, SimpleConfig
 from nodes.defs.port_def import InputPortDef
 from nodes.defs.shape_defs import ShapeSpec
+from nodes.instance_graph import build_instance_graph
 from nodes.instance_import import InstanceImportError, import_instance_export
 from nodes.instance_loader import InstanceLoader
 from nodes.instance_serialization import (
@@ -883,6 +884,53 @@ def test_upgrade_gives_a_new_placeholder_input_the_instances_own_empty_copy(
     source = {binding.port_id: binding.source for binding in build_instance_snapshot(municipality).bindings}[port.id]
     assert isinstance(source, DatasetMetricSource)
     assert source.dataset_uuid == own.uuid
+
+
+def test_upgrade_binds_a_new_placeholder_input_to_a_replacement_on_its_schema(
+    municipal: tuple[InstanceConfig, InstanceConfig, User],
+) -> None:
+    """
+    A city holding the placeholder's data under its own name gets no second copy.
+
+    testcity-bisko keeps its end energy as `schwerin/final_energy`, a `dataset_replacements`
+    target on the schema of `kommune/endenergieverbrauch`. A copy beside it shared its metric
+    UUIDs, and the upgraded instance could not be composed.
+    """
+    template, municipality, _ = municipal
+    upgrade_template_instance(municipality, publish_template_instance(template))
+    node = template.nodes.get_queryset().with_spec().get()
+    assert node.spec is not None
+    unit = node.spec.output_ports[0].unit
+    schema = DatasetSchemaFactory.create()
+    metric = DatasetMetricFactory.create(schema=schema, name='Value', unit=str(unit))
+    placeholder = DatasetFactory.create(
+        schema=schema,
+        scope_content_type=ContentType.objects.get_for_model(type(template)),
+        scope_id=template.pk,
+        identifier='kommune/energy',
+        is_external_placeholder=True,
+    )
+    replacement = DatasetFactory.create(
+        schema=schema,
+        scope_content_type=ContentType.objects.get_for_model(type(municipality)),
+        scope_id=municipality.pk,
+        identifier='city/final_energy',
+    )
+    port = InputPortDef(id=uuid4(), unit=unit, binding_owner='instance')
+    node.spec.input_ports = [*node.spec.input_ports, port]
+    node.save(update_fields=['spec'])
+    NodeInputPortBinding.objects.create(instance=template, node=node, port_id=port.id, dataset=placeholder, metric=metric)
+    template.invalidate_cache()
+
+    upgrade_template_instance(municipality, publish_template_instance(template))
+    municipality.refresh_from_db()
+
+    assert not Dataset.objects.for_instance_config(municipality).filter(identifier='kommune/energy').exists()
+    snapshot = build_instance_snapshot(municipality)
+    source = {binding.port_id: binding.source for binding in snapshot.bindings}[port.id]
+    assert isinstance(source, DatasetMetricSource)
+    assert (source.dataset, source.dataset_uuid, source.metric_uuid) == ('city/final_energy', replacement.uuid, metric.uuid)
+    build_instance_graph(snapshot)
 
 
 def test_upgrade_copies_a_new_placeholder_whose_shape_only_the_new_revision_declares(
