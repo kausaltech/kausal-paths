@@ -617,15 +617,16 @@ dimensions:
 # * `extend: true` carries an inventory series' last value to 2050, where the growth
 #   driver and the actions then scale it;
 # * `backfill: true` copies a series' first value back over the years before it. It is
-#   used only for emission factors, which do not change with time, never for
-#   activities; two factor series need it, for the gap years between inventories
-#   (finding F19). Fuel economy is not a constant and its leading gap meets no
-#   miles, so it is not back-cast;
+#   used only for factors, never for activities; two emission-factor series need it,
+#   for the gap years between inventories (finding F19), and so does fuel economy,
+#   which divides: heavy-duty gasoline has explicit zero miles before 2020, and zero
+#   miles over a missing fuel economy is a null, not a zero;
 # * `filters: - column: vehicle_class` drops a dimension the emission-factor dataset
 #   carries for its other metrics.
 # The conversion from GenericNode (2026-11-30) changed no value in any node, scenario
-# or action combination, except vehicle_fuel_economy, which no longer shows a
-# heavy-duty gasoline fuel economy for 2008-2019, years with no such miles.
+# or action combination. (It first dropped the fuel economy back-cast, which put nulls
+# into on-road fuel use and emissions for 2008-2019 and broke the transportation page in
+# production; restored 2026-12-04.)
 # ---------------------------------------------------------------------------
 nodes:
 
@@ -1193,6 +1194,7 @@ nodes:
     tags: [non_additive]
     column: fuel_economy_implied
     extend: true
+    backfill: true
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
 
