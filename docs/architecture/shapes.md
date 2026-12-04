@@ -3,7 +3,7 @@
 A **shape** is a named, declared set of category combinations, together with the combinations
 among them that are required. It states a fact about data that flows through the model: "end
 energy in BISKO is broken down into these sectors and carriers, and electricity must be reported
-for the whole municipality". Datasets and input ports *refer* to a shape instead of each carrying
+for private households, for commerce and for industry". Datasets and input ports *refer* to a shape instead of each carrying
 their own copy of the list.
 
 Shapes replaced three mechanisms that each held part of this fact, attached to the wrong thing:
@@ -272,11 +272,17 @@ can always see that the conformant figure is not the whole one.
 ## In the BISKO module
 
 `configs/modules/bisko-base/model.yaml` declares the standard shapes (`bisko/*`) from the
-Methodenpapier and the certification's Prüfprotokoll, and the YAML comments cite them. BISKO has
-no matrix of mandatory sector × carrier cells: it requires a value per carrier for the whole
-municipality, so end energy is required as one group per carrier that any sector satisfies, with
-the grade-A rule of the grid-bound carriers holding for every value of the group. Transport is
-required per transport means rather than per carrier. District heating plants and generation
+Methodenpapier and the certification's Prüfprotokoll, and the YAML comments cite them. End energy
+is required per sub-sector: each of the seven BISKO carriers in each of Private Haushalte, GHD and
+Industrie, 21 groups of one cell each, with the grade-A rule on the nine grid-bound cells.
+Kommunale Einrichtungen is optional and in no group. A group spanning the sectors would let Strom
+in Industrie stand in for a missing Strom in Private Haushalte; that "whole municipality" reading
+was disproved by the second Prüflauf and Difu confirmed the per-sub-sector one on 2026-08-19. The
+certified `bisko` module states the same 21 cells as a `required_combinations` rule. The transport
+shapes have no required groups, as the certified module has no rule on those datasets: every
+transport cell is pre-filled with the ifeu default and an entry replaces that one cell, so an
+empty cell is not missing data. Completeness of transport (per transport means, not per carrier)
+is checked by conformity nodes on what the balance uses. District heating plants and generation
 variants are shapes without requirements, because each is one of three permitted routes to the
 district heating factor.
 

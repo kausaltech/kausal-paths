@@ -117,12 +117,16 @@ data_entry:
 # owned by the instance, so a municipality adds its own carriers to its own record of it and
 # nothing else is accepted (see docs/architecture/shapes.md).
 #
-# BISKO has no matrix of mandatory sector x carrier cells. It mandates a value per carrier for
-# the whole municipality, zero allowed (Prüfprotokoll 1.2-1.4): grid-bound Strom, Erdgas and
-# Fernwärme at Datengüte A, and Heizöl, Biomasse, Solarthermie and Umweltwärme at any grade. So
-# each requirement is one group per carrier that any sector satisfies, and its qualifiers hold
-# for every value of the group. Kommunale Einrichtungen is optional (PP 2.1), but a value
-# entered there counts.
+# BISKO mandates a value, zero allowed, for each of seven carriers in each of the sub-sectors
+# Private Haushalte, GHD and Industrie (Prüfprotokoll 1.2-1.4): grid-bound Strom, Erdgas and
+# Fernwärme at Datengüte A, and Heizöl, Biomasse, Solarthermie and Umweltwärme at any grade.
+# That is 21 required cells, one group each. The earlier reading -- one value per carrier for
+# the whole municipality, met by any sector -- was disproved by the second Prüflauf, which
+# deleted Private Haushalte Strom and Industrie Erdgas one at a time and expected the balance to
+# fail (findings 1.1, 1.2, 1.4); this was confirmed on 2026-08-19.
+# Kommunale Einrichtungen is optional (PP 2.1: 'KE muss keine Werte enthalten'), and a value
+# entered there meets no requirement. The certified `bisko` module is the reference for all of
+# this: its required_combinations rule on kommune/endenergieverbrauch names the same 21 cells.
 shapes:
 - id: bisko/end_energy
   name_de: Endenergieverbrauch nach BISKO
@@ -191,14 +195,40 @@ shapes:
   - {id: municipal_facilities_environmental_heat, categories: {sector: municipal_facilities, energy_carrier: environmental_heat}}
   - {id: municipal_facilities_other_renewables, categories: {sector: municipal_facilities, energy_carrier: other_renewables}}
   - {id: municipal_facilities_other_conventional, categories: {sector: municipal_facilities, energy_carrier: other_conventional}}
+  # One group per required cell, each naming one combination: the per-Untersektor reading the
+  # second Prüflauf tested and Difu confirmed on 2026-08-19 (see the comment above `shapes:`).
+  # A group is met when any of its combinations has a value, so a group spanning the sectors
+  # would accept Strom in Industrie for a missing Strom in Private Haushalte. Kommunale
+  # Einrichtungen is in no group (PP 2.1). This matches the certified `bisko` module's
+  # required_combinations rule on kommune/endenergieverbrauch, cell for cell.
+  #
+  # Qualifiers: every required cell needs a Datengüte (coverage, criterion 7.1); the grid-bound
+  # Strom, Erdgas and Fernwärme need Datengüte A (score 1, Prüfprotokoll 1.2-1.4), the same nine cells
+  # has_quality_a_data_for_grid_based_energy tests.
   required:
-  - {id: electricity, combinations: [private_households_electricity, commerce_trade_services_electricity, industry_electricity, municipal_facilities_electricity], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
-  - {id: natural_gas, combinations: [private_households_natural_gas, commerce_trade_services_natural_gas, industry_natural_gas, municipal_facilities_natural_gas], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
-  - {id: district_heating, combinations: [private_households_district_heating, commerce_trade_services_district_heating, industry_district_heating, municipal_facilities_district_heating], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
-  - {id: heating_oil, combinations: [private_households_heating_oil, commerce_trade_services_heating_oil, industry_heating_oil, municipal_facilities_heating_oil], qualifiers: {bisko_quality.coverage: {min: 1}}}
-  - {id: biomass, combinations: [private_households_biomass, commerce_trade_services_biomass, industry_biomass, municipal_facilities_biomass], qualifiers: {bisko_quality.coverage: {min: 1}}}
-  - {id: solar_thermal, combinations: [private_households_solar_thermal, commerce_trade_services_solar_thermal, industry_solar_thermal, municipal_facilities_solar_thermal], qualifiers: {bisko_quality.coverage: {min: 1}}}
-  - {id: environmental_heat, combinations: [private_households_environmental_heat, commerce_trade_services_environmental_heat, industry_environmental_heat, municipal_facilities_environmental_heat], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  # Grid-bound carriers, Datengüte A.
+  - {id: private_households_electricity, combinations: [private_households_electricity], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: commerce_trade_services_electricity, combinations: [commerce_trade_services_electricity], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: industry_electricity, combinations: [industry_electricity], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: private_households_natural_gas, combinations: [private_households_natural_gas], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: commerce_trade_services_natural_gas, combinations: [commerce_trade_services_natural_gas], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: industry_natural_gas, combinations: [industry_natural_gas], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: private_households_district_heating, combinations: [private_households_district_heating], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: commerce_trade_services_district_heating, combinations: [commerce_trade_services_district_heating], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  - {id: industry_district_heating, combinations: [industry_district_heating], qualifiers: {bisko_quality.coverage: {min: 1}, bisko_quality.score: {min: 1}}}
+  # Non-grid-bound carriers, any Datengüte.
+  - {id: private_households_heating_oil, combinations: [private_households_heating_oil], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: commerce_trade_services_heating_oil, combinations: [commerce_trade_services_heating_oil], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: industry_heating_oil, combinations: [industry_heating_oil], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: private_households_biomass, combinations: [private_households_biomass], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: commerce_trade_services_biomass, combinations: [commerce_trade_services_biomass], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: industry_biomass, combinations: [industry_biomass], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: private_households_solar_thermal, combinations: [private_households_solar_thermal], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: commerce_trade_services_solar_thermal, combinations: [commerce_trade_services_solar_thermal], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: industry_solar_thermal, combinations: [industry_solar_thermal], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: private_households_environmental_heat, combinations: [private_households_environmental_heat], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: commerce_trade_services_environmental_heat, combinations: [commerce_trade_services_environmental_heat], qualifiers: {bisko_quality.coverage: {min: 1}}}
+  - {id: industry_environmental_heat, combinations: [industry_environmental_heat], qualifiers: {bisko_quality.coverage: {min: 1}}}
 
 - id: end_energy
   name_de: Endenergieverbrauch
@@ -228,22 +258,14 @@ shapes:
   - {id: local_buses_all_road_types, categories: {vehicle_type: local_buses, road_type: all_road_types}}
   - {id: coach_buses_all_road_types, categories: {vehicle_type: coach_buses, road_type: all_road_types}}
   - {id: tram_all_road_types, categories: {vehicle_type: tram, road_type: all_road_types}}
-  # Trams only where a city has them ("ggf.", PP 2.2), so they are not required.
-  required:
-  - {id: passenger_cars_highway, combinations: [passenger_cars_highway]}
-  - {id: passenger_cars_rural_roads, combinations: [passenger_cars_rural_roads]}
-  - {id: passenger_cars_urban_roads, combinations: [passenger_cars_urban_roads]}
-  - {id: motorcycles_highway, combinations: [motorcycles_highway]}
-  - {id: motorcycles_rural_roads, combinations: [motorcycles_rural_roads]}
-  - {id: motorcycles_urban_roads, combinations: [motorcycles_urban_roads]}
-  - {id: vans_highway, combinations: [vans_highway]}
-  - {id: vans_rural_roads, combinations: [vans_rural_roads]}
-  - {id: vans_urban_roads, combinations: [vans_urban_roads]}
-  - {id: trucks_highway, combinations: [trucks_highway]}
-  - {id: trucks_rural_roads, combinations: [trucks_rural_roads]}
-  - {id: trucks_urban_roads, combinations: [trucks_urban_roads]}
-  - {id: local_buses_all_road_types, combinations: [local_buses_all_road_types]}
-  - {id: coach_buses_all_road_types, combinations: [coach_buses_all_road_types]}
+  # No `required` groups, as in the certified module, whose kommune/fahrleistung_strassenverkehr
+  # lists these cells and requires none of them. Every cell is pre-filled with the gemeindefeine
+  # ifeu default, and a city's entry replaces that one cell (per-cell fallback since 2026-10-14),
+  # so an empty cell is not missing data. The required groups this shape carried until 2026-12-04
+  # made the data-entry UI report every empty cell as missing, in every year. Completeness
+  # (Prüfschritt 2.2 and 2.3) is checked on what the balance uses, own value or default, by
+  # has_all_road_transport_activity_data against de/pflichtkategorien_fahrleistung; trams are
+  # not among its required cells, being needed only where a city has them ("ggf.", PP 2.2).
 
 - id: road_mileage
   name_de: Fahrleistung Straßenverkehr
@@ -381,12 +403,11 @@ shapes:
   - {id: cargo_trains_diesel, categories: {vehicle_type: cargo_trains, energy_carrier: diesel}}
   - {id: inland_waterway_shipping_diesel, categories: {vehicle_type: inland_waterway_shipping, energy_carrier: diesel}}
   - {id: air_transport_kerosene, categories: {vehicle_type: air_transport, energy_carrier: kerosene}}
-  required:
-  - {id: local_trains, combinations: [local_trains_electricity, local_trains_diesel]}
-  - {id: long_distance_trains, combinations: [long_distance_trains_electricity, long_distance_trains_diesel]}
-  - {id: cargo_trains, combinations: [cargo_trains_electricity, cargo_trains_diesel]}
-  - {id: inland_waterway_shipping, combinations: [inland_waterway_shipping_diesel]}
-  - {id: air_transport, combinations: [air_transport_kerosene]}
+  # No `required` groups, for the same reason as bisko/road_mileage: every cell is pre-filled with
+  # the ifeu default and an entry replaces one cell, so an empty cell is not missing data. The
+  # certified module requires none of them on kommune/energieverbrauch_uebriger_verkehr either.
+  # has_all_other_transport_data checks each mode PP 2.2 asks for on what the balance uses,
+  # against de/pflichtkategorien_uebriger_verkehr.
 
 - id: other_transport_energy
   name_de: Energieverbrauch übriger Verkehr
@@ -723,26 +744,12 @@ datasets:
     # `is_bisko_compliant` already does.
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
-    # One group per required cell, each naming exactly one combination.
-    #
-    # A group is satisfied when *any* of its combinations has a value, so grouping the four
-    # sectors of a carrier into one group asks only that the carrier appear *somewhere* --
-    # the 'mindestens auf Ebene der Gesamtkommune' reading, which the second Pruefprotokoll
-    # disproved: it deleted Industrie Erdgas and Private Haushalte Strom individually and the
-    # balance still reported conform (findings 1.1, 1.2, 1.4). Difu confirmed the per-subsector
-    # reading on 2026-08-19. One combination per group is therefore the correct encoding: it
-    # makes every required cell its own requirement, which is what `prod_dim` over sector does
-    # in has_all_grid_bound_energy_data / has_all_non_grid_bound_energy_data.
-    #
-    # Single-combination groups also carry their coordinates into the violation: the evaluator
-    # populates `categories` only when a group names exactly one combination, so each finding
-    # points at a sector/carrier cell instead of at a bare carrier name.
-    #
-    # `municipal_facilities` is deliberately absent from every group. Pruefschritt 2.1 says its
-    # absence must not make the balance non-conform, and the second Pruefprotokoll confirms it
-    # ('KE muss keine Werte enthalten'). Its combinations stay in the category domain above
-    # because they are legitimate optional cells -- but a value there must not satisfy a
-    # requirement, which is exactly what including it in a group would have allowed.
+    # The required cells are not listed here: they are the required groups of the shape
+    # `bisko/end_energy` (one group per sector x carrier cell, Kommunale Einrichtungen in none;
+    # see the comment above `shapes:`). The certified `bisko` module still states them here as a
+    # required_combinations rule, and the two lists must stay the same. Single-cell groups also
+    # carry their coordinates into a finding (`ValueRequirement.categories`), so each one points
+    # at a sector/carrier cell rather than at a bare carrier name.
   - id: quality
     validation_rules:
     - kind: value_range
@@ -776,6 +783,10 @@ datasets:
   metrics:
   - id: default
     validation_rules:
+    # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1), as on the other municipal
+    # datasets and as on the certified module's kommune/fernwaerme_energieeinsatz. Blocks submission, like the
+    # others here.
+    - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
   - id: quality
     # BISKO-Methodenpapier §3.4: A=1, B=0.5, C=0.25, D=0. Prüfschritt 7.1 requires every input
@@ -818,6 +829,11 @@ datasets:
   # supplies the rest, so a city with one network enters nothing here.
   - id: default
     validation_rules:
+    # A share is a balance input like the others: it decides how much consumption each network's
+    # factor values, so it needs a Datengüte (7.1). The certified module has no networks and so no
+    # such field; requiring the grade keeps a future certifier from finding an ungraded input.
+    # Shares taken from network-level metering are A; D suits an assumed split, such as test data.
+    - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0, max: 100}
   - id: quality
     validation_rules:
@@ -832,6 +848,10 @@ datasets:
   # threshold BISKO asks the declaration to assert.
   - id: default
     validation_rules:
+    # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1), as on the other municipal
+    # datasets and as on the certified module's kommune/fernwaerme_erzeugungsvariante. Blocks submission, like the
+    # others here.
+    - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 1, max: 1}
   - id: quality
     validation_rules:
@@ -859,12 +879,12 @@ datasets:
   # which is the certifier's unanswered question under 2.3, "Wo kann ich das bei den Datensätzen
   # einsehen und vkm eingeben?".
   #
-  # The shape's required cells are checked at the consuming port (vehicle_kilometers_own) only in
-  # the years the city reports (`years: active`), never on this table: a city relying on the
-  # gemeindefeine ifeu defaults supplies nothing here quite legitimately. What Prüfschritt 1.5 asks
-  # for is conditional ("Sind für den Verkehrssektor keine Daten voreingetragen"), and the defaults
-  # *are* pre-entered. The obligation that does bite -- a year the city has started must be
-  # finished -- is enforced by has_all_road_transport_data, per year, where it belongs.
+  # No cell is required, here or at the consuming port (vehicle_kilometers_own): a city relying on
+  # the gemeindefeine ifeu defaults supplies nothing here quite legitimately. What Prüfschritt 1.5
+  # asks for is conditional ("Sind für den Verkehrssektor keine Daten voreingetragen"), and the
+  # defaults *are* pre-entered. Since 2026-10-14 an entered value replaces the default in its own
+  # cell only, so a partly entered year is complete too; has_all_road_transport_data checks the
+  # cells the balance uses, own or default. The certified module has no requirement here either.
   shape: road_mileage
   metrics:
   - id: Value
@@ -922,8 +942,7 @@ datasets:
   is_editable: true
   # The 8 cells Prüfschritt 1.5 and 2.2 ask for: local, long-distance and freight rail each as
   # electric and diesel, inland waterway freight as diesel, and commercial aviation as kerosene.
-  # See kommune/fahrleistung_strassenverkehr for why its required cells are checked only in
-  # reported years.
+  # None of them is required on entry; see kommune/fahrleistung_strassenverkehr for why.
   shape: other_transport_energy
   metrics:
   - id: Value
@@ -1819,10 +1838,13 @@ nodes:
   input_dimensions: [sector, energy_carrier]
   output_dimensions: [sector, energy_carrier]
   input_nodes:
+  # Optional sector (Prüfschritt 2.1): a city without municipal-facility data has no rows here.
+  # From the certified `bisko` module (2026-10-26), ported 2026-12-04.
   - id: stationary_emissions_reported
     from_dimensions:
     - id: sector
       categories: [municipal_facilities]
+      allow_empty: true
   output_nodes:
   - id: net_emissions
 
@@ -4632,11 +4654,14 @@ nodes:
     tags: [quality_grades]
   - id: has_all_transport_data_quality_grades
     tags: [transport_grades]
+  # ... and on every stationary and district heating value the city entered, required or not.
+  - id: has_all_stationary_data_quality_grades
+    tags: [stationary_grades]
   params:
     # inventory_only: an indicator about the data the balance ran on, so it ends at the last
     # historical year; a forecast year has no data for it to describe.
     formula: inventory_only(weather * electricity * district_heating
-      * grid_energy * quality_grades * transport_grades * grid_bound * non_grid_bound
+      * grid_energy * quality_grades * transport_grades * stationary_grades * grid_bound * non_grid_bound
       * other_transport * road_transport)
 
 - id: has_no_weather_correction
@@ -5222,46 +5247,40 @@ nodes:
 
 - id: road_transport_data_quality_in_force
   is_editable: false
-  name_en: Datengüte of the road mileage in force
-  name_de: Datengüte der maßgeblichen Fahrleistung
+  name_en: Datengüte of the road transport data in force
+  name_de: Datengüte der maßgeblichen Straßenverkehrsdaten
   description_en: |
-    The Datengüte behind the road mileage the balance actually used, per year: the average of the
-    grades the city entered in the years its own data is in force, and grade B (50 %) in the years
-    the gemeindefeine ifeu default is. <i>Road mileage source in force</i> reports which of the two
-    a given year took.<br/>
+    The Datengüte behind the road transport energy the balance actually used, per year, weighted by
+    energy: the city's grades for the mileage and consumption values it entered, and grade B (50 %)
+    for every field on the gemeindefeine ifeu default.<br/>
     Values are BISKO data-quality factors between 0 and 1 (A = 1, B = 0.5, C = 0.25, D = 0) and have
     no unit. The data quality of the whole balance is shown in % in <i>Datengüte of the whole balance</i>.
   description_de: |
-    Die Datengüte der tatsächlich verwendeten Fahrleistung, je Jahr: der Mittelwert der von der
-    Kommune eingetragenen Güten in den Jahren, in denen ihre eigenen Daten maßgeblich sind, und
-    Güte B (50 %) in den Jahren, in denen der gemeindefeine ifeu-Defaultwert gilt. Welcher der
-    beiden Wege ein Jahr genommen hat, weist „Maßgebliche Quelle der Fahrleistung" aus.<br/>
+    Die Datengüte des tatsächlich verwendeten Endenergieverbrauchs im Straßenverkehr, je Jahr, mit
+    der Energie gewichtet: die Güten der Kommune für die von ihr eingetragenen Fahrleistungs- und
+    Verbrauchswerte und Güte B (50 %) für jedes Feld mit dem gemeindefeinen ifeu-Defaultwert.<br/>
     Die Werte sind BISKO-Datengütefaktoren zwischen 0 und 1 (A = 1, B = 0,5, C = 0,25, D = 0) und
     haben keine Einheit. Die Datengüte der Gesamtbilanz wird in <i>Datengüte der Gesamtbilanz</i>
     in % ausgewiesen.
   type: formula.FormulaNode
   quantity: fraction
   unit: dimensionless  # A grade is a BISKO factor (A = 1 ... D = 0). Dimensionless, so it stays off the % data-quality outcome pages.
-  input_dimensions: [vehicle_type, road_type]
+  input_dimensions: [vehicle_type, road_type, energy_carrier]
   input_nodes:
-  - id: vehicle_kilometers_own_data_quality
-    tags: [own]
-  - id: default_transport_data_quality
-    tags: [default]
-  # The same coverage frame that selects the mileage source in `vehicle_kilometers`, so the grade
-  # and the data it grades cannot come from different sources.
-  - id: vehicle_kilometers_own_availability
-    tags: [coverage]
+  - id: road_transport_energy_by_road_type
+    tags: [energy]
   params:
-    # mean_dim, not sum_dim: a Datengüte is a grade, and the average of the grades a city entered
-    # is a grade. Summing them would produce a number that is not on the A-D scale at all.
-    # Per field, as the mileage itself: an entered field carries the city's grade, every other
-    # field the default's grade, and the class-and-road-category mean is taken over both. Until
-    # 2026-10-14 a year took either the city's mean grade or the default grade, whole.
+    # Weighted by energy, as in the certified `bisko` module since 2026-10-26: the grade of the
+    # energy the balance used, own consumption, own mileage or the default, each field weighted by
+    # its energy. The certified module builds that from graded-energy nodes; this template reads
+    # the bisko_quality score the energy carries (a |value|-weighted mean, as
+    # total_weighted_data_quality does), so the part and the whole use one rule. Until 2026-12-04
+    # this node was the unweighted mean of the mileage grades, which neither module's total uses.
     # inventory_only: data quality describes data that exists, so the series ends at the last
     # historical year. With forecast years the outcome card compared the reference year with the
     # target year, a number with no meaning for data quality (the -84 % of the third Prüflauf, 7.2).
-    formula: inventory_only(mean_dim(mean_dim(prefer_by_cell(own, (0 * coverage + 1) * default, coverage), road_type), vehicle_type))
+    formula: inventory_only(qualifier(sum_dim(sum_dim(sum_dim(energy, road_type), energy_carrier), vehicle_type),
+      bisko_quality.score))
 
 - id: other_transport_data_quality_in_force
   is_editable: false
@@ -5269,14 +5288,14 @@ nodes:
   name_de: Datengüte der maßgeblichen Schienen-, Schiffs- und Flugverkehrsdaten
   description_en: |
     The Datengüte behind the rail, inland waterway and aviation consumption the balance actually
-    used, per year: the average of the grades the city entered where its own operator data is in
-    force, and grade B (50 %) where the gemeindefeine ifeu default is.<br/>
+    used, per year, weighted by energy: the city's grades where its own operator data is in force,
+    and grade B (50 %) where the gemeindefeine ifeu default is.<br/>
     Values are BISKO data-quality factors between 0 and 1 (A = 1, B = 0.5, C = 0.25, D = 0) and have
     no unit. The data quality of the whole balance is shown in % in <i>Datengüte of the whole balance</i>.
   description_de: |
     Die Datengüte der tatsächlich verwendeten Verbrauchsdaten für Schienen-, Binnenschiffs- und
-    Flugverkehr, je Jahr: der Mittelwert der von der Kommune eingetragenen Güten dort, wo ihre
-    eigenen Betreiberdaten maßgeblich sind, und Güte B (50 %) dort, wo der gemeindefeine
+    Flugverkehr, je Jahr, mit der Energie gewichtet: die Güten der Kommune dort, wo ihre eigenen
+    Betreiberdaten maßgeblich sind, und Güte B (50 %) dort, wo der gemeindefeine
     ifeu-Defaultwert gilt.<br/>
     Die Werte sind BISKO-Datengütefaktoren zwischen 0 und 1 (A = 1, B = 0,5, C = 0,25, D = 0) und
     haben keine Einheit. Die Datengüte der Gesamtbilanz wird in <i>Datengüte der Gesamtbilanz</i>
@@ -5286,20 +5305,15 @@ nodes:
   unit: dimensionless  # A grade is a BISKO factor (A = 1 ... D = 0). Dimensionless, so it stays off the % data-quality outcome pages.
   input_dimensions: [vehicle_type, energy_carrier]
   input_nodes:
-  - id: other_transport_energy_own_data_quality
-    tags: [own]
-  - id: default_transport_data_quality
-    tags: [default]
-  - id: other_transport_energy_own_availability
-    tags: [coverage]
+  - id: other_transport_energy
+    tags: [energy]
   params:
-    # Per field, as other_transport_energy. The city's grades and coverage are folded onto the
-    # default's categories first; a mode is entered under one of the two categories, not both.
+    # Weighted by energy, as in the certified `bisko` module since 2026-10-26, from the
+    # bisko_quality score of the energy the balance used (see road_transport_data_quality_in_force).
     # inventory_only: data quality describes data that exists, so the series ends at the last
     # historical year. With forecast years the outcome card compared the reference year with the
     # target year, a number with no meaning for data quality (the -84 % of the third Prüflauf, 7.2).
-    formula: inventory_only(mean_dim(mean_dim(prefer_by_cell(sum_into_cat(sum_into_cat(own, vehicle_type, [air_transport_public_cargo], air_transport), vehicle_type, [inland_waterway_shipping_cargo], inland_waterway_shipping),
-      (0 * sum_into_cat(sum_into_cat(coverage, vehicle_type, [air_transport_public_cargo], air_transport), vehicle_type, [inland_waterway_shipping_cargo], inland_waterway_shipping) + 1) * default, sum_into_cat(sum_into_cat(coverage, vehicle_type, [air_transport_public_cargo], air_transport), vehicle_type, [inland_waterway_shipping_cargo], inland_waterway_shipping)), energy_carrier), vehicle_type))
+    formula: inventory_only(qualifier(sum_dim(sum_dim(energy, energy_carrier), vehicle_type), bisko_quality.score))
 
 - id: total_weighted_data_quality
   is_editable: false
@@ -5522,9 +5536,288 @@ nodes:
     tags: [other_grade]
   params:
     # `+ 0 * x` pads each term to every model year of its value frame; empty datasets give 1.
-    formula: prod_dim(prod_dim(max(complement(mileage), mileage_grade), road_type), vehicle_type)
-      * prod_dim(prod_dim(max(complement(road_energy), road_energy_grade), energy_carrier), vehicle_type)
-      * prod_dim(prod_dim(max(complement(other), other_grade), energy_carrier), vehicle_type)
+    # `v + 0 * grade` also pads the value frame with every cell the grade frame has, so a grade
+    # entered without a value (a cell the value frame lacks) reads as 'nothing entered' rather
+    # than as a missing grade. Without it, one such grade made every other year non-conform:
+    # Prüfstadt's motorcycles/diesel grade in 2022 failed 2018-2021 and 2023 (2026-10-26).
+    # Ported from the certified `bisko` module on 2026-12-04; the split had left it out.
+    formula: prod_dim(prod_dim(max(complement(mileage + 0 * mileage_grade), mileage_grade), road_type), vehicle_type)
+      * prod_dim(prod_dim(max(complement(road_energy + 0 * road_energy_grade), road_energy_grade), energy_carrier), vehicle_type)
+      * prod_dim(prod_dim(max(complement(other + 0 * other_grade), other_grade), energy_carrier), vehicle_type)
+
+# Criterion 7.1 for the stationary and district heating inputs, the same implication as for
+# transport: every value the city entered carries a Datengüte. has_all_data_quality_grades asks
+# only that the 21 required cells be graded, so a value on any other carrier (biogas, propane,
+# local heating, ...) or in municipal facilities could go ungraded while the year stayed conform.
+# The certifier found exactly that on Prüfstadt: Industrie/Biogas 2020 ungraded, which the dataset's
+# own requires_metric rule reported and the conformity check did not (third Prüflauf, 2026-11-02).
+# The rule this gate enforces is the one the dataset declares: every dataset in this module carrying
+# `requires_metric: quality` is covered here or by has_all_transport_data_quality_grades, except
+# kommune/gemeldete_emissionen and kommune/verkehrsleistung_personen, which are not balance inputs.
+#
+# Ported from the certified `bisko` module on 2026-12-04; the 2026-11-06 split had left this gate out
+# of the template. The district heating terms read this template's own plant dataset
+# (kommune/fernwaerme_anlagen, per network and plant) instead of kommune/fernwaerme_energieeinsatz,
+# and the network shares (kommune/fernwaerme_netzanteile), which the certified module does not have.
+
+- id: final_energy_use_all_sectors_availability
+  is_editable: false
+  name_en: Final energy use entries, all carriers and sectors
+  name_de: Eingetragene Endenergiewerte, alle Energieträger und Sektoren
+  description_en: |
+    For which sector, energy carrier and year the city has entered a final energy value (1) and for
+    which not (0), over every carrier and all four sectors, municipal facilities included. Unlike
+    <i>Final energy use data availability</i> it says nothing about which cells are required; it is
+    the value side of <i>Has a Datengüte for every stationary value the city entered?</i><br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welchen Sektor, Energieträger und welches Jahr die Kommune einen Endenergiewert eingetragen
+    hat (1) und für welche nicht (0), über alle Energieträger und alle vier Sektoren einschließlich
+    der kommunalen Einrichtungen. Anders als „Datenverfügbarkeit des Endenergieverbrauchs" sagt der
+    Knoten nichts darüber, welche Zellen Pflicht sind; er ist die Wertseite von „Liegt für jeden von
+    der Kommune eingetragenen stationären Wert eine Datengüte vor?".<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_datasets:
+  - id: kommune/endenergieverbrauch
+    column: Value
+    filters:
+    # The four BISKO sectors, named for the reason given at final_energy_use_availability: an
+    # unknown category fails the node. Municipal facilities are in, unlike there: their absence is
+    # allowed, an ungraded value in them is not.
+    - dimension: sector
+      categories: [private_households, commerce_trade_services, industry, municipal_facilities]
+  # Only so that an empty dataset still yields a frame with dimensions; the union with the data's
+  # own cells means every entered carrier is reported, required or not.
+  - id: de/pflichtkategorien_endenergie
+    tags: [template]
+
+- id: final_energy_use_all_sectors_quality_availability
+  is_editable: false
+  name_en: Final energy use Datengüte entries, all carriers and sectors
+  name_de: Eingetragene Datengüte der Endenergiewerte, alle Energieträger und Sektoren
+  description_en: |
+    For which sector, energy carrier and year the city has entered a Datengüte (1) and for which not
+    (0), over the same cells as <i>Final energy use entries, all carriers and sectors</i>.<br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welchen Sektor, Energieträger und welches Jahr die Kommune eine Datengüte eingetragen hat
+    (1) und für welche nicht (0), über dieselben Zellen wie „Eingetragene Endenergiewerte, alle
+    Energieträger und Sektoren".<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_datasets:
+  - id: kommune/endenergieverbrauch
+    column: quality
+    filters:
+    - dimension: sector
+      categories: [private_households, commerce_trade_services, industry, municipal_facilities]
+  - id: de/pflichtkategorien_endenergie
+    tags: [template]
+
+- id: district_heating_plant_data_availability
+  is_editable: false
+  name_en: Own district heating plant data availability
+  name_de: Datenverfügbarkeit der eigenen Fernwärme-Anlagendaten
+  description_en: |
+    For which cells of the city's district heating plant data (per network, plant, fuel and side
+    of the plant) a value has been entered (1) and for which not (0). Read from the dataset
+    before interpolation, zero-filling or extension. It is the value side of <i>Has a Datengüte
+    for every stationary value the city entered?</i><br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welche Zellen der Fernwärme-Anlagendaten der Kommune (je Netz, Anlage, Brennstoff und
+    Seite der Anlage) ein Wert eingetragen ist (1) und für welche nicht (0). Gelesen wird der
+    Datensatz vor Interpolation, Nullauffüllung und Fortschreibung. Der Knoten ist die Wertseite
+    von „Liegt für jeden von der Kommune eingetragenen stationären Wert eine Datengüte vor?".<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [district_heating_network, district_heating_plant, energy_carrier, per_what_energy]
+  output_dimensions: [district_heating_network, district_heating_plant, energy_carrier, per_what_energy]
+  input_datasets:
+  - id: kommune/fernwaerme_anlagen
+    column: default
+  # The dataset itself is the template. Its rows are the plant cells the city's record holds,
+  # with or without a value; `empty_to_zero` keeps them when every value is still empty, where
+  # the data binding above drops them. The certified module's de/kategorien_fernwaerme_anlagen
+  # cannot serve: it has no network or plant dimension.
+  - id: kommune/fernwaerme_anlagen
+    column: default
+    tags: [template, empty_to_zero]
+
+- id: district_heating_plant_quality_availability
+  is_editable: false
+  name_en: Own district heating plant data Datengüte availability
+  name_de: Datenverfügbarkeit der Datengüte der eigenen Fernwärme-Anlagendaten
+  description_en: |
+    For which cells of the city's district heating plant data a Datengüte has been entered (1) and
+    for which not (0). The same cells as <i>Own district heating plant data availability</i>, so
+    the two can be compared cell by cell.<br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welche Zellen der Fernwärme-Anlagendaten der Kommune eine Datengüte eingetragen ist (1) und
+    für welche nicht (0). Dieselben Zellen wie „Datenverfügbarkeit der eigenen
+    Fernwärme-Anlagendaten", sodass beide Zelle für Zelle verglichen werden können.<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [district_heating_network, district_heating_plant, energy_carrier, per_what_energy]
+  output_dimensions: [district_heating_network, district_heating_plant, energy_carrier, per_what_energy]
+  input_datasets:
+  - id: kommune/fernwaerme_anlagen
+    column: quality
+  # The dataset itself is the template. Its rows are the plant cells the city's record holds,
+  # with or without a value; `empty_to_zero` keeps them when every value is still empty, where
+  # the data binding above drops them. The certified module's de/kategorien_fernwaerme_anlagen
+  # cannot serve: it has no network or plant dimension.
+  - id: kommune/fernwaerme_anlagen
+    column: quality
+    tags: [template, empty_to_zero]
+
+- id: district_heating_predominant_variant_quality_availability
+  is_editable: false
+  name_en: Declared generation variant Datengüte availability
+  name_de: Datenverfügbarkeit der Datengüte der erklärten Erzeugungsvariante
+  description_en: |
+    For which year and generation variant a Datengüte has been entered (1) and for which not (0).
+    The same cells as <i>Declared generation variant availability</i>.<br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welches Jahr und welche Erzeugungsvariante eine Datengüte eingetragen ist (1) und für welche
+    nicht (0). Dieselben Zellen wie „Datenverfügbarkeit der erklärten Erzeugungsvariante".<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [energy_carrier]
+  output_dimensions: [energy_carrier]
+  input_datasets:
+  - id: kommune/fernwaerme_erzeugungsvariante
+    column: quality
+  - id: de/kategorien_fernwaerme_varianten
+    tags: [template]
+
+- id: district_heating_network_shares_availability
+  is_editable: false
+  name_en: District heating network share data availability
+  name_de: Datenverfügbarkeit der Fernwärme-Netzanteile
+  description_en: |
+    For which heat network, sector and year the city has entered a share of district heating
+    consumption (1) and for which not (0). Network 1 takes the rest and has no row. It is the value
+    side of <i>Has a Datengüte for every stationary value the city entered?</i><br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welches Wärmenetz, welchen Sektor und welches Jahr die Kommune einen Anteil am
+    Fernwärmeverbrauch eingetragen hat (1) und für welche nicht (0). Netz 1 übernimmt den Rest und
+    hat keine Zeile. Der Knoten ist die Wertseite von „Liegt für jeden von der Kommune
+    eingetragenen stationären Wert eine Datengüte vor?".<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [district_heating_network, sector]
+  output_dimensions: [district_heating_network, sector]
+  input_datasets:
+  - id: kommune/fernwaerme_netzanteile
+    column: default
+  # The dataset itself is the template, as for the plant data above: there is no separate category
+  # dataset for the networks, and `empty_to_zero` keeps the rows when no share has been entered.
+  - id: kommune/fernwaerme_netzanteile
+    column: default
+    tags: [template, empty_to_zero]
+
+- id: district_heating_network_shares_quality_availability
+  is_editable: false
+  name_en: District heating network share Datengüte availability
+  name_de: Datenverfügbarkeit der Datengüte der Fernwärme-Netzanteile
+  description_en: |
+    For which heat network, sector and year a Datengüte has been entered for the share of district
+    heating consumption (1) and for which not (0). The same cells as <i>District heating network
+    share data availability</i>.<br/>
+    Values: 1 = a value has been entered, 0 = no value. The value has no unit.
+  description_de: |
+    Für welches Wärmenetz, welchen Sektor und welches Jahr eine Datengüte für den Anteil am
+    Fernwärmeverbrauch eingetragen ist (1) und für welche nicht (0). Dieselben Zellen wie
+    „Datenverfügbarkeit der Fernwärme-Netzanteile".<br/>
+    Werte: 1 = ein Wert ist eingetragen, 0 = kein Wert. Der Wert hat keine Einheit.
+  type: simple.DataAvailabilityNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [district_heating_network, sector]
+  output_dimensions: [district_heating_network, sector]
+  input_datasets:
+  - id: kommune/fernwaerme_netzanteile
+    column: quality
+  - id: kommune/fernwaerme_netzanteile
+    column: quality
+    tags: [template, empty_to_zero]
+
+- id: has_all_stationary_data_quality_grades
+  is_editable: false
+  name_en: Has a Datengüte for every stationary value the city entered?
+  name_de: Liegt für jeden von der Kommune eingetragenen stationären Wert eine Datengüte vor?
+  description_en: |
+    1 when every final energy value, district heating plant value, network share and declared
+    generation variant the city entered for that year carries a Datengüte, 0 when one does not. This covers every
+    energy carrier and all four sectors, municipal facilities included — not only the cells BISKO
+    requires, which <i>Has a Datengüte for every required cell?</i> tests. A value that is entered
+    is a value the balance uses, so it needs a statement of where it came from, whether or not the
+    cell is mandatory.<br/>
+    Which final energy cells are ungraded is shown by comparing <i>Final energy use entries, all
+    carriers and sectors</i> with <i>Final energy use Datengüte entries, all carriers and
+    sectors</i>, and the district heating plant and network share availability nodes likewise.<br/>
+    Values: 1 = yes, 0 = no. The value has no unit.
+  description_de: |
+    1, wenn jeder Endenergiewert, jeder Wert der Fernwärme-Anlagendaten, jeder Netzanteil und jede
+    erklärte Erzeugungsvariante, die die Kommune für dieses Jahr eingetragen hat, eine Datengüte trägt, 0,
+    wenn einer keine trägt. Geprüft werden alle Energieträger und alle vier Sektoren einschließlich
+    der kommunalen Einrichtungen – nicht nur die von BISKO verlangten Zellen, die „Liegt für jede
+    Pflichtzelle eine Datengüte vor?" prüft. Ein eingetragener Wert geht in die Bilanz ein und
+    braucht deshalb eine Angabe zu seiner Herkunft, ob die Zelle Pflicht ist oder nicht.<br/>
+    Welche Endenergiezellen unbewertet sind, zeigt der Vergleich von „Eingetragene Endenergiewerte,
+    alle Energieträger und Sektoren" mit „Eingetragene Datengüte der Endenergiewerte, alle
+    Energieträger und Sektoren", für die Fernwärme-Anlagendaten und Netzanteile ebenso deren
+    Verfügbarkeitsknoten.<br/>
+    Werte: 1 = ja, 0 = nein. Der Wert hat keine Einheit.
+  type: formula.FormulaNode
+  quantity: probability
+  unit: dimensionless
+  input_nodes:
+  - id: final_energy_use_all_sectors_availability
+    tags: [energy]
+  - id: final_energy_use_all_sectors_quality_availability
+    tags: [energy_grade]
+  - id: district_heating_plant_data_availability
+    tags: [plant]
+  - id: district_heating_plant_quality_availability
+    tags: [plant_grade]
+  - id: district_heating_predominant_variant_availability
+    tags: [variant]
+  - id: district_heating_predominant_variant_quality_availability
+    tags: [variant_grade]
+  - id: district_heating_network_shares_availability
+    tags: [shares]
+  - id: district_heating_network_shares_quality_availability
+    tags: [shares_grade]
+  params:
+    # The same implication per cell as has_all_transport_data_quality_grades, max(1 - value
+    # entered, grade entered), and the same `v + 0 * grade` padding for a grade without a value.
+    formula: prod_dim(prod_dim(max(complement(energy + 0 * energy_grade), energy_grade), sector), energy_carrier)
+      * prod_dim(prod_dim(prod_dim(prod_dim(max(complement(plant + 0 * plant_grade), plant_grade),
+        per_what_energy), energy_carrier), district_heating_plant), district_heating_network)
+      * prod_dim(max(complement(variant + 0 * variant_grade), variant_grade), energy_carrier)
+      * prod_dim(prod_dim(max(complement(shares + 0 * shares_grade), shares_grade), sector), district_heating_network)
 
 - id: final_energy_use_availability
   is_editable: false
