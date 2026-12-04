@@ -32,3 +32,45 @@ membership lifecycle; usable Data Studio accounts are created through Kausal
 OIDC. `configs/pruefstadt-bisko.yaml` enables user management for the review
 fixture, and its existing database spec must be updated when that instance has
 already been persisted.
+
+## Enabling user management
+
+The Users page and the member mutations require `features.enable_user_management` in
+the instance's draft spec (`require_user_management_enabled`); publishing is not needed.
+
+- A YAML-sourced instance sets it in its YAML. Once the instance is in the database,
+  `sync_instance_to_db` carries it there.
+- An instance under a framework takes it from `Framework.enable_user_management` (on
+  for BISKO). The flag is copied into the spec when the instance is created under the
+  framework and whenever BISKO activation reconciles it, so a later
+  `setup_bisko --publish` restores it. An instance made a framework member another way,
+  such as a converted test city, keeps the value it had. YAML sync is refused for such
+  an instance, so set the flag in its spec:
+
+  ```bash
+  python manage.py shell_plus --quiet-load -c "
+  ic = InstanceConfig.objects.get(identifier='<instance>')
+  spec = ic.spec
+  spec.features.enable_user_management = True
+  ic.spec = spec
+  ic.save(update_fields=['spec'])
+  "
+  ```
+
+## Two records of membership
+
+A member is recorded twice: in `InstanceMemberAssignment`, which the Users page reads,
+and in the instance's role group, which permissions use. Saving a user in the Wagtail
+user form rewrites their groups, and can remove the role group while the assignment row
+stays. The Users page then still lists the person with their role, but permissions treat
+them as a non-member: for instance, they cannot be added to a person group ("Only active
+members of this instance can be added to its groups"). Changing the role on the Users
+page restores the group. Which record should be the source of truth is an open question
+(question 5 in `docs/plans/dataset-contributor-access.md`).
+
+## Person groups and dataset grants
+
+Instance admins can gather members into person groups and grant datasets to a group or a
+person, as editor or viewer. A member who can edit only through such grants is a dataset
+contributor, and sees only the dataset part of the model editor. See *Dataset grants and
+contributors* in `permissions.md`.

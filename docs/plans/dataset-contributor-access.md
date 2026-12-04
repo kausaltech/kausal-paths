@@ -3,9 +3,12 @@
 *Produced by Claude Opus 5.5 on 2026-12-01.*
 *Responsible: Jouni Tuomisto.*
 
-Status: draft. Decisions 1–4 are Jouni's (2026-12-01); decisions 5–7 were settled with
-Juha on 2026-12-02, and decision 8 is Jouni's from the same day. The remaining
-questions for Juha are at the end.
+Status: steps 1–4 are built (2026-12-04, branch `feat/dataset-group-grants` in both
+repositories, pull request open, deployed to testing); step 5 waits until contributors
+use it. Decisions 1–4 are Jouni's (2026-12-01); decisions 5–7 were settled with Juha on
+2026-12-02, and decision 8 is Jouni's from the same day. The remaining questions for
+Juha are at the end. The lasting description of the mechanism is in
+`docs/architecture/permissions.md` (*Dataset grants and contributors*).
 
 ## Why
 
@@ -255,6 +258,10 @@ sources stays closed.
 - `user_can_preview_draft` admits contributors.
 - `dataset_grant_q` (`paths/dataset_permission_policy.py`, public now) leaves out the
   datasets of instances where the user is suspended, so suspension ends the grants.
+- `DatasetType.isEditable` now asks whether the user may change the dataset, not the
+  whole instance, so a contributor's granted dataset no longer shows as protected. The
+  instance-wide check, computed once per request, still comes first, so that editors
+  cost no query per dataset (the query-count tests in `frameworks/tests/test_graph.py`).
 - **Fixed on the way:** `setMetricValidationRules` did not check the schema, and relied on
   the entry check having required `change` on the instance. A grantee could have changed a
   dataset's rules. It now requires `change` on the metric, as the other metric mutations do.

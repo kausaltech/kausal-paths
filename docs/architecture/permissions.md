@@ -268,6 +268,38 @@ MyModel.objects.all().viewable_by(user)
 MyModel.objects.all().modifiable_by(user)
 ```
 
+## Dataset grants and contributors
+
+Besides instance roles, a dataset can be granted to a person or to a person group
+(`DatasetPersonPermission`, `DatasetGroupPermission` in `people/models.py`), with the
+role `editor` or `viewer`. Instance admins manage the groups and grants; a group can hold
+only active members of the instance. `dataset_grant_q(user, action)` matches the datasets
+the user's grants cover, and `DatasetPermissionPolicy` adds it to the scope-based
+filter. Grants on an instance where the user is suspended do not count.
+
+A user with a grant but without `change` on the instance is a **dataset contributor**.
+`nodes/editor_access.py` decides the level: `editor_access(user, instance)` returns
+`EditorAccess.FULL` for anyone with `change` on the instance, `EditorAccess.DATASETS`
+for a contributor, and `None` otherwise. Contributors get into `instance.editor` and the
+`instanceEditor` mutation root, which expose the level as `access`, and they see only
+the datasets granted to them there, whatever their instance role.
+
+The editor types were written for full editors, so they **deny by default**. The
+`contributor_fields(...)` decorator in `nodes/graphql/editor_guard.py` goes above
+`@sb.type` and closes every field to contributors except those it names. A new field is
+therefore closed until someone opens it on purpose. `nodes/tests/test_editor_access.py`
+fails on a field that is neither open nor guarded, and on any change to the open set.
+Open fields still check permissions on their objects: `datasetEditor` mutations require
+`change` on the dataset, which a contributor has only through an `editor` grant.
+
+`DatasetType.isEditable` answers for the dataset, not the instance. It tries the
+instance-wide check first, which runs once per request, and checks the dataset itself
+only for users who fail it, so that the list costs editors no query per dataset.
+
+The UI (kausal-paths-ui, `model-editor/editorAccess.tsx`) shows contributors only the
+dataset part of the editor. That is for clarity only; the backend decides.
+Background and open questions: `docs/plans/dataset-contributor-access.md`.
+
 ## Field-Level Visibility
 
 `is_field_visible(instance, field_name, user)` returns `True` if:
@@ -321,3 +353,6 @@ for all anonymous access; read-only reference data (Framework, Section) returns
 | `nodes/models.py` | `InstanceConfigPermissionPolicy` (inline on the model) |
 | `orgs/permission_policy.py` | `OrganizationPermissionPolicy` |
 | `people/permissions.py` | `PersonGroupPermissionPolicy` |
+| `people/models.py` | `PersonGroup`, the dataset grant models |
+| `nodes/editor_access.py` | `EditorAccess`, `editor_access`, `granted_datasets`, `is_dataset_contributor` |
+| `nodes/graphql/editor_guard.py` | `contributor_fields`: default-deny for contributors on editor types |
