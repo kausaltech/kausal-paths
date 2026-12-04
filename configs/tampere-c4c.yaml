@@ -7146,6 +7146,37 @@ actions:
     - id: scope
       categories: ['scope2']
 
+- id: parameter_passenger_car_kilometers
+  name: Henkilöautosuorite
+  name_en: Passenger car kilometers
+  type: simple.ParameterAction
+  group: parameters
+  unit: Mvkm/a
+  quantity: mileage
+  input_dimensions: []
+  output_dimensions: []
+  params:
+  - id: from_year
+    value: 2025
+    is_customizable: false
+    is_visible: false
+  - id: to_value
+    value: 0.0
+    min_value: -100.0
+    max_value: 100.0
+    step: 5.0
+    unit: Mvkm/a
+    description: Henkilöautosuoritteen muutos vuonna 2030
+    description_en: Change in passenger car kilometers in 2030
+  - id: default_value
+    value: 0.0
+    unit: Mvkm/a
+  output_nodes:
+  - id: car_kilometers
+    to_dimensions:
+    - id: vehicle_type
+      categories: [passenger_cars]
+
 - id: parameter_discount_rate
   name: Diskonttokorko
   name_en: 'PARAMETER: Discount rate'
@@ -7424,6 +7455,8 @@ scenarios:
     value: true
   - id: parameter_electricity_emission_factor.enabled
     value: true
+  - id: parameter_passenger_car_kilometers.enabled
+    value: true
   - id: parameter_discount_rate.enabled
     value: true
   - id: parameter_diesel_price.enabled
@@ -7469,6 +7502,8 @@ scenarios:
   - id: renewable_hydrogen_and_emethane_plant.enabled
     value: true
   - id: parameter_electricity_emission_factor.enabled
+    value: true
+  - id: parameter_passenger_car_kilometers.enabled
     value: true
   - id: parameter_discount_rate.enabled
     value: true
