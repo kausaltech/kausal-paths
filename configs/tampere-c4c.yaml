@@ -5043,7 +5043,7 @@ nodes:
 actions:
 # ----- Liikenne
 - id: electrification_of_bus_traffic
-  name: 'KAUPUNKI: Bussiliikenteen sähköistyminen'
+  name: 'KAUPUNKI: Bussiliikenteen sähköistyminen 2030'
   name_en: Electrification of bus traffic
   type: simple.ParameterAction
   group: transportation
@@ -5090,7 +5090,7 @@ actions:
       categories: [buses]
 
 - id: electrification_of_private_cars
-  name: 'YKSITYINEN: Henkilöautojen sähköistyminen'
+  name: 'YKSITYINEN: Henkilöautojen sähköistyminen 2030'
   name_en: Electrification of private cars
   type: simple.ParameterAction
   group: transportation
@@ -5146,7 +5146,7 @@ actions:
       categories: [passenger_cars]
 
 - id: electrification_of_vans
-  name: 'YKSITYINEN: Pakettiautojen sähköistyminen'
+  name: 'YKSITYINEN: Pakettiautojen sähköistyminen 2030'
   name_en: Electrification of vans
   type: simple.ParameterAction
   group: transportation
@@ -5193,7 +5193,7 @@ actions:
       categories: [vans]
 
 - id: electrification_of_rigid_trucks
-  name: 'YKSITYINEN: Muiden kuorma-autojen sähköistyminen'
+  name: 'YKSITYINEN: Muiden kuorma-autojen sähköistyminen 2030'
   name_en: Electrification of rigid trucks
   type: simple.ParameterAction
   group: transportation
@@ -5240,7 +5240,7 @@ actions:
       categories: [rigid_trucks]
 
 - id: electrification_of_combination_trucks
-  name: 'YKSITYINEN: Yhdistelmäajoneuvojen sähköistyminen'
+  name: 'YKSITYINEN: Yhdistelmäajoneuvojen sähköistyminen 2030'
   name_en: Electrification of combination trucks
   type: simple.ParameterAction
   group: transportation
@@ -7103,7 +7103,7 @@ actions:
 
 # ----- Parametrit
 - id: parameter_electricity_emission_factor
-  name: Sähkön päästökerroin
+  name: Sähkön päästökerroin 2030
   name_en: Electricity emission factor
   type: simple.ParameterAction
   group: parameters
