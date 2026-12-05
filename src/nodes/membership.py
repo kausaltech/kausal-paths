@@ -34,6 +34,26 @@ def current_group_role(instance: InstanceConfig, user: User) -> InstanceMemberRo
     return None
 
 
+def user_is_instance_admin(user: User, instance: InstanceConfig) -> bool:
+    """Whether the user may manage the instance's members: a superuser, the instance's owner or an admin."""
+    if user.is_superuser:
+        return True
+    if instance.owned_by_id == user.pk:
+        return True
+    return instance.permission_policy().is_admin(user, instance)
+
+
+def is_active_member(instance: InstanceConfig, user: User) -> bool:
+    """Whether the user is a member of the instance and not suspended; the owner and operators count."""
+    if InstanceMemberAssignment.objects.filter(instance_config=instance, user=user, suspended_at__isnull=False).exists():
+        return False
+    if instance.owned_by_id == user.pk:
+        return True
+    if user.has_instance_role(instance.permission_policy().super_admin_role, instance):
+        return True
+    return current_group_role(instance, user) is not None
+
+
 def retention_date(start: date) -> date:
     year = start.year + 5
     return date(year, start.month, min(start.day, calendar.monthrange(year, start.month)[1]))

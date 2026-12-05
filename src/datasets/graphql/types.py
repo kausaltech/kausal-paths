@@ -26,6 +26,7 @@ from kausal_common.datasets.models import (
 from kausal_common.strawberry.ordering import with_sibling_ids
 from kausal_common.strawberry.permissions import UserPermissionsMixin
 from kausal_common.strawberry.registry import register_strawberry_type
+from kausal_common.users import user_or_none
 
 from paths import gql
 from paths.graphql_types import UnitType
@@ -73,6 +74,7 @@ from nodes.metric_gen import metric_from_dataframe_standalone
 from nodes.models import InstanceConfig, NodeInputPortBinding, PreferredInstanceSource
 from nodes.quantities import get_registry
 from nodes.units import Unit, unit_registry
+from people.graphql import DatasetGroupGrantType, dataset_group_grants
 from users.models import User
 from users.schema import UserType
 
@@ -922,6 +924,19 @@ class DatasetType(UserPermissionsMixin):
         owner = row.scope_node if row is not None else None
         return sb.ID(str(owner.uuid)) if owner is not None else None
 
+    @sb.field(
+        description=(
+            'The roles that person groups hold on this dataset. Grants are not versioned, so every '
+            'edition shows the current ones. Only visible to admins of the instance governing the dataset.'
+        )
+    )
+    def group_grants(self, info: gql.Info) -> list[DatasetGroupGrantType]:
+        row = self._edition.row
+        user = user_or_none(info.context.user)
+        if row is None or user is None:
+            return []
+        return dataset_group_grants(user, row)
+
     @sb.field
     def name(self) -> str:
         return str(self._meta.name or self._meta.identifier or '')
@@ -942,8 +957,14 @@ class DatasetType(UserPermissionsMixin):
             return True  # Node-owned data follows its node editor's permissions.
         if model.scope_id != instance.pk:
             return False
+        # The instance-wide check is computed once per request, so an editor of the
+        # instance costs no query per dataset. Only someone who cannot change the
+        # instance, such as a dataset contributor, is checked per dataset, because a
+        # grant can make a dataset editable to them although the instance is not.
         resources = info.context.instance_resources
-        return bool(resources and resources.node_edit_context(info, instance, PreferredInstanceSource.DRAFT).can_change_instance)
+        if resources and resources.node_edit_context(info, instance, PreferredInstanceSource.DRAFT).can_change_instance:
+            return True
+        return model.gql_action_allowed(info, 'change', raise_on_denied=False)
 
     @sb.field(description='Default or effective first forecast year for this dataset.')
     def forecast_from(self) -> int | None:

@@ -17,7 +17,7 @@ from wagtail.blocks.stream_block import StreamValue
 
 from grapple.types.streamfield import StreamFieldInterface
 
-from kausal_common.datasets.models import Dataset, DatasetSchema, DatasetSchemaDimension, DataSource
+from kausal_common.datasets.models import Dataset, DatasetQuerySet, DatasetSchema, DatasetSchemaDimension, DataSource
 from kausal_common.models.uuid import query_pk_or_uuid_or_identifier
 from kausal_common.strawberry.grapple import grapple_field
 from kausal_common.strawberry.permissions import SuperuserOnly
@@ -40,8 +40,10 @@ from frameworks.submission_schema import submissions_for
 from nodes.defs.binding_def import DatasetBindingDef, EdgeBindingDef
 from nodes.defs.instance_defs import InstanceFeatures, InstanceMetadata, InstanceModelSpec
 from nodes.defs.transform_def import forecast_from_transformations
+from nodes.editor_access import EditorAccess, editor_access, granted_datasets
 from nodes.goals import GoalActualValue, NodeGoalsEntry
 from nodes.graph_layout import GraphLayout
+from nodes.graphql.editor_guard import contributor_fields
 from nodes.graphql.inputs import is_maybe_set
 from nodes.graphql.types.change_history import InstanceChangeOperationType
 from nodes.graphql.types.data_entry import DataEntryType
@@ -51,7 +53,7 @@ from nodes.graphql.types.shape import ShapeType
 from nodes.instance import Instance
 from nodes.instance_problems import collect_instance_problems
 from nodes.instance_serialization import InstanceSnapshot, export_instance
-from nodes.membership import seats_in_use
+from nodes.membership import seats_in_use, user_is_instance_admin
 from nodes.models import (
     InstanceChangeOperation,
     InstanceConfig,
@@ -69,6 +71,8 @@ from nodes.units import Unit
 from nodes.value_validation import collect_instance_value_violations
 from pages.models import ActionListPage
 from params.overrides import InvalidModelOverrideError, ModelOverrides, ParameterOverride
+from people.graphql import PersonGroupType, instance_person_groups
+from people.models import PersonGroup
 from users.models import User
 
 from .constraints import ConstraintConflictType
@@ -226,11 +230,7 @@ def _instance_admin_allowed(ic: InstanceConfig, info: gql.Info) -> bool:
     user = user_or_none(info.context.user)
     if user is None:
         return False
-    if user.is_superuser:
-        return True
-    if ic.owned_by_id == user.pk:
-        return True
-    return ic.permission_policy().is_admin(user, ic)
+    return user_is_instance_admin(user, ic)
 
 
 def _parse_uuid(value: str) -> UUID | None:
@@ -247,6 +247,16 @@ def _node_is_publicly_visible(node: Node) -> bool:
     if nc is not None:
         return nc.is_visible
     return node.is_visible
+
+
+sb.enum(
+    EditorAccess,
+    name='EditorAccess',
+    description=(
+        'How much of the model editor the user may use: FULL is the whole editor; DATASETS, for a dataset '
+        'contributor, is the datasets granted to them and the read-only context their editor needs.'
+    ),
+)
 
 
 @sb.enum(name='InstanceMemberRole')
@@ -341,10 +351,43 @@ def _collect_quantity_kind_unit_usage(instance: Instance) -> dict[str, list[Quan
     }
 
 
+# Open to dataset contributors: the publish state, their datasets, and the read-only
+# context the dataset editor needs. Everything else needs the whole editor.
+@contributor_fields(
+    'access',
+    'config_source',
+    'is_locked',
+    'live',
+    'has_unpublished_changes',
+    'draft_head_token',
+    'first_published_at',
+    'last_published_at',
+    'datasets',
+    'dataset',
+    'data_sources',
+    'dimensions',
+    'quantity_kinds',
+)
 @sb.type(name='InstanceEditor')
 class InstanceEditorFields:
     _config: sb.Private[InstanceConfig]
+    editor_access: sb.Private[EditorAccess]
     _source: sb.Private[PreferredInstanceSource | None] = None
+
+    @sb.field(description='How much of the model editor the user may use.')
+    @staticmethod
+    def access(root: 'InstanceEditorFields') -> EditorAccess:
+        return root.editor_access
+
+    @staticmethod
+    def _contributor_datasets(root: InstanceEditorFields, info: gql.Info, qs: DatasetQuerySet) -> DatasetQuerySet:
+        """Limit a contributor to the datasets granted to them; editors see what the policy lets them."""
+        if root.editor_access is EditorAccess.FULL:
+            return qs
+        user = user_or_none(info.context.user)
+        if user is None:
+            return qs.none()
+        return qs.filter(pk__in=granted_datasets(user, root._config).values('pk'))
 
     @sb.field
     @staticmethod
@@ -618,6 +661,7 @@ class InstanceEditorFields:
             .select_related('schema', 'created_by', 'last_modified_by')
             .prefetch_related('schema__metrics__validation_rules', 'schema__dimensions__dimension__categories', 'schema__scopes')
         )
+        qs = InstanceEditorFields._contributor_datasets(root, info, qs)
         return [DatasetType.from_edition(edition) for edition in editions.for_rows(qs)]
 
     @sb.field(graphql_type=list[DatasetSchemaType])
@@ -718,7 +762,7 @@ class InstanceEditorFields:
             .select_related('schema', 'created_by', 'last_modified_by')
             .prefetch_related('schema__metrics__validation_rules', 'schema__dimensions__dimension__categories', 'schema__scopes')
         )
-        qs = qs.filter(query_pk_or_uuid_or_identifier(id))
+        qs = InstanceEditorFields._contributor_datasets(root, info, qs.filter(query_pk_or_uuid_or_identifier(id)))
         try:
             ds = qs.get()
         except Dataset.DoesNotExist:
@@ -1269,6 +1313,15 @@ class InstanceType:
 
     @sb.field(
         description=(
+            'Whether the viewer administers this instance: a superuser, the owner or an admin. '
+            'The admin-only fields (users, personGroups, invitations) answer empty to everyone else.'
+        )
+    )
+    def viewer_is_admin(self, info: gql.Info) -> bool:
+        return _instance_admin_allowed(self._config, info)
+
+    @sb.field(
+        description=(
             'Members of this instance, including suspended ones (their suspendedAt is set). Only visible to instance admins.'
         )
     )
@@ -1276,6 +1329,16 @@ class InstanceType:
         if not _instance_admin_allowed(self._config, info):
             return []
         return _collect_instance_members(self._config)
+
+    @sb.field(
+        graphql_type=list[PersonGroupType],
+        description='Person groups of this instance, which hold roles on its datasets. Only visible to instance admins.',
+    )
+    def person_groups(self, info: gql.Info) -> list[PersonGroup]:
+        user = user_or_none(info.context.user)
+        if user is None:
+            return []
+        return instance_person_groups(user, self._config)
 
     @sb.field(
         graphql_type=list[Annotated['OrganizationAccessGrantType', sb.lazy('frameworks.mutations')]],
@@ -1322,9 +1385,10 @@ class InstanceType:
 
     @sb.field
     def editor(self, info: gql.Info) -> InstanceEditorFields | None:
-        if not _instance_editor_allowed(self._config, info):
+        access = editor_access(user_or_none(info.context.user), self._config)
+        if access is None:
             return None
-        return InstanceEditorFields(_config=self._config, _source=self._source)
+        return InstanceEditorFields(_config=self._config, editor_access=access, _source=self._source)
 
     @sb.field(deprecation_reason='Use model.goals instead.')
     def goals(self, info: gql.Info, id: sb.ID | None = None) -> list[InstanceGoalEntry]:

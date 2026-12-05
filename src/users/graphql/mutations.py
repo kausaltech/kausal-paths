@@ -25,21 +25,28 @@ from strawberry import auto
 from strawberry.tools import merge_types
 
 from kausal_common.strawberry.errors import (
-    AuthenticationRequiredError,
     GraphQLValidationError,
     NotFoundError,
     PermissionDeniedError,
 )
-from kausal_common.users import user_or_none
 
 from paths import gql
 
 from frameworks.models import Framework
 from nodes.graphql.types.instance import InstanceMemberRole
-from nodes.membership import MembershipError, reactivate_member, require_free_seat, set_member_role, suspend_member
+from nodes.membership import (
+    MembershipError,
+    reactivate_member,
+    require_free_seat,
+    set_member_role,
+    suspend_member,
+    user_is_instance_admin,
+)
 from nodes.models import InstanceConfig, InstanceInvitation, InstanceMemberAssignment, InstanceMemberRole as MemberRole
 from nodes.notifications import send_instance_invitation
+from people.graphql import PersonGroupMutation
 from users.base import uuid_to_username
+from users.graphql.helpers import require_authenticated_user, require_user_management_enabled, resolve_user_by_id
 from users.models import User
 
 if TYPE_CHECKING:
@@ -88,13 +95,6 @@ AddUserToInstancePayload = Annotated[
 # ----------------------------------------------------------------------
 
 
-def _require_authenticated_user(info: gql.Info) -> User:
-    user = user_or_none(info.context.user)
-    if user is None:
-        raise AuthenticationRequiredError(info)
-    return user
-
-
 def _resolve_framework(framework_id: str) -> Framework:
     qs = Framework.objects.filter(Q(identifier=framework_id))
     try:
@@ -117,37 +117,13 @@ def _resolve_instance(info: gql.Info, instance_id: str) -> InstanceConfig:
 
 
 def _user_is_admin_for(user: User, ic: InstanceConfig) -> bool:
-    if user.is_superuser:
-        return True
-    if ic.owned_by_id == user.pk:
-        return True
-    return ic.permission_policy().is_admin(user, ic)
+    return user_is_instance_admin(user, ic)
 
 
 def _user_is_owner_for(user: User, ic: InstanceConfig) -> bool:
     if user.is_superuser:
         return True
     return ic.owned_by_id == user.pk
-
-
-def _require_user_management_enabled(info: gql.Info, ic: InstanceConfig) -> None:
-    if ic.spec is None or not ic.spec.features.enable_user_management:
-        raise PermissionDeniedError(
-            info,
-            f'User management is not enabled for instance "{ic.identifier}"',
-            code='user_management_disabled',
-        )
-
-
-def _resolve_user_by_id(info: gql.Info, user_id: str) -> User:
-    try:
-        user_uuid = UUID(str(user_id))
-    except ValueError, AttributeError:
-        raise NotFoundError(info, 'User not found') from None
-    user = User.objects.filter(uuid=user_uuid).first()
-    if user is None:
-        raise NotFoundError(info, 'User not found')
-    return user
 
 
 def _municipal_role(info: gql.Info, role: InstanceMemberRole) -> MemberRole:
@@ -223,7 +199,7 @@ class InstanceUserMutation:
         role: InstanceMemberRole = InstanceMemberRole.ADMIN,
     ) -> User | UserNotFoundError:
         ic = root.instance
-        _require_user_management_enabled(info, ic)
+        require_user_management_enabled(info, ic)
         normalized = email.strip().lower()
         user = User.objects.filter(email__iexact=normalized).first()
         if user is None:
@@ -231,7 +207,7 @@ class InstanceUserMutation:
         if InstanceMemberAssignment.objects.filter(instance_config=ic, user=user, suspended_at__isnull=False).exists():
             raise GraphQLValidationError(info, 'Account is suspended; reactivate it instead.', code='member_suspended')
         try:
-            set_member_role(ic, user, _municipal_role(info, role), actor=_require_authenticated_user(info))
+            set_member_role(ic, user, _municipal_role(info, role), actor=require_authenticated_user(info))
         except MembershipError as error:
             raise GraphQLValidationError(info, str(error), code='membership_invalid') from error
         return user
@@ -247,7 +223,7 @@ class InstanceUserMutation:
         role: InstanceMemberRole = InstanceMemberRole.ADMIN,
     ) -> InstanceInvitationType:
         ic = root.instance
-        _require_user_management_enabled(info, ic)
+        require_user_management_enabled(info, ic)
         normalized = email.strip().lower()
         if User.objects.filter(email__iexact=normalized).exists():
             raise GraphQLValidationError(
@@ -255,7 +231,7 @@ class InstanceUserMutation:
                 'A user with this email already exists; use addUserToInstance instead.',
                 code='user_exists',
             )
-        actor = _require_authenticated_user(info)
+        actor = require_authenticated_user(info)
         try:
             with transaction.atomic():
                 locked = InstanceConfig.objects.select_for_update().get(pk=ic.pk)
@@ -296,9 +272,9 @@ class InstanceUserMutation:
         user_id: sb.ID,
         role: InstanceMemberRole,
     ) -> None:
-        _require_user_management_enabled(info, root.instance)
-        actor = _require_authenticated_user(info)
-        target = _resolve_user_by_id(info, str(user_id))
+        require_user_management_enabled(info, root.instance)
+        actor = require_authenticated_user(info)
+        target = resolve_user_by_id(info, str(user_id))
         try:
             set_member_role(root.instance, target, _municipal_role(info, role), actor=actor, require_existing=True)
         except MembershipError as error:
@@ -307,9 +283,9 @@ class InstanceUserMutation:
     @gql.mutation(description='Suspend one account on this instance, preserving attribution and a five-year retention date.')
     @staticmethod
     def suspend_user(info: gql.Info, root: sb.Parent['InstanceUserMutation'], user_id: sb.ID) -> None:
-        _require_user_management_enabled(info, root.instance)
-        actor = _require_authenticated_user(info)
-        target = _resolve_user_by_id(info, str(user_id))
+        require_user_management_enabled(info, root.instance)
+        actor = require_authenticated_user(info)
+        target = resolve_user_by_id(info, str(user_id))
         if actor.pk == target.pk:
             raise GraphQLValidationError(info, 'Cannot suspend your own account.', code='cannot_suspend_self')
         try:
@@ -320,9 +296,9 @@ class InstanceUserMutation:
     @gql.mutation(description='Reactivate a suspended account, subject to the licence seat limit.')
     @staticmethod
     def reactivate_user(info: gql.Info, root: sb.Parent['InstanceUserMutation'], user_id: sb.ID) -> None:
-        _require_user_management_enabled(info, root.instance)
-        actor = _require_authenticated_user(info)
-        target = _resolve_user_by_id(info, str(user_id))
+        require_user_management_enabled(info, root.instance)
+        actor = require_authenticated_user(info)
+        target = resolve_user_by_id(info, str(user_id))
         try:
             reactivate_member(root.instance, target, actor=actor)
         except MembershipError as error:
@@ -336,12 +312,12 @@ class InstanceUserMutation:
         user_id: sb.ID,
     ) -> None:
         ic = root.instance
-        _require_user_management_enabled(info, ic)
-        actor = _require_authenticated_user(info)
+        require_user_management_enabled(info, ic)
+        actor = require_authenticated_user(info)
         if not _user_is_owner_for(actor, ic):
             raise PermissionDeniedError(info, 'Only the instance owner or a superuser can remove users.')
 
-        target = _resolve_user_by_id(info, str(user_id))
+        target = resolve_user_by_id(info, str(user_id))
         if ic.owned_by_id is not None and ic.owned_by_id == target.pk:
             raise GraphQLValidationError(
                 info,
@@ -362,8 +338,8 @@ class InstanceUserMutation:
         invitation_id: sb.ID,
     ) -> None:
         ic = root.instance
-        _require_user_management_enabled(info, ic)
-        actor = _require_authenticated_user(info)
+        require_user_management_enabled(info, ic)
+        actor = require_authenticated_user(info)
         inv = _resolve_invitation(info, ic, str(invitation_id))
         if inv.is_soft_deleted or inv.accepted_at is not None:
             raise GraphQLValidationError(
@@ -374,7 +350,7 @@ class InstanceUserMutation:
         inv.soft_delete(actor)
 
 
-InstanceAdminMutation = merge_types('InstanceAdminMutation', (InstanceUserMutation,))
+InstanceAdminMutation = merge_types('InstanceAdminMutation', (InstanceUserMutation, PersonGroupMutation))
 
 
 # ----------------------------------------------------------------------
@@ -456,7 +432,7 @@ class UsersMutation:
     )
     @staticmethod
     def instance_admin(info: gql.Info, instance_id: sb.ID) -> InstanceUserMutation:
-        actor = _require_authenticated_user(info)
+        actor = require_authenticated_user(info)
         ic = _resolve_instance(info, str(instance_id))
         if not _user_is_admin_for(actor, ic):
             raise PermissionDeniedError(info, 'Permission denied for instance admin actions.')

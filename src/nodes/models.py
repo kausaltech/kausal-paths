@@ -281,9 +281,18 @@ class InstanceConfigPermissionPolicy(ModelPermissionPolicy['InstanceConfig', Non
         return user.has_instance_role(self.fw_viewer_role, obj.framework_config.framework)
 
     def user_can_preview_draft(self, user: User, obj: InstanceConfig) -> bool:
+        # A dataset contributor works on the draft, and reads all of it, like an editor
+        # (decision 8 of docs/plans/dataset-contributor-access.md).
+        from nodes.editor_access import is_dataset_contributor
+
         if user.is_superuser:
             return True
-        return self.is_admin(user, obj) or self.is_editor(user, obj) or self.is_framework_admin(user, obj)
+        return (
+            self.is_admin(user, obj)
+            or self.is_editor(user, obj)
+            or self.is_framework_admin(user, obj)
+            or is_dataset_contributor(user, obj)
+        )
 
     def user_can_set_lock(self, user: User, obj: InstanceConfig) -> bool:
         if user.is_superuser:
