@@ -7,12 +7,13 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.db.models import Q
 
-from kausal_common.datasets.models import Dataset
+from kausal_common.datasets.models import Dataset, DatasetSchema
+from kausal_common.i18n.pydantic import get_translated_string_from_modeltrans
 
 from datasets.category_reconcile import apply_changes, plan_instance
 from datasets.materialization import refresh_dataset_materialization
 from datasets.placeholders import build_dataset_repo
-from datasets.schema_labels import default_language, set_schema_name
+from datasets.schema_labels import LABELS_DECLARED_SPEC_KEY, default_language, set_metric_label, set_schema_name
 from datasets.validation import dump_violations, evaluate_dataset_rules
 from datasets.year_slots import ensure_empty_year
 from frameworks.bisko.activation import municipality_nuts3
@@ -149,17 +150,18 @@ BISKO_NAMED_NAMESPACES = ('de/', 'kommune/')
 
 def _reconcile_bisko_dataset_names(framework: Framework) -> None:
     """
-    Name the BISKO datasets as the DVC metadata at the template's pin names them.
+    Name the BISKO datasets as the template's module declares them, or else as DVC metadata does.
 
-    A dataset's name is copied from DVC only when its placeholder is first created, so a name
-    fixed at the source never reached the rows that already existed. This covers the rows of
-    the framework, the template and every member instance, and changes only names that differ.
+    A name the template sync wrote from the module's `datasets` entry (flagged
+    `LABELS_DECLARED_SPEC_KEY`) wins, and goes with the metric labels to every member's dataset of
+    that identifier whose schema is not the template's own. The rest are named from the DVC metadata
+    at the template's pin: a dataset's name is copied from DVC only when its placeholder is first
+    created, so a name fixed at the source never reached the rows that already existed. This covers
+    the rows of the framework, the template and every member instance, and changes only names that
+    differ.
     """
     template = framework.template_instance
     assert template is not None
-    repo_spec = template.ensure_spec().dataset_repo
-    if repo_spec is None:
-        return
     members = FrameworkConfig.objects.filter(framework=framework).values_list('instance_config_id', flat=True)
     in_scope = Q(scope_content_type=ContentType.objects.get_for_model(InstanceConfig), scope_id__in=[template.pk, *members]) | Q(
         scope_content_type=ContentType.objects.get_for_model(framework), scope_id=framework.pk
@@ -168,7 +170,13 @@ def _reconcile_bisko_dataset_names(framework: Framework) -> None:
     for prefix in BISKO_NAMED_NAMESPACES:
         namespaces |= Q(identifier__startswith=prefix)
     datasets = Dataset.objects.filter(in_scope & namespaces).select_related('schema')
-    repo = build_dataset_repo(repo_spec)
+    declared = {
+        dataset.identifier: dataset.schema
+        for dataset in Dataset.objects.for_instance_config(template).select_related('schema')
+        if dataset.identifier is not None and dataset.schema is not None and (dataset.spec or {}).get(LABELS_DECLARED_SPEC_KEY)
+    }
+    repo_spec = template.ensure_spec().dataset_repo
+    repo = build_dataset_repo(repo_spec) if repo_spec is not None else None
     names: dict[str, dict[str, str] | None] = {}
     seen_schemas: set[int] = set()
     for dataset in datasets:
@@ -176,6 +184,13 @@ def _reconcile_bisko_dataset_names(framework: Framework) -> None:
         if identifier is None or dataset.schema is None or dataset.schema.pk in seen_schemas:
             continue
         seen_schemas.add(dataset.schema.pk)
+        if identifier in declared:
+            source = declared[identifier]
+            if source.pk != dataset.schema.pk:
+                _copy_declared_labels(source, dataset.schema, f'{identifier} ({dataset.scope})')
+            continue
+        if repo is None:
+            continue
         if identifier not in names:
             metadata = repo.get_dataset_manifest(identifier).metadata if repo.has_dataset(identifier) else None
             names[identifier] = (metadata or {}).get('name')
@@ -184,6 +199,19 @@ def _reconcile_bisko_dataset_names(framework: Framework) -> None:
             continue
         if set_schema_name(dataset.schema, name):
             print(f'{identifier} ({dataset.scope}): named {name[default_language()]!r}')
+
+
+def _copy_declared_labels(source: DatasetSchema, target: DatasetSchema, where: str) -> None:
+    """Give `target` the name of `source` and, by column, the labels of its metrics."""
+    lang = default_language()
+    name = get_translated_string_from_modeltrans(source, 'name', lang).i18n
+    if lang in name and set_schema_name(target, name):
+        print(f'{where}: named {name[lang]!r}')
+    labels = {metric.name: get_translated_string_from_modeltrans(metric, 'label', lang).i18n for metric in source.metrics.all()}
+    for metric in target.metrics.all():
+        label = labels.get(metric.name)
+        if label and lang in label and set_metric_label(metric, label):
+            print(f'{where}: {metric.name} labelled {label[lang]!r}')
 
 
 def _reconcile_bisko_weather_defaults(framework: Framework) -> None:

@@ -3,6 +3,8 @@ from uuid import UUID, uuid3, uuid4
 
 import pytest
 
+from kausal_common.i18n.pydantic import TranslatedString
+
 from nodes.defs.node_defs import ActionConfig
 from nodes.instance_export_sync import compile_instance_export_from_yaml
 from nodes.instance_loader import InstanceYAMLConfig
@@ -177,6 +179,25 @@ def test_datasets_key_parses_into_typed_catalog_entries():
     bad['datasets'] = [{'id': 'test/energy', 'default_quality': 'B'}]
     with pytest.raises(InstanceParseError, match='must name a scheme and a level'):
         parse_instance_snapshot(bad, instance_uuid=instance_uuid)
+
+    # Display names: a dataset's `name_<lang>` and a metric's `label_<lang>`; none when not given.
+    assert ds_meta.name is None
+    assert metric_meta.label is None
+    named = {**config, 'supported_languages': ['de']}
+    named['datasets'] = [
+        {
+            'id': 'test/energy',
+            'name_en': 'Energy',
+            'name_de': 'Energie',
+            'metrics': [{'id': 'amount', 'label_en': 'Amount', 'label_de': 'Menge'}],
+        }
+    ]
+    (named_meta,) = parse_instance_snapshot(named, instance_uuid=instance_uuid).datasets
+    assert isinstance(named_meta.name, TranslatedString)
+    assert named_meta.name.i18n == {'en': 'Energy', 'de': 'Energie'}
+    (named_metric,) = named_meta.metrics
+    assert isinstance(named_metric.label, TranslatedString)
+    assert named_metric.label.i18n == {'en': 'Amount', 'de': 'Menge'}
 
 
 def _action_snapshot(*, params: list[dict[str, Any]] | None = None, default_actions_enabled: bool = True) -> InstanceSnapshot:

@@ -11,7 +11,7 @@ import pytest
 from kausal_common.datasets.tests.factories import DatasetFactory
 from kausal_common.i18n.pydantic import TranslatedString
 
-from nodes.defs.graph import DatasetMeta
+from nodes.defs.graph import DatasetMeta, DatasetMetricMeta
 from nodes.defs.instance_defs import InstanceFeatures, InstanceMetadata, InstanceModelSpec, YearsSpec
 from nodes.defs.node_defs import NodeSpec
 from nodes.defs.transform_def import SelectMetricOp
@@ -343,6 +343,63 @@ def test_sync_preserves_dataset_editability_when_yaml_does_not_specify_it(db_ins
 
     dataset.schema.refresh_from_db()
     assert dataset.schema.is_editable is False
+
+
+def test_sync_writes_declared_dataset_name_and_metric_label(db_instance):
+    """A declared name and label reach the schema and its metric, and the dataset is flagged as named by the module."""
+    from kausal_common.datasets.tests.factories import DatasetMetricFactory
+
+    from datasets.schema_labels import LABELS_DECLARED_SPEC_KEY
+
+    dataset = DatasetFactory.create(scope=db_instance, identifier='kommune/fernwaerme_netze', schema__name='fernwaerme_netze')
+    assert dataset.schema is not None
+    metric = DatasetMetricFactory.create(schema=dataset.schema, name='t_supply', label='t_supply', unit='°C')
+    declared = DatasetMeta(
+        id=dataset.uuid,
+        identifier=dataset.identifier,
+        schema_id=dataset.schema.uuid,
+        name=TranslatedString(en='District heating networks', de='Fernwärmenetze', default_language='en'),
+        metrics=(
+            DatasetMetricMeta(
+                id=metric.uuid,
+                identifier='t_supply',
+                label=TranslatedString(en='Supply temperature', de='Vorlauftemperatur', default_language='en'),
+            ),
+        ),
+    )
+
+    _sync_dataset_metadata_from_snapshot(db_instance, InstanceSnapshot(spec=db_instance.spec, datasets=[declared]))
+
+    dataset.refresh_from_db()
+    dataset.schema.refresh_from_db()
+    metric.refresh_from_db()
+    assert dataset.schema.name == 'District heating networks'
+    assert dataset.schema.i18n['name_de'] == 'Fernwärmenetze'
+    assert metric.label == 'Supply temperature'
+    assert metric.i18n['label_de'] == 'Vorlauftemperatur'
+    assert metric.unit == '°C'
+    assert dataset.spec[LABELS_DECLARED_SPEC_KEY] is True
+
+    # An entry that stops naming the dataset keeps the stored name and drops the flag.
+    undeclared = declared.model_copy(update={'name': None, 'metrics': ()})
+    _sync_dataset_metadata_from_snapshot(db_instance, InstanceSnapshot(spec=db_instance.spec, datasets=[undeclared]))
+    dataset.refresh_from_db()
+    dataset.schema.refresh_from_db()
+    assert dataset.schema.name == 'District heating networks'
+    assert LABELS_DECLARED_SPEC_KEY not in dataset.spec
+
+
+def test_sync_refuses_a_declared_name_without_the_default_language(db_instance):
+    dataset = DatasetFactory.create(scope=db_instance, identifier='kommune/fernwaerme_netze')
+    assert dataset.schema is not None
+    declared = DatasetMeta(
+        id=dataset.uuid,
+        identifier=dataset.identifier,
+        schema_id=dataset.schema.uuid,
+        name=TranslatedString(de='Fernwärmenetze', default_language='de'),
+    )
+    with pytest.raises(ValueError, match="gives no text in 'en'"):
+        _sync_dataset_metadata_from_snapshot(db_instance, InstanceSnapshot(spec=db_instance.spec, datasets=[declared]))
 
 
 def test_reconciled_snapshots_serve_a_region_subtagged_translation(instance_config, instance, node):

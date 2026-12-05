@@ -21,11 +21,12 @@ from django.db import transaction
 from loguru import logger
 
 from kausal_common.datasets.models import Dataset, Dataset as DatasetModel, DatasetMetric, DatasetMetricValidationRule
-from kausal_common.i18n.pydantic import get_modeltrans_attrs_from_str, set_i18n_context
+from kausal_common.i18n.pydantic import TranslatedString, get_modeltrans_attrs_from_str, set_i18n_context
 
 from datasets.catalogue import dataset_meta_from_model
 from datasets.materialization import refresh_dataset_materialization
 from datasets.placeholders import sync_dataset_placeholders_from_snapshot
+from datasets.schema_labels import LABELS_DECLARED_SPEC_KEY, default_language, set_metric_label, set_schema_name
 from datasets.shape_domain import SHAPE_SPEC_KEY
 from datasets.snapshot import metric_column_id
 from frameworks.evidence import DEFAULT_QUALITY_SPEC_KEY
@@ -54,7 +55,7 @@ if TYPE_CHECKING:
     from collections.abc import Hashable, Sequence
     from uuid import UUID
 
-    from kausal_common.i18n.pydantic import TranslatedString
+    from kausal_common.i18n.pydantic import I18nString
 
     from datasets.validation_rules import ValidationRule
     from nodes.defs.graph import DatasetMeta
@@ -417,6 +418,37 @@ def _apply_declared_default_quality(dataset: DatasetModel, metadata: DatasetMeta
     dataset.save(update_fields=['spec'])
 
 
+def _declared_labels(text: I18nString, where: str) -> dict[str, str]:
+    """Give a declared name or label as language -> text, refusing one without the default language."""
+    labels = dict(text.i18n) if isinstance(text, TranslatedString) else {default_language(): str(text)}
+    if default_language() not in labels:
+        raise ValueError(f"{where} gives no text in '{default_language()}', the language the database column holds; add it")
+    return labels
+
+
+def _apply_declared_name(dataset: DatasetModel, metadata: DatasetMeta) -> None:
+    """
+    Store the dataset's declared display name on its schema, and flag the dataset as named by the module.
+
+    The flag lets BISKO provisioning tell a declared name from one copied out of DVC metadata, which
+    is the identifier when the upload gave no name. An entry that names nothing leaves the stored
+    name alone and drops the flag, so DVC metadata names the dataset again.
+    """
+    assert dataset.schema is not None
+    spec = dict(dataset.spec or {})
+    if metadata.name is not None:
+        set_schema_name(dataset.schema, _declared_labels(metadata.name, f"datasets entry '{dataset.identifier}'"))
+        if spec.get(LABELS_DECLARED_SPEC_KEY) is True:
+            return
+        spec[LABELS_DECLARED_SPEC_KEY] = True
+    elif LABELS_DECLARED_SPEC_KEY in spec:
+        spec.pop(LABELS_DECLARED_SPEC_KEY)
+    else:
+        return
+    dataset.spec = spec
+    dataset.save(update_fields=['spec'])
+
+
 def _apply_declared_shape(dataset: DatasetModel, metadata: DatasetMeta) -> bool:
     """
     Store the shape the dataset's entry form follows, or remove one the declaration no longer names.
@@ -439,7 +471,7 @@ def _apply_declared_shape(dataset: DatasetModel, metadata: DatasetMeta) -> bool:
 
 def _sync_dataset_metadata_from_snapshot(ic: InstanceConfig, snapshot: InstanceSnapshot) -> None:
     """
-    Reconcile schema editability and metric validation rules declared under ``datasets``.
+    Reconcile schema editability, display names, metric labels and validation rules declared under ``datasets``.
 
     Only datasets named in the config are managed. Explicit ``is_editable``
     values update the shared schema; an absent value preserves its current DB
@@ -470,6 +502,7 @@ def _sync_dataset_metadata_from_snapshot(ic: InstanceConfig, snapshot: InstanceS
             raise ValueError(f"dataset '{ds_id}' has no schema")
         _apply_declared_dataset_editability(dataset, ds_meta, declared_schema_editability)
         _apply_declared_default_quality(dataset, ds_meta)
+        _apply_declared_name(dataset, ds_meta)
         shape_changed = _apply_declared_shape(dataset, ds_meta)
         metrics_by_name = {metric.name: metric for metric in dataset.schema.metrics.all()}
         dataset_changed = shape_changed
@@ -493,6 +526,8 @@ def _sync_dataset_metadata_from_snapshot(ic: InstanceConfig, snapshot: InstanceS
                     '(check for a typo if the metric is meant to be there)'
                 )
                 continue
+            if metric_meta.label is not None:
+                set_metric_label(metric, _declared_labels(metric_meta.label, f"datasets entry '{ds_id}' metric '{metric.name}'"))
             dataset_changed |= _apply_declared_metric_rules(metric, [item.rule for item in metric_meta.validation_rules])
         if dataset_changed and not dataset.is_external_placeholder:
             # Rules ride in the materialized snapshot and their violations are

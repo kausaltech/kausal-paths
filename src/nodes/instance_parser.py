@@ -432,8 +432,8 @@ class InstanceConfigParser:
         """
         Parse the top-level ``datasets`` key into partial catalog entries.
 
-        YAML declares schema editability and per-metric validation rules by
-        dataset identifier; the entries' UUIDs are parse-invented and never
+        YAML declares schema editability, display names and per-metric labels
+        and validation rules by dataset identifier; the entries' UUIDs are parse-invented and never
         persisted — sync matches datasets and metrics by identifier against
         the rows placeholder sync has minted.
         """
@@ -472,6 +472,8 @@ class InstanceConfigParser:
                 DatasetMeta(
                     id=self._uuid_from_identifiers(['dataset', ds_id]),
                     identifier=ds_id,
+                    # The display name (`name_de`, `name_en`); none leaves the stored name alone.
+                    name=_make_trans_string(ds_conf, 'name'),
                     schema_id=self._uuid_from_identifiers(['dataset', ds_id, 'schema']),
                     is_editable=is_editable,
                     metrics=tuple(metrics),
@@ -500,6 +502,8 @@ class InstanceConfigParser:
         return DatasetMetricMeta(
             id=self._uuid_from_identifiers(['dataset', dataset_id, 'metric', metric_id]),
             identifier=metric_id,
+            # The column's display label (`label_de`, `label_en`); none leaves the stored label alone.
+            label=_make_trans_string(metric_config, 'label'),
             validation_rules=tuple(ValidationRuleMeta(rule=rule) for rule in rules),
         )
 

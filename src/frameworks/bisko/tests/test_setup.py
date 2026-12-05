@@ -331,3 +331,32 @@ def test_framework_yaml_fallback_uses_the_selected_template(template: InstanceCo
     entrypoint = municipality.get_yaml_config_entrypoint()
     assert entrypoint is not None
     assert entrypoint.name == 'bisko-base.yaml'
+
+
+def test_setup_gives_declared_names_to_member_copies_with_their_own_schema(template: InstanceConfig) -> None:
+    """A name the template's module declares reaches a member's copy that has a schema of its own, with its labels."""
+    from datasets.schema_labels import LABELS_DECLARED_SPEC_KEY
+
+    declared_schema = DatasetSchemaFactory.create(name='District heating networks', i18n={'name_de': 'Fernwärmenetze'})
+    DatasetMetricFactory.create(
+        schema=declared_schema, name='t_supply', label='Supply temperature', i18n={'label_de': 'Vorlauftemperatur'}, unit='°C'
+    )
+    DatasetFactory.create(
+        scope=template, identifier='kommune/fernwaerme_netze', schema=declared_schema, spec={LABELS_DECLARED_SPEC_KEY: True}
+    )
+    municipality = InstanceConfigFactory.create(name='Municipality', config_source='database')
+    own_schema = DatasetSchemaFactory.create(name='fernwaerme_netze')
+    own_metric = DatasetMetricFactory.create(schema=own_schema, name='t_supply', label='t_supply', unit='°C')
+    DatasetFactory.create(scope=municipality, identifier='kommune/fernwaerme_netze', schema=own_schema)
+
+    # The first run attaches the member; naming runs before attaching, so the second run names it.
+    setup_bisko(instance_identifiers=(municipality.identifier,))
+    setup_bisko(instance_identifiers=(municipality.identifier,))
+
+    own_schema.refresh_from_db()
+    own_metric.refresh_from_db()
+    assert own_schema.name == 'District heating networks'
+    assert own_schema.i18n['name_de'] == 'Fernwärmenetze'
+    assert own_metric.label == 'Supply temperature'
+    assert own_metric.i18n['label_de'] == 'Vorlauftemperatur'
+    assert own_metric.unit == '°C'
