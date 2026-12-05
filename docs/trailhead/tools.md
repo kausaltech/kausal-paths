@@ -717,6 +717,12 @@ changes still fail. Older reference files without `problems` are treated
 as having no recorded problems; store a fresh reference to capture existing
 ones. Existing problems alone do not fail a `--store` run.
 
+For YAML instances, the problems also include `binding_dimension_finding`:
+a binding that leaves a dataset dimension unaccounted for, which the YAML
+loader hides but which blocks publishing once the instance is in the
+database. See `check_binding_dimensions` below and
+`docs/binding-dimension-check.md`.
+
 ```bash
 # Dry run (compares against the reference without updating state)
 python manage.py test_instance --state-dir model-outputs/ --dry-run
@@ -732,6 +738,25 @@ python manage.py test_instance INSTANCE_ID --compare --ignore-fixed-problems --s
 
 # Spec-only mode (initialization and validation problems, without computation)
 ... test_instance ... --spec-only
+```
+
+
+## check_binding_dimensions
+
+Finds dataset bindings that leave a dataset dimension unaccounted for,
+typically a column that a multi-metric dataset carries for its other
+metrics but that this metric leaves empty. As YAML such an instance
+computes and looks clean; synced to the database, it cannot be published
+("Dimensions {…} contradict {…}"). `--fix` writes the explicit
+`- column: <dimension>` drops, which change no output. It also runs as the
+`check-binding-dimensions` pre-push hook on changed configs, and inside
+`test_instance`. A stopgap: why it exists and when to remove it are in
+`docs/binding-dimension-check.md`.
+
+```bash
+python -m tools.check_binding_dimensions -i king-county
+python -m tools.check_binding_dimensions -i king-county --fix
+python -m tools.check_binding_dimensions --all -v
 ```
 
 

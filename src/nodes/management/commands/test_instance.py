@@ -32,6 +32,7 @@ from datasets.materialization import collect_instance_dataset_violations
 from datasets.runtime import JSONDataset
 from frameworks.models import Framework
 from nodes.constants import FORECAST_COLUMN, YEAR_COLUMN
+from nodes.constraints.binding_dimensions import PROBLEM_CODE as BINDING_DIMENSIONS_PROBLEM_CODE, check_graph
 from nodes.constraints.validation import solve_instance_constraints
 from nodes.exceptions import NodeError
 from nodes.instance_graph_cache import get_instance_graph, resolve_instance_source
@@ -43,9 +44,11 @@ if TYPE_CHECKING:
 
     from datasets.validation import RuleViolation
     from nodes.actions.action import ActionNode
+    from nodes.constraints.binding_dimensions import BindingFinding
     from nodes.constraints.values import ConstraintConflict
     from nodes.context import Context
     from nodes.instance import Instance
+    from nodes.instance_graph import InstanceGraph
     from nodes.node import Node
 
 console = Console()
@@ -125,7 +128,13 @@ type ScenarioId = Literal['default', 'baseline']
 
 
 class ProblemDetail(BaseModel):
-    kind: Literal['constraint_conflict', 'constraint_notice', 'dataset_validation_violation', 'node_value_validation_violation']
+    kind: Literal[
+        'constraint_conflict',
+        'constraint_notice',
+        'dataset_validation_violation',
+        'node_value_validation_violation',
+        'binding_dimension_finding',
+    ]
     code: str
     message: str
     severity: Literal['error', 'warning']
@@ -155,6 +164,22 @@ class ProblemDetail(BaseModel):
             message=violation.message,
             severity='error' if violation.enforcement == ValidationRuleEnforcement.BLOCK_EDIT else 'warning',
             details=TypeAdapter(dict[str, JsonValue]).validate_json(violation.model_dump_json()),
+        )
+
+    @classmethod
+    def from_binding_finding(cls, finding: BindingFinding) -> ProblemDetail:
+        return cls(
+            kind='binding_dimension_finding',
+            code=BINDING_DIMENSIONS_PROBLEM_CODE,
+            message=finding.message,
+            severity='error',
+            details={
+                'node_id': finding.node_id,
+                'dataset_id': finding.dataset_id,
+                'metric': finding.metric,
+                'declared': list(finding.declared),
+                'extra': dict(finding.extra),
+            },
         )
 
     def comparison_key(self) -> str:
@@ -1183,7 +1208,30 @@ class Command(BaseCommand):
             )
             for violation in collect_instance_value_violations(instance)
         )
+        problems.extend(self.collect_binding_dimension_problems(instance, graph, source.kind))
         return sorted(problems, key=ProblemDetail.comparison_key)
+
+    def collect_binding_dimension_problems(
+        self, instance: Instance, graph: InstanceGraph, source_kind: str
+    ) -> list[ProblemDetail]:
+        """
+        Report the bindings that leave dataset dimensions unaccounted for (YAML instances only).
+
+        The YAML loader trims each binding to the columns its metric has values in, which
+        hides conflicts that block publishing once the instance is in the database. A
+        database-sourced graph is not trimmed, so the solve above reports them already.
+        Stopgap: see docs/binding-dimension-check.md for when to remove it.
+        """
+        if source_kind != 'yaml':
+            return []
+        report = check_graph(graph, instance.context)
+        if report.unchecked:
+            # Logged, not recorded: most are DB datasets in YAML instances, which this check cannot
+            # see, and recording them would change every stored reference without finding anything.
+            self.logger.bind(instance_id=instance.id).info(
+                'Binding dimension check: {count} binding(s) not checked', count=len(report.unchecked)
+            )
+        return [ProblemDetail.from_binding_finding(finding) for finding in report.findings]
 
     def check_problems(self, logger: loguru.Logger, instance_id: str, problems: list[ProblemDetail]) -> bool:
         if self.ignore_problems:

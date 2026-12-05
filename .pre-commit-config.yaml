@@ -34,3 +34,14 @@ repos:
         language: script
         require_serial: true
         entry: kausal_common/development/git-hooks/mypy-pre-push.sh
+
+      # Stopgap while multi-metric datasets carry dimension columns that some metrics leave
+      # empty: remove this hook once every dataset has only dimensions all its metrics use.
+      # See docs/binding-dimension-check.md.
+      - id: check-binding-dimensions
+        name: Check dataset bindings for unaccounted dimensions
+        files: ^configs/.*\.ya?ml$
+        stages: [pre-push, manual]
+        language: system
+        require_serial: true
+        entry: python -m tools.check_binding_dimensions --changed
