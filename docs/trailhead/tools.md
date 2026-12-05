@@ -400,6 +400,27 @@ Two things deliberately do not move:
   translation stays put. Both were observed on `bisko` within the same hour on 2026-08-24.
 
   A label-only run is supported: give an entry whose `to` is its own identifier.
+
+  **For a dataset a module declares, put the name in the module instead.** Since 2026-12-05 a
+  `datasets` entry in a module's YAML can carry `name_de`/`name_en`, and each of its metric
+  entries `label_de`/`label_en`, the column label data studio and the UI show:
+
+  ```yaml
+  - id: kommune/fernwaerme_netze
+    name_de: Fernwärmenetze
+    name_en: District heating networks
+    metrics:
+    - id: t_supply
+      label_de: Vorlauftemperatur
+      label_en: Supply temperature
+  ```
+
+  `sync_instance_to_db` writes them to the schema and its metrics on every sync, so a declared
+  name outranks a label set here, which the next sync overwrites, and the DVC metadata's name,
+  which an upload sets to the bare identifier. As here, English is required: the sync refuses a
+  name or label without it. `configs/modules/bisko-base/model.yaml` names all its datasets this
+  way; `setup_bisko` carries the names to framework members (see `bisko-implementation.md`,
+  *Operational tooling*).
   `build_rename_plan` blocks a same-identifier run only when no labels are supplied, and
   nothing is renamed, so the "Still referenced in configs" warning does not apply and no
   `sync_instance_to_db` is needed afterwards.

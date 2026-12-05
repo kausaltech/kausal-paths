@@ -1331,6 +1331,8 @@ Tests use the exact assessed year and settings of the recorded review fixture.
 `python -m tools.setup_bisko` supports:
 
 - `--template IDENTIFIER`: select the existing template (default `bisko`);
+- `--sync-template`: first read the template's YAML into its draft (`sync_instance_to_db`),
+  so that `--publish` publishes the module as it stands in the checkout;
 - `--instance IDENTIFIER`: attach a database-backed instance without conversion;
 - `--prepare-from IDENTIFIER`: reconcile template input declarations and category
   vocabulary against explicit migration examples;
@@ -1348,6 +1350,18 @@ idempotent, preserves existing UUIDs/settings, and rejects conflicting grades or
 template identity. It does not create pages, organizations, users, or grants.
 YAML-backed membership is rejected until the instance has been migrated to a
 verified database-backed model.
+
+Without `--publish`, nothing is published: existing dependents are advanced to the template's
+latest published revision, and the run ends with `Retained template revision N`. With it, the run
+ends with `Published template revision N` and one `upgraded` line per dependent.
+
+**Dataset names and column labels.** Provisioning names every BISKO dataset of the framework, the
+template and the members. A name the template's module declares (`name_de`/`name_en` on a
+`datasets` entry, `label_de`/`label_en` on its metrics; see `tools.md`, *rename_dataset*) wins:
+the template sync writes it to the template's schema, which the members' copies share, and
+provisioning copies it with the labels to a member's copy that has a schema of its own. Other
+datasets are named from the DVC metadata at the template's pin. Members are attached after the
+naming step, so an instance attached in a run is named by the next run.
 
 Reference-edition selection is not an independent release channel for each
 instance: publication still advances existing dependent drafts. Historical
