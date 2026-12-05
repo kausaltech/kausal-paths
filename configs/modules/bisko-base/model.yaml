@@ -661,32 +661,155 @@ shapes:
 
 datasets:
 
+# `name_de`/`name_en` on an entry and `label_de`/`label_en` on a metric are what data studio and
+# the UI show for the dataset and its columns. The template sync writes them to the dataset's
+# schema, which the cities' copies share, and `setup_bisko` gives them to any copy with a schema
+# of its own; they outrank the name in the DVC metadata, which an upload sets to the identifier.
+# Both languages, always: the database column holds English.
+
 # --- BISKO reference data: methodology constants, immutable to every user ------------------
 # Emission factors including equivalents and upstream chains, the consumption and fuel-share
 # tables behind the transport branch, and the data-quality thresholds. Protocol steps 3.2,
 # 4.3 and 6.2 require that tool users cannot change these.
 - id: de/emissionsfaktoren_endenergie      # stationary end-energy EFs incl. Bundesstrommix
+  name_de: Emissionsfaktoren Endenergie
+  name_en: End energy emission factors
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
 - id: de/emissionsfaktoren_erzeugung    # generation EFs (power/heat plants)
+  name_de: Emissionsfaktoren Erzeugung
+  name_en: Generation emission factors
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
 - id: de/emissionsfaktoren_ohne_brennstoffinput  # EFs without fuel-input data
+  name_de: Emissionsfaktoren ohne Brennstoffinput
+  name_en: Emission factors without fuel input data
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
 - id: de/emissionsfaktoren_fernwaerme              # method paper Table 5 district-heating variants
+  name_de: Emissionsfaktoren Fernwärme
+  name_en: District heating emission factors
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
 - id: de/emissionsfaktoren_verkehr                   # transport fuel well-to-wheel EFs
+  name_de: Emissionsfaktoren Verkehr
+  name_en: Transport emission factors
   is_editable: false
+  metrics:
+  - id: Well-to-tank
+    label_de: Vorkette (Well-to-Tank)
+    label_en: Upstream (well-to-tank)
+  - id: Well-to-wheel
+    label_de: Gesamt (Well-to-Wheel)
+    label_en: Total (well-to-wheel)
 - id: de/energiefaktoren_verkehr                     # specific energy use per vehicle-km
+  name_de: Energiefaktoren Verkehr
+  name_en: Transport energy factors
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Energieverbrauch je Fahrzeugkilometer
+    label_en: Energy use per vehicle-km
+  - id: Per seat
+    label_de: Energieverbrauch je Platzkilometer
+    label_en: Energy use per seat-km
+  - id: Per person
+    label_de: Energieverbrauch je Personenkilometer
+    label_en: Energy use per passenger-km
 - id: de/energieanteile_verkehr                     # road mileage split by fuel
+  name_de: Energieanteile Verkehr
+  name_en: Transport energy shares
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Energieanteil
+    label_en: Energy share
 - id: de/auslastung_fahrzeuge                  # occupancy / load factors
+  name_de: Auslastung der Fahrzeuge
+  name_en: Vehicle load
   is_editable: false
+  metrics:
+  - id: Passengers
+    label_de: Personen je Fahrzeug
+    label_en: Passengers per vehicle
+  - id: Cargo
+    label_de: Tonnen je Fahrzeug
+    label_en: Tonnes per vehicle
 - id: de/datenguetekriterien                  # Datenguete thresholds for criterion 1.3
+  name_de: Datengütekriterien
+  name_en: Data quality criteria
   is_editable: false
+  metrics:
+  - id: Requirement
+    label_de: Anforderung
+    label_en: Requirement
 # The projected emission factor of German electricity generation, for the shared scenario action
 # `bundesstrommix_wird_sauberer`. Not a BISKO factor: it never enters a balance.
 - id: de/emissionsfaktor_stromerzeugung_projektion   # UBA projection of the electricity factor, 2026-2050
+  name_de: Emissionsfaktor Stromerzeugung (Projektion)
+  name_en: Electricity generation emission factor (projection)
   is_editable: false
+  metrics:
+  - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
+
+# Further reference tables the model reads: the category registers and the biodiesel share.
+# Their entries only name them; editability stays as the database has it.
+- id: de/biodieselanteil
+  name_de: Biodieselanteil
+  name_en: Biodiesel share
+  metrics:
+  - id: Value
+    label_de: Biodieselanteil
+    label_en: Biodiesel share
+- id: de/kategorien_energieverbrauch_strassenverkehr
+  name_de: Kategorien Energieverbrauch Straßenverkehr
+  name_en: "Categories, road transport energy use"
+  metrics:
+  - id: expected
+    label_de: Erwartet
+    label_en: Expected
+- id: de/kategorien_fernwaerme_varianten
+  name_de: Kategorien Fernwärme-Erzeugungsvarianten
+  name_en: "Categories, district heating generation variants"
+  metrics:
+  - id: expected
+    label_de: Erwartet
+    label_en: Expected
+- id: de/pflichtkategorien_endenergie
+  name_de: Pflichtkategorien Endenergie
+  name_en: "Required categories, end energy"
+  metrics:
+  - id: required
+    label_de: Pflichtangabe
+    label_en: Required
+- id: de/pflichtkategorien_fahrleistung
+  name_de: Pflichtkategorien Fahrleistung
+  name_en: "Required categories, road mileage"
+  metrics:
+  - id: required
+    label_de: Pflichtangabe
+    label_en: Required
+- id: de/pflichtkategorien_uebriger_verkehr
+  name_de: Pflichtkategorien übriger Verkehr
+  name_en: "Required categories, rail, water and air transport"
+  metrics:
+  - id: required
+    label_de: Pflichtangabe
+    label_en: Required
 
 # --- Provider defaults: immutable source snapshots a city may supersede, not edit ----------
 # A city supersedes these by supplying its own data for a given year: the own-data route wins
@@ -698,11 +821,23 @@ datasets:
 # any node that reads it, so it is declared here and every value from these datasets carries it
 # (see `common.qualifiers`).
 - id: de/fahrleistung_strassenverkehr  # ifeu municipality-level road mileage
+  name_de: Fahrleistung Straßenverkehr (gemeindefein)
+  name_en: Road mileage (municipality defaults)
   is_editable: false
   default_quality: {scheme: quality, level: B}
+  metrics:
+  - id: mileage
+    label_de: Fahrleistung
+    label_en: Mileage
 - id: de/energieverbrauch_uebriger_verkehr            # ifeu rail, inland waterway and aviation energy
+  name_de: Energieverbrauch übriger Verkehr (gemeindefein)
+  name_en: "Rail, water and air transport energy (municipality defaults)"
   is_editable: false
   default_quality: {scheme: quality, level: B}
+  metrics:
+  - id: energy
+    label_de: Energieverbrauch
+    label_en: Energy use
 - id: demography/population_lau               # Eurostat GISCO population per municipality
   # Locked, and outside `de/`, because it is neither editable nor German-specific: the same
   # 94,000 municipalities serve every European instance, German or not, exactly as
@@ -733,10 +868,14 @@ datasets:
 # This is the editable surface of the model. Everything a city is asked to supply for a
 # BISKO balance is here, and nothing else is.
 - id: kommune/endenergieverbrauch
+  name_de: Endenergieverbrauch
+  name_en: Final energy consumption
   is_editable: true
   shape: end_energy
   metrics:
   - id: Value
+    label_de: Endenergieverbrauch
+    label_en: Final energy consumption
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1). Blocks submission, not entry
     # or publication: a value and its grade can be typed in either order, and an ungraded value
@@ -751,12 +890,16 @@ datasets:
     # carry their coordinates into a finding (`ValueRequirement.categories`), so each one points
     # at a sector/carrier cell rather than at a bare carrier name.
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - kind: value_range
       enforcement: block_edit
       min: 0
       max: 1
 - id: kommune/witterungsbereinigung            # degree days; not part of the BISKO baseline
+  name_de: Witterungsbereinigung (lokal)
+  name_en: Weather correction (local)
   # Editable, and in the municipal namespace, because degree days are a property of the city's
   # own weather. Framework-provisioned municipalities receive provisional Eurostat NUTS-3
   # factors; the template still carries one German city's delivery. It sat in `de/` and locked
@@ -775,13 +918,19 @@ datasets:
   shape: weather_correction
   metrics:
   - id: default
+    label_de: Witterungsfaktor
+    label_en: Weather correction factor
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0}
 - id: kommune/fernwaerme_anlagen                   # local plant data: fuel input, heat and electricity output per plant
+  name_de: Fernwärmeanlagen
+  name_en: District heating plants
   is_editable: true
   shape: bisko/district_heating_plant_data
   metrics:
   - id: default
+    label_de: Energiemenge
+    label_en: Energy
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1), as on the other municipal
     # datasets and as on the certified module's kommune/fernwaerme_energieeinsatz. Blocks submission, like the
@@ -789,11 +938,15 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     # BISKO-Methodenpapier §3.4: A=1, B=0.5, C=0.25, D=0. Prüfschritt 7.1 requires every input
     # field to be able to carry one.
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 - id: kommune/fernwaerme_netze                     # supply and return temperature and losses per heat network
+  name_de: Fernwärmenetze
+  name_en: District heating networks
   is_editable: true
   shape: district_heating_network_parameters
   metrics:
@@ -804,9 +957,13 @@ datasets:
   # temperature, so both must be warmer than that. That the supply is not below the return is a
   # relation between two metrics, which a value_range cannot state; bisko_heat_share refuses it.
   - id: t_supply
+    label_de: Vorlauftemperatur
+    label_en: Supply temperature
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 9.85, exclusive_min: true}
   - id: t_return
+    label_de: Rücklauftemperatur
+    label_en: Return temperature
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 9.85, exclusive_min: true}
   # Heat lost in the network as a share of the heat DELIVERED to consumers, not of the heat fed
@@ -817,17 +974,23 @@ datasets:
   # the heat fed in (AGFW); convert with L_delivered = L_fed / (1 - L_fed). The upper bound is a
   # plausibility limit: a network losing as much heat as it delivers is a data-entry error.
   - id: network_loss_fraction
+    label_de: Netzverluste
+    label_en: Network losses
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 100}
   # No `quality` metrics, as in kommune/kwk_anlagenparameter: these are network operating
   # parameters rather than balance input fields.
 - id: kommune/fernwaerme_netzanteile               # share of district heating consumption per heat network
+  name_de: Fernwärme-Netzanteile
+  name_en: District heating network shares
   is_editable: true
   shape: bisko/district_heating_network_shares
   metrics:
   # The share of a sector's district heating consumption that network 2-5 supplies. Network 1
   # supplies the rest, so a city with one network enters nothing here.
   - id: default
+    label_de: Netzanteil
+    label_en: Network share
     validation_rules:
     # A share is a balance input like the others: it decides how much consumption each network's
     # factor values, so it needs a Datengüte (7.1). The certified module has no networks and so no
@@ -836,10 +999,14 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0, max: 100}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 
 - id: kommune/fernwaerme_erzeugungsvariante     # declared predominant Table 5 generation variant
+  name_de: Fernwärme Erzeugungsvariante
+  name_en: District heating generation variant
   is_editable: true
   shape: bisko/district_heating_variant
   metrics:
@@ -847,6 +1014,8 @@ datasets:
   # The value_range rule stops a 0.8 being entered in the belief that it records the 80 per cent
   # threshold BISKO asks the declaration to assert.
   - id: default
+    label_de: Überwiegende Variante
+    label_en: Predominant variant
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1), as on the other municipal
     # datasets and as on the certified module's kommune/fernwaerme_erzeugungsvariante. Blocks submission, like the
@@ -854,13 +1023,19 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 1, max: 1}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 - id: kommune/gemeldete_emissionen               # the city's own reported inventory
+  name_de: Gemeldete Emissionen
+  name_en: Reported emissions
   is_editable: true
   shape: reported_emissions
   metrics:
   - id: Value
+    label_de: Emissionen
+    label_en: Emissions
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1). Blocks submission, not entry
     # or publication: a value and its grade can be typed in either order, and an ungraded value
@@ -869,9 +1044,13 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 - id: kommune/fahrleistung_strassenverkehr                 # own Fahrleistung; wins in the years it covers
+  name_de: Fahrleistung Straßenverkehr
+  name_en: Road mileage
   is_editable: true
   # The 15 cells Prüfschritt 2.2 and 2.3 ask for: the four road vehicle classes on each of the
   # three road categories, plus line bus, coach and tram/metro at 'all road types'. Declared so the
@@ -888,6 +1067,8 @@ datasets:
   shape: road_mileage
   metrics:
   - id: Value
+    label_de: Fahrleistung
+    label_en: Mileage
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1). Blocks submission, not entry
     # or publication: a value and its grade can be typed in either order, and an ungraded value
@@ -896,6 +1077,8 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 # `de/energieverbrauch_strassenverkehr` was declared here until 2026-08-21 and is now gone from
@@ -908,9 +1091,13 @@ datasets:
 # has not measured its road transport now falls through to the mileage route, which is BISKO's own
 # default. The DVC path and the DB rows are untouched by this; nothing reads them.
 - id: kommune/verkehrsleistung_personen               # own Verkehrsleistung (pkm); not in the balance
+  name_de: Verkehrsleistung Personen
+  name_en: Passenger transport performance
   is_editable: true
   metrics:
   - id: Value
+    label_de: Personenverkehrsleistung
+    label_en: Passenger-kilometres
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1). Blocks submission, not entry
     # or publication: a value and its grade can be typed in either order, and an ungraded value
@@ -919,15 +1106,21 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 - id: kommune/energieverbrauch_strassenverkehr          # own road transport energy (Verbrauchsdaten route)
+  name_de: Energieverbrauch Straßenverkehr
+  name_en: Road transport energy use
   is_editable: true
   # The 38 road cells of the Verbrauchsdaten route. Road classes only -- rail belongs in
   # kommune/energieverbrauch_uebriger_verkehr. BISKO requires none of them (see the shape).
   shape: road_transport_energy
   metrics:
   - id: Value
+    label_de: Energieverbrauch
+    label_en: Energy use
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1). Blocks submission, not entry
     # or publication: a value and its grade can be typed in either order, and an ungraded value
@@ -936,9 +1129,13 @@ datasets:
     - {kind: requires_metric, enforcement: block_submission, metric: quality}
     - {kind: value_range, enforcement: block_edit, min: 0}
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 - id: kommune/energieverbrauch_uebriger_verkehr         # own rail, waterway and aviation energy
+  name_de: Energieverbrauch übriger Verkehr
+  name_en: "Rail, water and air transport energy use"
   is_editable: true
   # The 8 cells Prüfschritt 1.5 and 2.2 ask for: local, long-distance and freight rail each as
   # electric and diesel, inland waterway freight as diesel, and commercial aviation as kerosene.
@@ -946,6 +1143,8 @@ datasets:
   shape: other_transport_energy
   metrics:
   - id: Value
+    label_de: Energieverbrauch
+    label_en: Energy use
     validation_rules:
     # A value needs its Datengüte (third Prüflauf, 1.4 and 7.1). Blocks submission, not entry
     # or publication: a value and its grade can be typed in either order, and an ungraded value
@@ -955,6 +1154,8 @@ datasets:
     - {kind: value_range, enforcement: block_edit, min: 0}
 
   - id: quality
+    label_de: Datengüte
+    label_en: Data quality
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0, max: 1}
 
@@ -978,24 +1179,36 @@ datasets:
 # `kommune/fernwaerme_netze`, and the exergetic allocation derives the factor. That is the
 # route the certifier asks for, so nothing was taken away.
 - id: kommune/emissionsfaktoren_endenergie
+  name_de: Emissionsfaktoren Endenergie (lokal)
+  name_en: End energy emission factors (local)
   is_editable: true
   shape: local_end_energy_emission_factors
   metrics:
   - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0}
 - id: kommune/emissionsfaktoren_erzeugung
+  name_de: Emissionsfaktoren Erzeugung (lokal)
+  name_en: Generation emission factors (local)
   is_editable: true
   shape: local_generation_emission_factors
   metrics:
   - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0}
 - id: kommune/emissionsfaktoren_ohne_brennstoffinput
+  name_de: Emissionsfaktoren ohne Brennstoffinput (lokal)
+  name_en: Emission factors without fuel input data (local)
   is_editable: true
   shape: local_emission_factors_without_fuel_input
   metrics:
   - id: Value
+    label_de: Emissionsfaktor
+    label_en: Emission factor
     validation_rules:
     - {kind: value_range, enforcement: block_edit, min: 0}
 
