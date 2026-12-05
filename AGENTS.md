@@ -310,6 +310,22 @@ full rationale. In brief:
   first draft while a model is being built; the numbers belong in a dataset,
   where a city user can see and change them.
 
+#### Dataset bindings
+- **Drop every extra dataset column explicitly in the binding.** A dataset
+  with several metrics carries every dimension that any of them uses. A
+  binding that reads one metric must handle each of those dimensions: use it,
+  select from it, sum over it (`flatten: true`), or drop it with
+  `filters: - column: <dimension>`. Dropping a column the metric leaves empty
+  changes no output.
+- **Why:**
+  - The YAML loader trims empty columns using the DVC data, so a missing drop
+    passes unnoticed in a YAML instance.
+  - Once the instance is synced to the database, the structural check sees the
+    dataset's whole schema. The leftover column then blocks publishing
+    ("Dimensions {…} contradict {…}").
+  - Write the drop even when the node infers its dimensions. Otherwise the
+    empty column flows into the inferred ones.
+
 #### Where model documentation goes
 Each place has one purpose, and none of them substitutes for another:
 - **Data sources go in the dataset's `sources:` metadata**, so a number's

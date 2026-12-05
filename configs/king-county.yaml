@@ -1233,6 +1233,7 @@ nodes:
     tags: [non_additive]
     column: vehicle_fuel_emission_factor
     filters:
+    - column: vehicle_class
     - dimension: utility
       flatten: true
     forecast_from: 2024
@@ -1517,6 +1518,7 @@ nodes:
     tags: [non_additive]
     column: aviation_fuel_emission_factor
     filters:
+    - column: vehicle_class
     - dimension: utility
       flatten: true
     forecast_from: 2024

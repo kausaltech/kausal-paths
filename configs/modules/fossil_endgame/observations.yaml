@@ -59,6 +59,8 @@ nodes:
   input_datasets:
   - id: fossil_endgame/world_fossil_co2
     column: land_use_change_emissions
+    filters:
+    - column: co2_source
 
 - id: fossil_endgame_world_fossil_co2_total
   is_editable: false
@@ -105,6 +107,8 @@ nodes:
   input_datasets:
   - id: fossil_endgame/national_fossil_co2
     column: population
+    filters:
+    - column: co2_source
 
 - id: fossil_endgame_national_fossil_co2_per_capita
   is_editable: false
