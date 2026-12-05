@@ -621,8 +621,11 @@ dimensions:
 #   for the gap years between inventories (finding F19), and so does fuel economy,
 #   which divides: heavy-duty gasoline has explicit zero miles before 2020, and zero
 #   miles over a missing fuel economy is a null, not a zero;
-# * `filters: - column: vehicle_class` drops a dimension the emission-factor dataset
-#   carries for its other metrics.
+# * `filters: - column: <dimension>` drops a dimension that a multi-metric dataset
+#   carries for its other metrics but this metric leaves empty. Every such dimension
+#   must be dropped, even where the model runs without it: a database-sourced instance
+#   checks the binding against the dataset's whole schema before publishing, and
+#   reports each undropped empty dimension as a conflict (three did, 2026-12-05).
 # The conversion from GenericNode (2026-11-30) changed no value in any node, scenario
 # or action combination. (It first dropped the fuel economy back-cast, which put nulls
 # into on-road fuel use and emissions for 2008-2019 and broke the transportation page in
@@ -754,6 +757,9 @@ nodes:
   - id: king-county/emission_factors
     tags: [non_additive]
     column: electricity_emission_factor
+    filters:
+    - column: energy_carrier
+    - column: vehicle_class
     forecast_from: 2024
   input_dataset_processors: [LinearInterpolation]
 
@@ -940,6 +946,7 @@ nodes:
   - id: king-county/emission_factors
     column: liquid_fuel_emission_factor
     filters:
+    - column: vehicle_class
     - dimension: utility
       flatten: true
     forecast_from: 2024
@@ -1067,6 +1074,9 @@ nodes:
   input_datasets:
   - id: king-county/on_road_wedge_mechanisms
     column: fleet_turnover_rate
+    filters:
+    - column: action
+    - column: policy_level
     forecast_from: 2024
 
 - id: ev_fleet_share_increase
