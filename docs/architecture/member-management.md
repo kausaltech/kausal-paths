@@ -74,3 +74,46 @@ Instance admins can gather members into person groups and grant datasets to a gr
 person, as editor or viewer. A member who can edit only through such grants is a dataset
 contributor, and sees only the dataset part of the model editor. See *Dataset grants and
 contributors* in `permissions.md`.
+
+## Sign-in-only instances
+
+An instance can be closed to anonymous visitors, its public pages included. Set
+`features.is_protected: true` in its YAML or spec, or the `InstanceConfig.is_protected`
+column in the admin. The instance is protected when either is set
+(`InstanceConfig.requires_sign_in`), and GraphQL reports this as `isProtected`.
+
+- **Backend.** `DetermineInstanceContextExtension` (`paths/schema_context.py`) refuses an
+  anonymous request with the error code `instance_protected`. The exception is an
+  operation whose root fields are all in `SIGN_IN_ROOT_FIELDS` (`registerUser`,
+  `framework`, `__typename`), so that an invitee can register. The exception doesn't
+  extend to other fields: an operation that also asks for `instance` is refused.
+- **paths-ui.** The proxy sends a visitor with no session to `<basePath>/auth/sign-in`.
+  The root layout catches `instance_protected` and renders the auth pages without the
+  instance's data, so the visitor sees no error page.
+- **Any signed-in Paths account passes.** The check is for a signed-in user, not for a
+  member of this instance. Membership decides what a user can edit, not whether they
+  can view the site.
+
+### Giving people access
+
+Paths and Watch have separate user databases, so a city's Watch accounts can't be
+copied over. Invite people instead:
+
+1. Turn on `features.enable_user_management` (see above).
+2. Open the model editor's Users page and invite each person, usually with the Viewer
+   role.
+
+The invitation email links to the registration page. For a framework member, the link
+comes from `Framework.accept_invitation_url`. For a standalone instance, it is the
+instance's own site, `<site URL>/auth/register?invitation_code=…`
+(`_resolve_accept_url` in `nodes/notifications.py`). The instance therefore needs a
+site URL. If sending fails, the mutation rolls back and leaves no invitation behind.
+
+### Signing in
+
+Accounts created on the registration page are not staff. They sign in on the Paths
+site, which hands over to the backend's login page with `next=/o/authorize/…`. The
+login page's email check (`check_login_method` in `admin_site/api.py`) admits a
+non-staff account only with such a `next`. Someone who opens `/admin/login/` directly,
+or lands there after logging out of Wagtail, is told to sign in on their site instead,
+with links to the sites they are an active member of.
