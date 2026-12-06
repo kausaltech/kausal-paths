@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
@@ -18,11 +19,21 @@ _EMAIL_TEMPLATE_DIR = str(Path(__file__).parent / 'email_templates')
 
 
 def _resolve_accept_url(invitation: InstanceInvitation) -> str:
-    fw_config: FrameworkConfig | None = getattr(invitation.instance_config, 'framework_config', None)
+    """
+    Return the link the invitation email sends the invitee to.
+
+    A framework member uses its framework's URL template, since the framework's own
+    front end handles registration. A stand-alone instance has no such front end:
+    the invitee registers on the instance's own site, whose sign-up page accepts the
+    invitation code.
+    """
+    ic = invitation.instance_config
+    fw_config: FrameworkConfig | None = getattr(ic, 'framework_config', None)
     if fw_config is None:
-        identifier = invitation.instance_config.identifier
-        msg = f'Instance "{identifier}" has no framework config; cannot resolve invitation acceptance URL.'
-        raise RuntimeError(msg)
+        site_url = ic.get_view_url()
+        if site_url is None:
+            raise RuntimeError(f'Instance "{ic.identifier}" has no site URL; cannot resolve invitation acceptance URL.')
+        return f'{site_url.rstrip("/")}/auth/register?{urlencode({"invitation_code": invitation.token})}'
     url_template = fw_config.framework.accept_invitation_url
     if not url_template:
         raise RuntimeError(f'Framework "{fw_config.framework.identifier}" has no accept_invitation_url configured.')

@@ -12,10 +12,11 @@ import pytest
 
 from frameworks.tests.factories import FrameworkConfigFactory
 from nodes.membership import seats_in_use
-from nodes.models import InstanceConfig, InstanceInvitation, InstanceMemberAssignment, InstanceMemberEvent
+from nodes.models import InstanceConfig, InstanceHostname, InstanceInvitation, InstanceMemberAssignment, InstanceMemberEvent
 from users.models import User
 
 if TYPE_CHECKING:
+    from django.core.mail import EmailMessage
     from django.test import Client
 
     from paths.tests.graphql import PathsTestClient
@@ -232,6 +233,61 @@ def test_invite_replaces_an_expired_invitation(
     current = InstanceInvitation.objects.get(instance_config=managed_instance, email='guest@example.com')
     assert current.pk != expired.pk
     assert current.is_valid()
+
+
+@pytest.fixture
+def standalone_instance(instance_config: InstanceConfig) -> InstanceConfig:
+    """Build an instance with user management enabled and no framework, served at its own hostname."""
+    instance_config.create_or_update_instance_groups()
+    spec = instance_config.spec
+    assert spec is not None
+    spec.features.enable_user_management = True
+    instance_config.spec = spec
+    instance_config.save(update_fields=['spec'])
+    InstanceHostname.objects.create(instance=instance_config, hostname='city.example.com', base_path='')
+    return instance_config
+
+
+@pytest.fixture
+def standalone_admin(standalone_instance: InstanceConfig) -> User:
+    user = User.objects.create_user(username='sa-admin', email='sa-admin@example.com', password='Sufficient1!')
+    standalone_instance.permission_policy().admin_role.assign_user(standalone_instance, user)
+    return user
+
+
+def test_invite_to_standalone_instance_links_to_its_own_site(
+    gql_client: PathsTestClient,
+    client: Client,
+    standalone_instance: InstanceConfig,
+    standalone_admin: User,
+    mailoutbox: list[EmailMessage],
+):
+    client.force_login(standalone_admin)
+    data = gql_client.query_data(
+        INVITE_QUERY,
+        variables={'instanceId': standalone_instance.identifier, 'email': 'guest@example.com'},
+    )
+
+    assert data['instanceAdmin']['inviteUserToInstance']['__typename'] == 'InstanceInvitation'
+    inv = InstanceInvitation.objects.get(instance_config=standalone_instance, email='guest@example.com')
+    assert len(mailoutbox) == 1
+    assert f'https://city.example.com/auth/register?invitation_code={inv.token}' in str(mailoutbox[0].body)
+
+
+def test_invite_whose_email_fails_leaves_no_invitation(
+    gql_client: PathsTestClient,
+    client: Client,
+    standalone_instance: InstanceConfig,
+    standalone_admin: User,
+):
+    client.force_login(standalone_admin)
+    with patch('users.graphql.mutations.send_instance_invitation', side_effect=RuntimeError('mail server down')):
+        gql_client.query_errors(
+            INVITE_QUERY,
+            variables={'instanceId': standalone_instance.identifier, 'email': 'guest@example.com'},
+        )
+
+    assert not InstanceInvitation.objects.filter(instance_config=standalone_instance, email='guest@example.com').exists()
 
 
 def test_invite_rejects_existing_user_email(
