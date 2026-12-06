@@ -45,6 +45,7 @@ model_end_year: 2050
 emission_unit: Mt_co2e/a
 features:
   is_protected: true
+  enable_user_management: true
 
 emission_sectors:
 - id: net_emissions
