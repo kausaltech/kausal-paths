@@ -43,6 +43,8 @@ model_end_year: 2050
 # figures are CO2-equivalent, not the physical mass of the gases, and t_co2e is a
 # distinct pint dimension so the two cannot be silently added.
 emission_unit: Mt_co2e/a
+features:
+  is_protected: true
 
 emission_sectors:
 - id: net_emissions

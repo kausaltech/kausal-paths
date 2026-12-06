@@ -33,6 +33,8 @@ emission_forecast_from: 2024
 target_year: 2050
 model_end_year: 2050
 emission_unit: Mt_co2e/a
+features:
+  is_protected: true
 
 # allow_override lets the three actions below replace the zero curves of the same ids in
 # king-county.yaml. Nothing else in this file shares an id with it.
