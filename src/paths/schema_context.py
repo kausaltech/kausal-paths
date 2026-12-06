@@ -9,6 +9,7 @@ from django.utils import translation
 from graphql import get_argument_values
 from graphql.error import GraphQLError
 from graphql.execution.values import get_variable_values
+from graphql.language import FieldNode
 from strawberry.utils.operation import get_first_operation
 
 import sentry_sdk
@@ -619,7 +620,7 @@ class DetermineInstanceContextExtension(PathsSchemaExtension):
         if instance_config is None:
             return None
 
-        if user is None and instance_config.requires_sign_in:
+        if user is None and instance_config.requires_sign_in and not _is_sign_in_operation(operation):
             raise GraphQLError('Instance is protected', extensions=dict(code='instance_protected'))
 
         if locale is None:
@@ -650,6 +651,17 @@ class DetermineInstanceContextExtension(PathsSchemaExtension):
 
         self.determine_instance_and_locale(op)
         yield
+
+
+# Root fields that a protected instance's sign-in and registration pages need before
+# the visitor has an account. None of them reads the instance's data.
+SIGN_IN_ROOT_FIELDS = frozenset({'registerUser', 'framework', '__typename'})
+
+
+def _is_sign_in_operation(operation: OperationDefinitionNode) -> bool:
+    """Whether every root field of the operation is one an anonymous visitor may use on a protected instance."""
+    selections = operation.selection_set.selections
+    return bool(selections) and all(isinstance(sel, FieldNode) and sel.name.value in SIGN_IN_ROOT_FIELDS for sel in selections)
 
 
 class ActivateInstanceContextExtension(PathsSchemaExtension):

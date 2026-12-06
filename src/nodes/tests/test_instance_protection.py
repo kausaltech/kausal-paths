@@ -7,7 +7,7 @@ import pytest
 from paths.tests.graphql import PathsTestClient
 
 from nodes.defs.instance_defs import InstanceFeatures
-from nodes.models import InstanceConfig, InstanceHostname
+from nodes.models import InstanceConfig, InstanceHostname, InstanceInvitation
 from nodes.tests.factories import InstanceConfigFactory
 from users.tests.factories import UserFactory
 
@@ -86,3 +86,32 @@ features:
     )
 
     assert data == {'availableInstances': [{'identifier': 'protected-instance', 'isProtected': True}]}
+
+
+REGISTER = """
+mutation($input: RegisterUserInput!) {
+  registerUser(input: $input) { __typename ... on RegisterUserResult { email } }
+}
+"""
+
+
+def test_anonymous_invitee_can_register_on_protected_instance(client: Client, instance_config: InstanceConfig) -> None:
+    _protect_by_feature(instance_config)
+    inv = InstanceInvitation.objects.create(instance_config=instance_config, email='guest@example.com')
+    gql = PathsTestClient(client)
+    gql.set_instance(instance_config)
+
+    data = gql.query_data(
+        REGISTER,
+        variables={'input': {'email': 'guest@example.com', 'password': 'Sufficient1!', 'invitationToken': inv.token}},
+    )
+
+    assert data['registerUser'] == {'__typename': 'RegisterUserResult', 'email': 'guest@example.com'}
+
+
+def test_sign_in_field_does_not_open_the_rest_of_the_operation(client: Client, instance_config: InstanceConfig) -> None:
+    _protect_by_feature(instance_config)
+    gql = PathsTestClient(client)
+    gql.set_instance(instance_config)
+
+    gql.query_errors('{ framework(identifier: "x") { id } instance { id } }', assert_error_message='Instance is protected')
