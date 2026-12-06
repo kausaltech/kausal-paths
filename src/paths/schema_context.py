@@ -619,7 +619,7 @@ class DetermineInstanceContextExtension(PathsSchemaExtension):
         if instance_config is None:
             return None
 
-        if instance_config.is_protected and user is None:
+        if user is None and instance_config.requires_sign_in:
             raise GraphQLError('Instance is protected', extensions=dict(code='instance_protected'))
 
         if locale is None:

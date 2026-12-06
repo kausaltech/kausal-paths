@@ -167,6 +167,14 @@ class InstanceFeatures(BaseModel):
     requires_authentication: bool = False
     """Whether authentication is required to access this instance."""
 
+    is_protected: bool = False
+    """
+    Whether the instance, public pages included, is visible only to signed-in users.
+
+    The YAML counterpart of the `InstanceConfig.is_protected` column: the instance is
+    protected when either is set (`InstanceConfig.requires_sign_in`).
+    """
+
     enable_user_management: bool = False
     """Whether the Trailhead user-management UI (add/invite/remove users) is exposed for this instance."""
 

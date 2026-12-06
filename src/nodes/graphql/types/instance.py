@@ -1423,7 +1423,7 @@ class InstanceBasicConfiguration:
     @sb.field
     @staticmethod
     def is_protected(root: InstanceConfig) -> bool:
-        return root.is_protected
+        return root.requires_sign_in
 
     @sb.field
     @staticmethod

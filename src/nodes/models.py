@@ -1719,6 +1719,17 @@ class InstanceConfig(
         return spec
 
     @property
+    def requires_sign_in(self) -> bool:
+        """
+        Whether only signed-in users may see the instance, its public pages included.
+
+        Set either on the `is_protected` column or as `features.is_protected` in the spec,
+        so that a YAML config can declare it. Read from the draft spec, so a change takes
+        effect without a publish.
+        """
+        return self.is_protected or self.ensure_spec().features.is_protected
+
+    @property
     def default_language(self) -> str:
         return self.primary_language
 
