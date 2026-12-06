@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.urls import resolve
+from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, schema, throttle_classes
@@ -15,6 +16,7 @@ import requests
 
 from kausal_common.auth.backends import KausalAuth
 
+from nodes.models import InstanceConfig
 from users.models import User
 
 
@@ -50,6 +52,27 @@ def check_user_in_other_clusters(email, request):
             continue
 
     return None
+
+
+def _no_admin_access_message(user: User) -> str:
+    """
+    Explain to a user without admin access where to sign in instead.
+
+    Accounts created through a Paths site's registration page are not staff. The
+    admin login accepts them only on the way back to the site, that is, when sign-in
+    starts from the site. Someone who opens the admin login directly gets here, so
+    name the sites they belong to rather than only refusing them.
+    """
+    if user.is_staff:
+        return _('This user does not have access to admin.')
+    instances = InstanceConfig.objects.filter(
+        member_assignments__user=user, member_assignments__suspended_at__isnull=True
+    ).distinct()
+    site_urls = sorted({url for ic in instances if (url := ic.get_view_url()) is not None})
+    if not site_urls:
+        return _('This account signs in on a Paths site, not here. Open the site you were invited to and sign in there.')
+    links = format_html_join(', ', '<a href="{0}">{0}</a>', ((url,) for url in site_urls))
+    return format_html(_('This account signs in on its Paths site, not here. Open {sites} and sign in there.'), sites=links)
 
 
 @csrf_exempt
@@ -90,8 +113,7 @@ def check_login_method(request):
     destination_is_public_site = resolved and (resolved.url_name == 'authorize' and 'oauth2_provider' in resolved.app_names)
 
     if not destination_is_public_site and not user.can_access_admin():
-        msg = _('This user does not have access to admin.')
-        raise ValidationError(dict(detail=msg, code='no_admin_access'))
+        raise ValidationError(dict(detail=_no_admin_access_message(user), code='no_admin_access'))
 
     if user.has_usable_password():
         method = 'password'

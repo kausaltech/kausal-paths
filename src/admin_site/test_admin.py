@@ -20,11 +20,15 @@ from admin_site.auth_pipeline import assign_roles
 from admin_site.wagtail_hooks import instance_chooser
 from frameworks.models import FrameworkConfig
 from frameworks.tests.factories import FrameworkFactory
+from nodes.membership import set_member_role
+from nodes.models import InstanceHostname, InstanceMemberRole
 from nodes.tests.factories import InstanceConfigFactory
 from users.tests.factories import UserFactory
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from users.models import User
 
 pytestmark = pytest.mark.django_db
 requires_kpe = pytest.mark.skipif(
@@ -477,3 +481,49 @@ def test_nzcportal_city_admin_assignment_creates_super_admin_membership() -> Non
     assert ic.super_admin_group in user.groups.all()
     assert ic.admin_group is not None
     assert ic.admin_group not in user.groups.all()
+
+
+def _registered_user(email: str) -> User:
+    """Make an account as the registration page does: a usable password, not staff."""
+    user = UserFactory.create(email=email, is_staff=False, is_superuser=False)
+    user.set_password('Sufficient1!x')
+    user.save()
+    return user
+
+
+@pytest.mark.usefixtures('_reset_login_method_throttle')
+def test_check_login_method_names_the_site_of_a_registered_member(client, instance_config) -> None:
+    InstanceHostname.objects.create(instance=instance_config, hostname='city.example.com', base_path='')
+    user = _registered_user('member@example.com')
+    set_member_role(instance_config, user, InstanceMemberRole.VIEWER, actor=None)
+
+    response = client.post(reverse('admin_check_login_method'), {'email': user.email}, content_type='application/json')
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body['code'] == 'no_admin_access'
+    assert '<a href="https://city.example.com">https://city.example.com</a>' in body['detail']
+
+
+@pytest.mark.usefixtures('_reset_login_method_throttle')
+def test_check_login_method_points_a_registered_non_member_to_their_site(client) -> None:
+    user = _registered_user('loner@example.com')
+
+    response = client.post(reverse('admin_check_login_method'), {'email': user.email}, content_type='application/json')
+
+    assert response.status_code == 400
+    assert 'Open the site you were invited to' in response.json()['detail']
+
+
+@pytest.mark.usefixtures('_reset_login_method_throttle')
+def test_check_login_method_admits_a_registered_user_on_the_way_to_the_site(client) -> None:
+    user = _registered_user('visitor@example.com')
+
+    response = client.post(
+        reverse('admin_check_login_method'),
+        {'email': user.email, 'next': '/o/authorize/?response_type=code&client_id=x'},
+        content_type='application/json',
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {'method': 'password'}
