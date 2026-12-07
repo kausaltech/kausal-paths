@@ -521,6 +521,22 @@ class FairShareCooperationThreshold(NumberGlobalParameter):
     id = 'fair_share_cooperation_threshold'
 
 
+# The fossil endgame module (`configs/modules/fossil_endgame/`).
+
+
+class FossilEndgameSmallEmitterThreshold(NumberGlobalParameter):
+    """
+    Position W7: the share of world fossil CO2, in per cent, below which a country counts as too small to matter.
+
+    The module exempts every country below it and reports how much of world fossil CO2 the
+    exempted countries emit together: the "we are only X % of emissions" argument applied to
+    every country alike.
+    """
+
+    name = _('Fossil endgame: small emitter threshold')
+    id = 'fossil_endgame_small_emitter_threshold'
+
+
 # The heat transition library actions (`configs/modules/heat_transition/`).
 
 

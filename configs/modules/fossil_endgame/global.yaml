@@ -11,6 +11,9 @@
 #   W3 (equity):    national_equal_share, national_overuse_since_1990, national_fair_share,
 #                   national_years_to_net_zero, fair_share_adding_up, fair_share_overdraft
 #   W5 (sovereignty): developed_reserves, reserves_to_remaining_budget
+#   W7 (too small to matter): national_share_of_fossil_co2, national_below_small_emitter_threshold,
+#                   small_emitters_count, small_emitters_share_of_fossil_co2,
+#                   small_emitters_share_of_population
 #
 # W1 is the global result itself; W4 and W6 have no computed test here (argument.md §5).
 #
@@ -423,3 +426,108 @@ nodes:
   params:
   - id: formula
     value: extend(sum_dim(reserves, co2_source)) / remaining
+
+# ///// W7: a country too small to matter need not cut /////
+#
+# The rule "a country with a small share of world emissions need not cut, since its cuts change
+# nothing", applied to every country. The threshold is the including instance's global parameter
+# `fossil_endgame_small_emitter_threshold` (%), so that whoever holds the position chooses what
+# "small" means. A "country" is a category of `nation`: a UN member state, another state or a
+# dependent territory, as the Global Carbon Budget reports them (dimensions.yaml). Shares are of
+# the sum over countries, as in W3, and of the year in question; the
+# observation nodes are held flat into the forecast, so the last measured year carries on.
+#
+# fair-share's objection E1 ("too small to matter") answers the same argument for one city, from
+# the damage per tonne; this tests it as a rule for all.
+
+- id: fossil_endgame_national_share_of_fossil_co2
+  is_editable: false
+  name_en: Each country's share of world fossil CO₂
+  description_en: |
+    Each country's CO₂ from fossil fuels and industry divided by that of all countries together.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: '%'
+  output_dimensions: [nation]
+  input_nodes:
+  - id: fossil_endgame_national_fossil_co2_total
+    tags: [emissions]
+  params:
+  - id: formula
+    value: emissions / sum_dim(emissions, nation)
+
+- id: fossil_endgame_national_below_small_emitter_threshold
+  is_editable: false
+  name_en: Is the country below the small emitter threshold?
+  description_en: |
+    1 if the country's share of world fossil CO₂ is below the threshold chosen in the settings,
+    0 otherwise. Under the rule "too small to matter", these are the countries that need not
+    cut.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  output_dimensions: [nation]
+  input_nodes:
+  - id: fossil_endgame_national_share_of_fossil_co2
+    tags: [share]
+  params:
+  - id: formula
+    value: share < constant
+  - id: constant
+    ref: fossil_endgame_small_emitter_threshold
+
+- id: fossil_endgame_small_emitters_count
+  is_editable: false
+  name_en: Number of countries and territories below the small emitter threshold
+  description_en: |
+    How many countries and territories emit less than the threshold share of world fossil CO₂
+    each. The data has 220 of them: 191 UN member states, 4 other states such as Taiwan, and 25
+    dependent territories such as Hong Kong and Greenland. The territories and the other states
+    are all small, so they are all counted here whatever the threshold, but together they emit
+    under 1 % of fossil CO₂.
+  type: formula.FormulaNode
+  quantity: number
+  unit: dimensionless
+  input_nodes:
+  - id: fossil_endgame_national_below_small_emitter_threshold
+    tags: [below]
+  params:
+  - id: formula
+    value: sum_dim(below, nation)
+
+- id: fossil_endgame_small_emitters_share_of_fossil_co2
+  is_editable: false
+  name_en: Share of world fossil CO₂ from the countries too small to matter
+  description_en: |
+    The fossil CO₂ of all the countries below the threshold, as a share of world fossil CO₂.
+    It is what the rule "too small to matter" exempts when every country applies it. Each of
+    these countries is small; together they are not.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: '%'
+  input_nodes:
+  - id: fossil_endgame_national_below_small_emitter_threshold
+    tags: [below]
+  - id: fossil_endgame_national_share_of_fossil_co2
+    tags: [share]
+  params:
+  - id: formula
+    value: sum_dim(below * share, nation)
+
+- id: fossil_endgame_small_emitters_share_of_population
+  is_editable: false
+  name_en: Share of world population living in the countries too small to matter
+  description_en: |
+    The population of all the countries below the threshold, as a share of the population of
+    all countries.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: '%'
+  input_nodes:
+  - id: fossil_endgame_national_below_small_emitter_threshold
+    tags: [below]
+  - id: fossil_endgame_national_population_share
+    tags: [population]
+  params:
+  - id: formula
+    value: sum_dim(below * population, nation)

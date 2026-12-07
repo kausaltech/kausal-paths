@@ -1,6 +1,6 @@
 # Fossil endgame: the positions, as argument nodes.
 #
-# One node per position W1-W6 of paths-data modules/fossil-endgame/docs/argument.md §6, plus the
+# One node per position W1-W7 of paths-data modules/fossil-endgame/docs/argument.md §6, plus the
 # conclusion of §1-2. Each points at the computed node that tests it. Argument nodes compute
 # nothing (constant 0) and are tagged ignore_content, so they change no number.
 #
@@ -197,4 +197,160 @@ nodes:
   type: argument.ArgumentNode
   output_nodes:
   - id: fossil_endgame_years_to_net_zero
+    tags: [ignore_content]
+
+# W7 was not argued at COP31; it is the commonest argument against national climate policy in
+# national politics. Sources: the parties' own programmes, archived in paths-data
+# modules/fossil-endgame/source_material/parties/: Perussuomalaiset, "Perussuomalainen ympäristö-
+# ja energiapolitiikka" (2019) p. 5 and Eduskuntavaaliohjelma 2019 p. 7; Sverigedemokraterna,
+# Valplattform 2022 p. 24 and Valmanifest 2026 §44; AfD-Fraktion, Bundestag Drucksache 21/5322
+# (April 2026) p. 5, a parliamentary group's motion rather than a programme. Parties are named
+# from their own documents (decision D7, 7 Dec 2026): they are public actors, and a reader must
+# be able to check that someone actually makes the argument.
+# The parties draw from it "no more than the EU" rather than "nothing"; that weaker form is the
+# conditional cooperation of fair-share's objection E3, and the description says so.
+- id: fossil_endgame_argument_w7_too_small_to_matter
+  is_editable: false
+  name_en: '"Our country is too small to affect the climate, so its cuts do not matter."'
+  description_en: |
+    <b>Who said it.</b> Not a position at COP31, but the commonest argument against climate
+    policy in national politics. The Finns Party: "Finland's share of world carbon dioxide
+    emissions is about 0.1 %" and "Finland is a per-mille actor globally" (programmes of 2019).
+    The Sweden Democrats: "a country like Sweden, responsible for one per mille of emissions,
+    cannot directly affect the climate" (2022), and "the global climate effect of reduced
+    emissions in Sweden is negligible" (2026). The Alternative for Germany's group in the
+    Bundestag: "with a share of under 1.5 per cent, Germany's influence was clearly negligible
+    already in 2024" (2026).<br/>
+    <b>The values behind it.</b> A policy should achieve what it claims without waste. A
+    country's interests and its people's living costs matter.<br/>
+    <b>As a rule for every country.</b> The fact is true: one small country's cuts barely change
+    world temperature. The rule built on it is that a country below some share of world
+    emissions need not cut. Applied to every country, it exempts most of them, and together they
+    emit a large part of the world's fossil CO₂ and hold about half its people (see "Share of
+    world fossil CO₂ from the countries too small to matter"; the threshold is a setting). Every
+    tonne is emitted by someone whose share is small; China, the largest emitter, could apply
+    the same rule to each of its provinces. So the rule fails the test that a rule must work
+    when everyone follows it.<br/>
+    In their programmes the Finns Party and the Sweden Democrats draw a weaker conclusion: cut no
+    more and no faster than the larger blocs do. That is a different argument, to act only if enough others act. It is
+    coherent as a condition, and what it requires is a fact about others, not a judgement about
+    size.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: fossil_endgame_small_emitters_share_of_fossil_co2
+    tags: [ignore_content]
+  - id: fossil_endgame_small_emitters_share_of_population
+    tags: [ignore_content]
+
+# A national timing position, tested by the frameworks above rather than a framework of its own.
+# PS's own target is used, not the 2035 of the Climate Act that it accepted in government (decided
+# by Jouni, 7 Dec 2026). Sources: Perussuomalaiset, Talouspoliittinen ohjelma 2023 p. 3 and
+# Sinivalkoinen siirtymä 2023 p. 6, in paths-data modules/fossil-endgame/source_material/parties/.
+- id: fossil_endgame_argument_finland_carbon_neutral_2050
+  is_editable: false
+  name_en: '"Finland should reach carbon neutrality in 2050, like almost every other EU country."'
+  description_en: |
+    <b>Who said it.</b> The Finns Party: "The national carbon neutrality target must be moved to
+    2050, as it is in almost all other EU countries" (economic programme, 2023), and Finland "must
+    give up the overly tight 2035 carbon neutrality target and move it to 2050" (climate and energy
+    programme, 2023). Finland's Climate Act sets 2035; the party accepted that target in
+    government in 2023, but its own target is 2050.<br/>
+    <b>The values behind it.</b> A country's interests and its people's living costs matter. One
+    should not do more than others in the same situation.<br/>
+    <b>As a rule for every country.</b> Every country reaches net zero in the same year, 2050.
+    This is coherent: it is the uniform date many countries and the EU have chosen, and whether
+    it keeps within a limit depends on the limit (see "The year world CO₂ emissions must reach net
+    zero"). What it rejects is equitable access (position 3). Shared by population, Finland's
+    part of the remaining fossil budget is small, because its emissions per person are above the
+    world average: on a straight line from today it runs out before 2050 at the default settings.
+    Counting what Finland has used beyond an equal share since 1990, it is already spent (see
+    "Years each country has left to reach net zero under a fair share").<br/>
+    So the dispute is about the order of the exit, not the endpoint. A 2050 target for Finland is
+    coherent if a uniform date is the global rule, and not if equal shares per person are.
+    Carbon neutrality also counts Finland's forest sink, so it may leave some fossil use in 2050;
+    the shares here are of fossil CO₂ only.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: fossil_endgame_national_years_to_net_zero
+    tags: [ignore_content]
+  - id: fossil_endgame_national_fair_share
+    tags: [ignore_content]
+
+# A dispute about the physics, not a value framework: the AfD rejects the premise every position
+# above shares (decided by Jouni, 7 Dec 2026, D8). It is in the model so that the case can be made
+# here at its strongest: every source the AfD cites is archived in paths-data
+# modules/fossil-endgame/source_material/parties/germany-afd/cited/, and the node is where further
+# evidence belongs. Sources of the claim: AfD Grundsatzprogramm 2016 §12.1, Europawahlprogramm 2024
+# pp. 20-21, Wahlprogramm 2025 pp. 78-80. Its edges stand for "attacks"; the model has no edge type
+# for that yet, so the names and descriptions say it.
+- id: fossil_endgame_argument_afd_climate_change_is_natural
+  is_editable: false
+  name_en: '"Climate has always changed; the human share of it is scientifically unresolved."'
+  description_en: |
+    <b>Who said it.</b> The Alternative for Germany, in its programme for the 2025 federal
+    election: "Climate change has existed at all times. It is a complex phenomenon, caused by many
+    factors. The question of the human share in it is scientifically unresolved." Its programmes
+    since 2016 add that carbon dioxide "is not a pollutant" and promotes plant growth and world
+    food supply, that extreme weather has not become more frequent, that the IPCC's forecasts rest
+    on inadequate models, and that the scientific consensus was "politically constructed". The
+    party concludes that "humans cannot protect the climate" and that Germany should leave the
+    Paris Agreement.<br/>
+    <b>What it attacks.</b> Not a value but the physical premise that every other position here
+    shares: that CO₂ from fossil fuels warms the climate, so that warming stops only at net zero.
+    If the claim is true, there is no remaining budget to share and no endgame to argue about,
+    and every result of this model falls.<br/>
+    <b>The evidence.</b> The party's programmes of 2016 and 2024 cite none; its 2025 programme
+    cites the World Climate Declaration of the Clintel foundation, signed by about 2,000 people,
+    two Nobel laureates among them. Its group in the Bundestag gave the fullest case, in a motion
+    of April 2026:
+    <ul>
+    <li>Larger natural changes in the past, documented in peer-reviewed papers: hothouse climates,
+    seas metres higher in the last interglacial, and sea-level rise of up to a metre a
+    century after the last ice age.</li>
+    <li>Scientists who dissent: above all the 2025 review for the US Department of Energy by five
+    of them, which finds attribution "made difficult by high natural variability", and the
+    Heartland Institute's 2009 report, which judges the human contribution minor.</li>
+    <li>The IPCC itself finding low confidence in long-term trends of some extremes, such as
+    tropical cyclones and floods worldwide.</li>
+    </ul>
+    All these sources are archived with the model, so the case can be judged on its own evidence.
+    This argument is the place to bring more: anyone who has evidence that the human share is
+    small can add it here, and it will be weighed against the evidence for the premise.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: fossil_endgame_argument_any_limit_ends_fossil_use
+    tags: [ignore_content]
+  - id: global_co2_budget
+    tags: [ignore_content]
+
+# The counter-argument to the AfD's claim. Source: IPCC AR6 WG1 SPM, A.1 (science/climate/ in
+# paths-data source_material).
+- id: fossil_endgame_argument_overturning_a_discipline_needs_strong_evidence
+  is_editable: false
+  name_en: '"A claim that would overturn a whole scientific discipline needs strong evidence."'
+  description_en: |
+    <b>What it answers.</b> The claim that climate has always changed and that the human share is
+    unresolved.<br/>
+    <b>The argument.</b> The IPCC's assessment of the physical science, which reviews the whole
+    discipline, concludes: "It is unequivocal that human influence has warmed the atmosphere,
+    ocean and land." That conclusion rests on independent lines of evidence: the physics of how
+    CO₂ absorbs heat, measured since the nineteenth century; the rise in atmospheric CO₂ and its
+    fossil fingerprint; and the observed pattern of warming. If the claim were true, all of these
+    would be wrong at once, and so would the main conclusions of a whole scientific discipline.
+    That is possible, but a claim of that size needs evidence of the same size. Without it, it is
+    no more likely than any other unsupported claim.<br/>
+    That climate changed before humans is true and agreed; it does not show that the present
+    change is natural, any more than natural forest fires show that no fire is ever lit by
+    people.<br/>
+    Several of the sources the claim cites conclude otherwise themselves. The review for the US
+    Department of Energy opens: "Climate change is real, and it deserves attention." The paper on
+    the carbon cycle finds "no natural 'savior' waiting to assimilate all the anthropogenically
+    produced CO₂". And the IPCC's low confidence about some extremes sits beside its finding that
+    "human-induced climate change is already affecting many weather and climate extremes in every
+    region".<br/>
+    The question stays open in the only way that matters: the argument it answers is the place
+    for the evidence, and the model will show what follows from it.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: fossil_endgame_argument_afd_climate_change_is_natural
     tags: [ignore_content]
