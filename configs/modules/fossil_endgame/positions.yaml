@@ -105,7 +105,11 @@ nodes:
     remaining, depleted, carbon budget is non-negotiable." The Independent Alliance of Latin
     America and the Caribbean asked for the decision to reflect the historical responsibility of
     developed countries. The first draft of the cover decision recorded that developed
-    countries' past emissions amount to "about four fifths" of the budget for 1.5 °C.<br/>
+    countries' past emissions amount to "about four fifths" of the budget for 1.5 °C. In
+    Finland, the Greens hold that rich countries have "a greater responsibility than others" for
+    solving the climate crisis "because of their wealth and historical accumulation of emissions"
+    (programme of principles, 2020), and the Left Alliance that "the EU must bear its historical
+    responsibility for the emissions it has caused" (European election programme, 2024).<br/>
     <b>The values behind it.</b> Everyone has an equal claim to the atmosphere. Where someone is
     born should not decide their chances. Whoever causes a problem pays to fix it. Nobody should
     lack food, water, shelter or safety.<br/>
@@ -220,7 +224,9 @@ nodes:
     cannot directly affect the climate" (2022), and "the global climate effect of reduced
     emissions in Sweden is negligible" (2026). The Alternative for Germany's group in the
     Bundestag: "with a share of under 1.5 per cent, Germany's influence was clearly negligible
-    already in 2024" (2026).<br/>
+    already in 2024" (2026). The Christian Democrats of Finland: "Neither Finland nor the EU can
+    prevent or even noticeably slow climate change with its own emission cuts" (environment,
+    energy and climate programme, 2026).<br/>
     <b>The values behind it.</b> A policy should achieve what it claims without waste. A
     country's interests and its people's living costs matter.<br/>
     <b>As a rule for every country.</b> The fact is true: one small country's cuts barely change
@@ -242,6 +248,40 @@ nodes:
   - id: fossil_endgame_small_emitters_share_of_population
     tags: [ignore_content]
 
+# The reply to W7 made in Finnish party programmes. Its edge to W7 stands for "attacks". Sources:
+# SDP Ilmasto-ohjelma 2019 p. 2, SDP Poliittinen ohjelma 2023, Kokoomus Tavoiteohjelma 2026 pp.
+# 44-45, in paths-data modules/fossil-endgame/source_material/parties/. The per-person figures are
+# the model's own (fossil CO2 and population shares, 2024), not the SDP's.
+- id: fossil_endgame_argument_small_share_high_per_person
+  is_editable: false
+  name_en: '"Finland''s share of world emissions is small, but its emissions per person are high."'
+  description_en: |
+    <b>Who said it.</b> The Social Democratic Party of Finland: "Measures to mitigate climate
+    change are often criticised by appealing to Finland's small share of global emissions.
+    Finland's emissions per person are, however, high" (climate programme, 2019). Judged by equal
+    shares, historical responsibility or ability to pay, "in every case Finland must cut its
+    emissions significantly". A second reply looks at influence rather than
+    shares: Finland should have "a small footprint but a large handprint" (Social Democrats,
+    2023), and "can be larger than its size in mitigating climate change" through research and
+    clean technology (National Coalition, 2026).<br/>
+    <b>The values behind it.</b> Everyone has an equal claim to the atmosphere. Whoever causes a
+    problem pays to fix it.<br/>
+    <b>As a rule for every country.</b> Judge each country by its emissions per person, not by
+    its total. This works when everyone follows it, because it does not depend on how a country's
+    borders happen to be drawn, and it attacks position 7 at its weak point: the share of a
+    country measures its size, not its use. The facts have moved since 2019. In 2024 Finland
+    emitted 0.080 % of the world's fossil CO₂ with 0.069 % of its people, so its fossil CO₂ per
+    person was about 1.2 times the world average, not double. The argument is stronger counted
+    from 1990: Finland has used much more than its equal share since then (see "Each country's
+    use beyond its equal share since 1990, per person today"). The handprint reply is a claim
+    about effects abroad, which this model does not compute.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: fossil_endgame_argument_w7_too_small_to_matter
+    tags: [ignore_content]
+  - id: fossil_endgame_national_overuse_per_person_since_1990
+    tags: [ignore_content]
+
 # A national timing position, tested by the frameworks above rather than a framework of its own.
 # PS's own target is used, not the 2035 of the Climate Act that it accepted in government (decided
 # by Jouni, 7 Dec 2026). Sources: Perussuomalaiset, Talouspoliittinen ohjelma 2023 p. 3 and
@@ -255,6 +295,13 @@ nodes:
     give up the overly tight 2035 carbon neutrality target and move it to 2050" (climate and energy
     programme, 2023). Finland's Climate Act sets 2035; the party accepted that target in
     government in 2023, but its own target is 2050.<br/>
+    <b>The other Finnish parties.</b> Most keep the Climate Act's 2035: the Social Democrats, the
+    National Coalition, the Swedish People's Party, the Greens and the Left Alliance, the last two
+    adding carbon negativity soon after. The Centre keeps it "while recognising that reaching it
+    involves uncertainties" (2026). Movement Now set 2045 in its 2020 programme, adding that "the
+    years do not matter but thorough impact assessments do". The Christian Democrats find 2035
+    "hard to reach without significant negative economic effects for many sectors" and ask for
+    the target to be re-evaluated (2026), without naming a year.<br/>
     <b>The values behind it.</b> A country's interests and its people's living costs matter. One
     should not do more than others in the same situation.<br/>
     <b>As a rule for every country.</b> Every country reaches net zero in the same year, 2050.
