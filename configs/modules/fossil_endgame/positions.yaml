@@ -211,6 +211,9 @@ nodes:
 # (April 2026) p. 5, a parliamentary group's motion rather than a programme. Parties are named
 # from their own documents (decision D7, 7 Dec 2026): they are public actors, and a reader must
 # be able to check that someone actually makes the argument.
+# Municipal candidates: paths-data modules/vaalikone-yle-kv2021/docs/arguments-m5.md (media-partner
+# question 5 of Yle's 2021 vaalikone, 800 coded justifications; aggregates only, the texts are
+# personal data).
 # The parties draw from it "no more than the EU" rather than "nothing"; that weaker form is the
 # conditional cooperation of fair-share's objection E3, and the description says so.
 - id: fossil_endgame_argument_w7_too_small_to_matter
@@ -226,7 +229,9 @@ nodes:
     Bundestag: "with a share of under 1.5 per cent, Germany's influence was clearly negligible
     already in 2024" (2026). The Christian Democrats of Finland: "Neither Finland nor the EU can
     prevent or even noticeably slow climate change with its own emission cuts" (environment,
-    energy and climate programme, 2026).<br/>
+    energy and climate programme, 2026). It is local too: in the Finnish municipal elections of
+    2021, it was the reason given in a fifth of the justifications of candidates who completely
+    rejected faster municipal emission cuts paid for with taxes.<br/>
     <b>The values behind it.</b> A policy should achieve what it claims without waste. A
     country's interests and its people's living costs matter.<br/>
     <b>As a rule for every country.</b> The fact is true: one small country's cuts barely change

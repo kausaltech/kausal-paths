@@ -1,7 +1,11 @@
 # Vegetarian catering (library action with its argument)
 
 *Produced by Claude Opus 5.5 on 2026-11-14.*
+*Version 2 produced by Claude Opus 5.5 on 2026-12-08.*
 *Responsible: Jouni Tuomisto.*
+
+**Status (8 Dec 2026):** arguments A6–A8 added from the Finnish election data (section 5);
+not yet in a published instance.
 
 **Status (15 Nov 2026):** built, datasets uploaded, and in `mainz-dev` in place of Mainz's own
 catering action, reproducing it (sections 7 and 9); dataset repository commit `85c0ce7`. Not yet
@@ -95,7 +99,9 @@ for one yet.
 | **H2** | Effectiveness of package B, as a fraction of package A's effect | `field_trials` 0.58, `at_scale` 0.09 | Field trials: Boronowsky et al. (2022), three RCTs at catered campus events. Under a meat default 18.4 % chose plant-based, under a plant-based default 65.5 %, so the default closed 58 % of the gap that removing meat would close. At scale: DellaVigna & Linos (2022, *Econometrica*), nudges run by government units have about a sixth of the effect of published trials (1.4 vs 8.7 percentage points) |
 
 Package A's effectiveness is 1 by construction: the meat is not on offer. The objection that
-diners then eat elsewhere is noted as an argument, not a hypothesis. A twelve-week Swiss university canteen trial found no fall in meals sold, but it added vegetarian dishes rather than removing meat, so it bears on package B more directly than on A.
+diners then skip the meal or eat elsewhere is an argument (A6), not a hypothesis: the one study
+that measured it, in Helsinki schools, found it at first and found it fading, but gives no
+figure that would carry over to other canteens. A twelve-week Swiss university canteen trial found no fall in meals sold, but it added vegetarian dishes rather than removing meat, so it bears on package B more directly than on A.
 
 H1 matters more than it looks. Mainz, the first city, has two earlier assessments of its own
 administration that value the same meals differently. One uses 1.44 kg (vegetarian) and 1.95 kg
@@ -142,8 +148,27 @@ yet.
 | A1 | "The city has no business deciding what people eat." | Value about the act (zero-length chain). Consistency test: the current menu is also the city's choice, so the judgement applies to the status quo as well. | W2 |
 | A2 | "It is pure symbolism." | Implicit theory of change. As a factual claim it says the direct effect is negligible, and the model shows that, as a share of the city's total, it is. As a value claim it says that examples set by the city do not matter, which is a separate dispute. | the effect node |
 | A3 | "Canteen habits spill over to home." | Factual, evidence weak (section 3) | the effect node |
-| A4 | Health | Less red and processed meat is a health benefit. Argument only, not quantified (decided 14 Nov 2026). Source to be added: the German Nutrition Society's recommendation for meat intake. | the action |
+| A4 | Health | Less red and processed meat is a health benefit. Argument only, not quantified (decided 14 Nov 2026). Source: the DGE school catering standard (2023), which recommends at most one meat dish a week at lunch. | the action |
+| A6 | "On vegetarian days, pupils skip lunch." | Factual, about package A. Lombardini & Lankoski (2013): a mandatory weekly vegetarian day in 33 Helsinki schools against 10 control schools. In the short term fewer pupils ate, they took less, and plate waste grew; in the medium term they only took less. The authors recommend a default (package B) where the resistance is to compulsion. | the effect node |
+| A7 | "Vegetarian food does not nourish growing children." | Factual, contradicted by the DGE school catering standard (2023): nutrient-optimised vegetarian menus for ages 7–19, and at most one meat dish a week at lunch in the mixed diet. Iron needs care. | the meals shifted |
+| A8 | "What matters is that the food tastes good." | A condition on both packages, not an objection to either. Bears on package B's effect (H2) and on skipping under A. | the meals shifted |
 | A5 | Popularity | Descriptive, not a criterion. Infratest dimap for *Welt am Sonntag*, 2013, as reported secondhand: 61 % against a weekly meat-free canteen day, 36 % in favour. A second report gives 69 % against and 39 % in favour, which sum to more than 100; 69 is most likely a misprint of 61. Enters a dataset only once the original is found. This concerns package A; no poll on package B has been found. | the action |
+
+**How common each argument is.** In the Finnish municipal elections of 2021, Yle's voting advice
+application asked candidates whether schools must have a weekly vegetarian day. The justifications
+of 800 candidates, coded by two blind coders (paths-data `modules/vaalikone-yle-kv2021/docs/arguments-q1-q2.md`),
+show which of these arguments candidates actually make:
+
+* A1 (choice) is the main objection: 56 % of the justifications of those who completely
+  disagreed, and almost as many propose varied food or a daily vegetarian option instead, which
+  is package B.
+* A4 (health) is as common as climate among those who completely agreed (47 % and 48 %).
+* A2 (symbolism) is rare: 2 %.
+* A6 (skipping lunch) 5–9 % and A7 (does not nourish) 6–8 % of those who disagreed.
+* A8 (taste and quality) 16–24 % on every answer.
+
+Since these are municipal candidates in Finland, they show which arguments exist and roughly how
+they divide, not what a German city's council will hear.
 
 ## 6. Data
 

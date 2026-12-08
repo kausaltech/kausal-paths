@@ -558,14 +558,22 @@ nodes:
     tut. Auch der heutige Speiseplan ist eine Entscheidung der Stadt. Wer der Stadt das Recht
     abspricht, über das Essen zu bestimmen, muss das auch auf den heutigen Speiseplan anwenden.
     Ernst genommen verlangt das Argument also nicht, nichts zu ändern, sondern die Wahl zu lassen.
-    Paket B tut das.
+    Paket B tut das.<br/>
+    Das ist auch der Vorschlag vieler Gegner selbst. Bei der finnischen Kommunalwahl 2021 berief
+    sich etwa die Hälfte der Begründungen von Kandidierenden, die einen wöchentlichen vegetarischen
+    Tag in Schulen ablehnten, auf die Wahlfreiheit, und fast ebenso viele schlugen stattdessen
+    abwechslungsreiches Essen oder eine tägliche vegetarische Wahl vor.
   description_en: |
     A judgement about the measure itself, not its consequences: its chain has no causal steps.
     It is a valid chain, only a very short one, and it counts as a value.<br/>
     It has to pass the same test as any other: it must apply to everyone who does the same. The
     current menu is also the city's decision. Whoever denies the city the right to decide what is
     eaten must apply that to the current menu too. Taken seriously, the argument does not ask
-    for nothing to change; it asks for the choice to be kept. Package B does that.
+    for nothing to change; it asks for the choice to be kept. Package B does that.<br/>
+    Many opponents propose this themselves. In the Finnish municipal elections of 2021, about half
+    of the justifications of candidates who rejected a weekly vegetarian day in schools appealed to
+    freedom of choice, and almost as many proposed varied food or a daily vegetarian option
+    instead.
   type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_choice_as_limit
@@ -636,11 +644,17 @@ nodes:
     Weniger rotes und verarbeitetes Fleisch ist gut für die Gesundheit; die Deutsche
     Gesellschaft für Ernährung empfiehlt, deutlich weniger Fleisch zu essen, als in Deutschland
     üblich ist. Für eine einzelne Mahlzeit in der Kantine lässt sich der Nutzen kaum beziffern,
-    deshalb steht er hier als Argument und nicht als Zahl.
+    deshalb steht er hier als Argument und nicht als Zahl.<br/>
+    Für viele Befürworter ist das der Hauptgrund: Bei der finnischen Kommunalwahl 2021 nannten
+    die Begründungen der Kandidierenden, die einen vegetarischen Tag in Schulen voll befürworteten,
+    die Gesundheit ebenso oft wie das Klima.
   description_en: |
     Less red and processed meat is good for health; the German Nutrition Society recommends
     eating considerably less meat than is usual in Germany. For a single canteen meal the benefit
-    can hardly be quantified, so it stands here as an argument rather than a number.
+    can hardly be quantified, so it stands here as an argument rather than a number.<br/>
+    For many supporters it is the main reason: in the Finnish municipal elections of 2021, the
+    justifications of candidates who fully supported a vegetarian day in schools named health as
+    often as climate.
   type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_meals_moved
@@ -666,4 +680,74 @@ nodes:
   type: argument.ArgumentNode
   output_nodes:
   - id: vegetarian_catering_verdicts
+    tags: [ignore_content]
+
+- id: vegetarian_catering_argument_pupils_skip_lunch
+  is_editable: false
+  name_de: '„An vegetarischen Tagen lassen die Schüler das Essen aus.“'
+  name_en: '"On vegetarian days, pupils skip lunch."'
+  description_de: |
+    Das kommt vor, zumindest anfangs. Als Helsinki in seinen Schulen einen verpflichtenden
+    vegetarischen Tag pro Woche einführte, aßen an diesen Tagen zunächst weniger Schülerinnen und
+    Schüler in der Schule, sie nahmen sich weniger, und es blieb mehr auf den Tellern zurück.
+    Später nahmen sie sich nur noch weniger. Am deutlichsten war der Widerstand bei den
+    12- bis 15-Jährigen, die an Tagen mit Fleisch aber auch öfter vegetarisch wählten.<br/>
+    Das betrifft Paket A, bei dem die Wahl fehlt. Das Modell nimmt an, dass alle Mahlzeiten
+    gegessen werden; ausgelassene oder weggeworfene Mahlzeiten senken die Wirkung. Die Autoren der
+    Studie empfehlen, wo der Widerstand der Bevormundung gilt, ein vegetarisches Standardangebot
+    statt eines Verbots, also Paket B, und wo er dem Essen gilt, bessere Rezepte.
+  description_en: |
+    It happens, at least at first. When Helsinki introduced a mandatory weekly vegetarian day in its
+    schools, fewer pupils ate the school lunch on those days at first, they took less food, and
+    more was left on the plates. Later they only took less. Resistance was clearest among
+    12- to 15-year-olds, who also chose vegetarian dishes more often on days with meat.<br/>
+    This concerns package A, which removes the choice. The model assumes that every meal is eaten;
+    skipped or wasted meals lower the effect. Where the resistance is to being told what to eat,
+    the study's authors recommend a vegetarian default instead of a ban, which is package B; where
+    it is to the food, better recipes.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: vegetarian_catering_emission_reduction
+    tags: [ignore_content]
+
+- id: vegetarian_catering_argument_growing_children
+  is_editable: false
+  name_de: '„Vegetarisches Essen macht Kinder im Wachstum nicht satt.“'
+  name_en: '"Vegetarian food does not nourish growing children."'
+  description_de: |
+    Eine Tatsachenbehauptung, und die Ernährungsfachleute widersprechen ihr. Der Qualitätsstandard
+    der Deutschen Gesellschaft für Ernährung für die Schulverpflegung enthält nährstoffoptimierte
+    vegetarische Speisepläne für 7- bis 19-Jährige. Auch für die gemischte Kost empfiehlt er
+    mittags höchstens einmal pro Woche ein Fleischgericht. Ein vegetarischer Tag liegt also weit
+    innerhalb dessen, was der Standard selbst vorsieht. Er verlangt aber Sorgfalt: Eisen ist bei
+    vegetarischer Kost ein kritischer Nährstoff, und der Standard sagt, wie man ihn deckt.
+  description_en: |
+    A factual claim, and nutrition experts contradict it. The German Nutrition Society's quality
+    standard for school catering includes nutrient-optimised vegetarian menus for ages 7 to 19. For
+    the mixed diet, too, it recommends a meat dish at lunch at most once a week. A vegetarian day is
+    therefore well within what the standard itself provides for. It does require care: iron is a
+    critical nutrient in vegetarian food, and the standard says how to cover it.
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: vegetarian_catering_meals_moved
+    tags: [ignore_content]
+
+- id: vegetarian_catering_argument_food_quality
+  is_editable: false
+  name_de: '„Es kommt darauf an, dass das Essen schmeckt.“'
+  name_en: '"What matters is that the food tastes good."'
+  description_de: |
+    Keine Einwendung gegen eines der Pakete, sondern eine Bedingung für beide. Bei der finnischen
+    Kommunalwahl 2021 stellten Kandidierende sie auf beiden Seiten gleich oft, ob sie einen
+    vegetarischen Tag in Schulen befürworteten oder ablehnten. Schmeckt das vegetarische Gericht
+    nicht, wählen weniger es unter Paket B, und unter Paket A wird mehr ausgelassen oder
+    weggeworfen (siehe das Argument zum Auslassen des Essens).
+  description_en: |
+    Not an objection to either package, but a condition for both. In the Finnish municipal elections
+    of 2021, candidates raised it equally often whether they supported or rejected a vegetarian day
+    in schools. If the vegetarian dish does not taste good, fewer choose it under package B, and
+    under package A more is skipped or thrown away (see the argument on skipping lunch).
+  type: argument.ArgumentNode
+  output_nodes:
+  - id: vegetarian_catering_meals_moved
     tags: [ignore_content]
