@@ -1,6 +1,7 @@
 # Qualifier Propagation: One Rule per Meta Column
 
 *Produced by Claude Opus 5.5 on 2026-11-19.*
+*Version 2 produced by Claude Opus 5.5 on 2026-12-09 (link to the notation-key plan).*
 *Responsible: Jouni Tuomisto.*
 
 ## The idea
@@ -64,6 +65,9 @@ means editing six functions. The generic form:
 A new meta column is then one class, with nothing to change elsewhere. This is not urgent: the
 three existing kinds cover BISKO 2.0. It waits until a fourth kind is needed or the code is
 touched for another reason.
+
+The fourth kind is now planned: GPC notation keys, carried as evidence kinds. See
+[`notation-keys.md`](notation-keys.md), whose sequence starts with this refactor.
 
 ### 2. The product rule has no authoritative basis
 
