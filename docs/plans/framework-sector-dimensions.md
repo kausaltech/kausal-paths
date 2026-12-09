@@ -38,6 +38,9 @@ Covenant of Mayors, BISKO, LACAP, ALas/Hinku and HSY from the primary sources.
   yet, so the first version refuses to convert a category that a facet must split, and names the
   facet (§7).
 - **Framework categories are not shapes** (§5, *Relation to shapes*).
+- **Facets are ordinary dimensions**, with a required English label like any dimension, and
+  optional labels in other languages.
+- **Conversion errors are in English only**, like the other model errors.
 - **Plan first, then implement**, starting with a pilot (§8).
 
 
@@ -156,7 +159,7 @@ dimensions:
 - id: sector                  # the id this instance's datasets use; never renamed
   conforms_to:
     dimension: bisko_sector
-    version: 2026-12          # registry version at the time of copying
+    version: …                # what identifies the registry version is open (§9)
   categories:
   - id: private_households    # BISKO has no codes of its own; the GPC would give I.1 here
     facets: {user_sector: residential}
@@ -204,7 +207,7 @@ A framework dimension file:
 id: bisko_sector
 framework: BISKO
 source: Agentur für kommunalen Klimaschutz, BISKO method paper, July 2024, §3.1–3.2
-version: 2026-12
+version: …                    # open (§9)
 excludes:                     # sources the framework leaves out on purpose
 - selection: {activity: [2, 3A, 3B, 3C, 4A, 4B, 4C, 4D]}
   note: Outside the Basisbilanz; at most estimated in the side balance.
@@ -328,10 +331,17 @@ exclusions and offsets) and LACAP.
 1. **How splits are supplied.** Once models need to convert into a framework whose categories a
    facet must split, the shares have to come from somewhere: a dataset of shares, an action or a
    node. Until a real case shows which, a split crashes (§7).
-2. **Versions of frameworks.** GPC 1.1, BISKO 2024 and ALas 1.6 will change. One registry file per
-   framework version, or one file with a version history?
-3. **Facet labels.** Facets are internal to model builders, but the conversion errors name them,
-   so they need at least English labels.
+2. **Versions of frameworks.** GPC 1.1, BISKO 2024 and ALas 1.6 will change, and so will the
+   registry's own definitions of them. Undecided: one file per framework version or one file with
+   a history, and what a copy in an instance records to say which version it came from. Facts to
+   take into account:
+   - Framework templates are pinned to database revisions (`docs/architecture/template-inheritance.md`),
+     not to anything in git.
+   - Production images contain no git history (`.git/` is in `.dockerignore`); a deployment knows
+     only its own commit, through `GIT_REV`. A server can therefore compare an instance's copy with
+     the registry file it has, but not with an earlier version of that file.
+   - A copy made from a working tree with uncommitted changes would record a version that does not
+     contain what was copied, whatever the identifier is.
 
 ## 10. Steps
 
