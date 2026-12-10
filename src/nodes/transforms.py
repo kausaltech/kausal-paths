@@ -34,6 +34,7 @@ from nodes.defs.transform_def import (
     BackfillOp,
     DropNullsOp,
     EnsureUnitOp,
+    ExtendFutureOp,
     ExtendHistoryOp,
     ExtendOp,
     FilterColumnOp,
@@ -230,6 +231,8 @@ def apply_operation(  # noqa: C901, PLR0911, PLR0912
             return qualifiers.carry_over(df, backfill_leading_values(df), fill='backfill')
         case ExtendHistoryOp():
             return qualifiers.carry_over(df, extend_to_history(df, env), fill='backfill')
+        case ExtendFutureOp():
+            return qualifiers.carry_over(df, extend_into_forecast_years(df, env), fill='extend')
         case ExtendOp():
             return qualifiers.carry_over(df, extend_to_end_year(df, env), fill='extend')
         case SelectCategoriesTransformation() | AssignCategoryTransformation() | FlattenTransformation():
@@ -297,6 +300,39 @@ def extend_to_end_year(df: ppl.PathsDataFrame, env: PipelineEnv) -> ppl.PathsDat
     if df.is_empty():
         return df
     return extend_last_historical_value_pl(df, env.context.instance.model_end_year)
+
+
+def extend_into_forecast_years(df: ppl.PathsDataFrame, env: PipelineEnv) -> ppl.PathsDataFrame:
+    """
+    Carry each series' last value into the years after the last historical year, to the model end year.
+
+    A series is one combination of the frame's dimensions. Its last row supplies the values; the
+    years created start after that row or after ``maximum_historical_year``, whichever is later,
+    so no balance year is filled. They are marked as forecast.
+    """
+    instance = env.context.instance
+    last_historical = instance.maximum_historical_year
+    if last_historical is None:
+        env.fail('extend_future needs the instance to declare maximum_historical_year')
+    if FORECAST_COLUMN not in df.columns:
+        df = df.with_columns(pl.lit(value=False).alias(FORECAST_COLUMN))
+    end_year = instance.model_end_year
+    if df.is_empty() or end_year <= last_historical:
+        return df
+    dims = df.dim_ids
+    last_rows = df.sort(YEAR_COLUMN).group_by(dims, maintain_order=True).last() if dims else df.sort(YEAR_COLUMN).tail(1)
+    future = pl.DataFrame({'_year': range(last_historical + 1, end_year + 1)}, schema={'_year': df.schema[YEAR_COLUMN]})
+    created = (
+        last_rows
+        .join(future, how='cross')
+        .filter(pl.col('_year') > pl.col(YEAR_COLUMN))
+        .with_columns(pl.col('_year').alias(YEAR_COLUMN), pl.lit(value=True).alias(FORECAST_COLUMN))
+        .select(df.columns)
+    )
+    if created.is_empty():
+        return df
+    meta = df.get_meta()
+    return ppl.to_ppdf(pl.concat([pl.DataFrame(df), created]).sort(YEAR_COLUMN), meta=meta)
 
 
 # --- Legacy stage markers ---------------------------------------------------

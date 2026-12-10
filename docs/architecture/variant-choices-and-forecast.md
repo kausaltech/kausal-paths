@@ -49,6 +49,23 @@ year, 2023, and 2024.
 - **Implementation:** `hold_last_value` on the `set_forecast_from` operation.
   No stored binding carries it; `apply_forecast_defaults` sets it at load.
 
+Holding needs something that extends the input. `extend` carries the last value
+to the model end year, and in doing so fills balance years the data does not
+reach: with the last historical year 2025 and the last value 2023, it fills
+2024 and 2025 too. That is wrong for a **declared state**, such as which BISKO
+route applies (a declared district heating variant, own transport data): a
+balance year counts only what was entered for it. The binding option
+`extend_future` (`ExtendFutureOp`) carries each series' last value into the
+years after `maximum_historical_year` only, marked as forecast, so in the
+example 2024 and 2025 stay empty and 2026 on holds the 2023 value.
+`DataAvailabilityNode2` keeps this op where it removes every other temporal
+fill: its balance years still report what the source covers, and its forecast
+keeps the latest declaration. Without it, every forecast year read "not
+declared" and fell back to the default route, so a declared district heating
+variant gave way to the standard factor the year after the balance ended. In
+`bisko-base` the availability nodes that choose a route, and the value
+bindings of those routes, carry it.
+
 ## Choice parameters
 
 - `ChoiceParameter` (`type: choice`) holds the id of one of its `choices`.

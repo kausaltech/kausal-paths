@@ -306,6 +306,32 @@ class ExtendHistoryOp(PortTransformOpBase):
         return data
 
 
+class ExtendFutureOp(PortTransformOpBase):
+    """
+    Carry each series' last value into the forecast years only, up to the model end year.
+
+    Unlike ``extend``, it creates no year at or before the instance's last historical year
+    (``maximum_historical_year``): a series whose last value is older than that stays empty in
+    the balance years it does not reach, and holds that value from the first forecast year on.
+    The years it creates are marked as forecast.
+
+    It is the business-as-usual rule for a state the data declares, such as which BISKO route
+    applies: in the balance years only what was entered counts, and the forecast keeps the latest
+    declaration. So ``DataAvailabilityNode2`` keeps this op where it removes the other temporal
+    fills: what it reports for the balance years is still what the source covers.
+    """
+
+    applies_to = DATASET_ONLY
+
+    kind: Literal['extend_future'] = 'extend_future'
+
+    def cache_hash_data(self, context: Context) -> dict[str, Any]:
+        data = super().cache_hash_data(context)
+        data['maximum_historical_year'] = context.instance.maximum_historical_year
+        data['model_end_year'] = context.instance.model_end_year
+        return data
+
+
 class ExtendOp(PortTransformOpBase):
     """Carry the last historical value forward to the instance model end year."""
 
@@ -502,6 +528,7 @@ type PortTransformOp = Annotated[
     | InterpolateOp
     | BackfillOp
     | ExtendHistoryOp
+    | ExtendFutureOp
     | ExtendOp
     | SelectMetricOp
     | IndexTemporalOp
@@ -527,6 +554,7 @@ StoredPortTransformOp = (
     | InterpolateOp
     | BackfillOp
     | ExtendHistoryOp
+    | ExtendFutureOp
     | ExtendOp
     | SelectMetricOp
     | IndexTemporalOp
@@ -594,7 +622,7 @@ def resolve_metric_columns(
     return delivered, dropped
 
 
-TEMPORAL_FILL_KINDS = frozenset({'interpolate', 'backfill', 'extend_history', 'extend'})
+TEMPORAL_FILL_KINDS = frozenset({'interpolate', 'backfill', 'extend_history', 'extend_future', 'extend'})
 """Pipeline kinds hidden temporarily from GraphQL for old model-editor compatibility."""
 
 

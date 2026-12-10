@@ -28,7 +28,7 @@ from common.polars import DataFrameMeta, to_ppdf
 from datasets.runtime import Dataset
 from nodes.constants import FORECAST_COLUMN, VALUE_COLUMN, YEAR_COLUMN
 from nodes.defs.node_defs import DatasetPortSpec, InputDatasetDef
-from nodes.defs.transform_def import BackfillOp, ExtendHistoryOp, ExtendOp, InterpolateOp, PortTransformOp
+from nodes.defs.transform_def import BackfillOp, ExtendFutureOp, ExtendHistoryOp, ExtendOp, InterpolateOp, PortTransformOp
 from nodes.dimensions import Dimension, DimensionCategory
 from nodes.edges import Edge
 from nodes.exceptions import NodeError
@@ -225,6 +225,7 @@ def _attach(
     extend: bool = False,
     backfill: bool = False,
     extend_history: bool = False,
+    extend_future: bool = False,
 ) -> None:
     transformations: list[PortTransformOp] = []
     if interpolate:
@@ -233,6 +234,8 @@ def _attach(
         transformations.append(BackfillOp())
     if extend_history:
         transformations.append(ExtendHistoryOp())
+    if extend_future:
+        transformations.append(ExtendFutureOp())
     if extend:
         transformations.append(ExtendOp())
     dataset = _FixedDataset(
@@ -1143,6 +1146,43 @@ def test_the_extend_history_flag_round_trips_through_a_stored_spec():
 
     assert kinds.index('extend_history') < kinds.index('extend')
     assert spec.to_input_dataset(id='ds').extend_history
+
+
+def test_extend_future_fills_the_forecast_years_only():
+    """
+    A series that ends before the last historical year stays empty in the balance years it misses.
+
+    ``extend`` would fill them; ``extend_future`` starts after ``maximum_historical_year``.
+    """
+    ctx = _make_context('add2-extend-future')
+    last = ctx.instance.maximum_historical_year
+    assert last is not None
+    end = ctx.instance.model_end_year
+    node = _additive2(ctx, 'sum', dims=['sector'])
+    rows = [(last - 3, 'x', 10.0), (last - 2, 'x', 20.0), (last, 'y', 5.0)]
+    _attach(node, 'ds', _ppdf(rows, dim='sector'), extend_future=True)
+
+    out = node.compute()
+    values = _values(out, dim='sector')
+
+    assert not values.get((last - 1, 'x'))
+    assert not values.get((last, 'x'))
+    assert all(values[year, 'x'] == 20.0 for year in range(last + 1, end + 1))
+    assert all(values[year, 'y'] == 5.0 for year in range(last + 1, end + 1))
+    forecast = {row[YEAR_COLUMN]: row[FORECAST_COLUMN] for row in out.to_dicts()}
+    assert not forecast[last - 2]
+    assert forecast[last + 1]
+
+
+def test_the_extend_future_flag_round_trips_through_a_stored_spec():
+    ds_def = InputDatasetDef(id='ds', column='energy', extend_future=True)
+
+    spec = DatasetPortSpec.from_input_dataset(ds_def)
+
+    assert [op.kind for op in spec.transformations][-1] == 'extend_future'
+    assert spec.to_input_dataset(id='ds').extend_future
+    stored = DatasetPortSpec.model_validate({'transformations': [], 'extend_future': True})
+    assert [op.kind for op in stored.transformations] == ['extend_future']
 
 
 # =================================================================================

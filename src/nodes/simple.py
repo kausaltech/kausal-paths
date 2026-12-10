@@ -1139,10 +1139,12 @@ so that a combination missing from the data altogether is reported as missing ra
         # The node reports what the source data covers, so gap-filling must not run before
         # the check. The dataset instances belong to this node alone, so this affects nobody
         # else (and the dataset cache key follows the pipeline, so it stays separate too).
+        # `extend_future` is kept: it fills no balance year, and it is how a binding says that
+        # the forecast keeps the latest declared state (a BISKO route, for one) rather than none.
         for ds in self.input_dataset_instances:
             from nodes.defs.transform_def import TEMPORAL_FILL_KINDS, without_transformations
 
-            ds.transformations = without_transformations(ds.transformations, *TEMPORAL_FILL_KINDS)
+            ds.transformations = without_transformations(ds.transformations, *(TEMPORAL_FILL_KINDS - {'extend_future'}))
 
     def compute(self) -> ppl.PathsDataFrame:
         from datasets.runtime import FixedDataset
