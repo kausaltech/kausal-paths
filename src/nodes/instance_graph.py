@@ -25,7 +25,7 @@ from nodes.defs.port_def import InputPortDef, OutputPortDef, pair_input_ports_to
 from nodes.shapes import resolve_shapes
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     import networkx as nx
 
@@ -743,6 +743,25 @@ def _require_owned_datasets_bound_by_owner(snapshot: InstanceSnapshot) -> None:
             raise ValueError(
                 f'Binding {binding.uuid} on node {binding.node_id} reads dataset {source.dataset_uuid} owned by node {owner}'
             )
+
+
+def mark_unpersisted_datasets_external(
+    datasets: Iterable[DatasetMeta],
+    persisted_ids: Collection[UUID],
+) -> list[DatasetMeta]:
+    """
+    Mark the catalog entries that have no database row as external DVC sources.
+
+    A YAML `datasets:` block yields entries whose UUIDs the parser invents, so a
+    graph built from it would send the shape validator to look up rows that do not
+    exist ("Dataset ... is unavailable for current shape validation"). The runtime
+    reads such a dataset from DVC, so the graph must say so. `persisted_ids` are the
+    UUIDs the database holds; an entry among them keeps its own flag.
+    """
+    return [
+        dataset if dataset.id in persisted_ids else dataset.model_copy(update={'is_external_placeholder': True})
+        for dataset in datasets
+    ]
 
 
 def complete_binding_dataset_catalog(
