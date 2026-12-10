@@ -49,7 +49,7 @@ from nodes.explanation_inputs import explained_nodes_from_graph
 from nodes.explanations import build_node_explanation_system
 from nodes.generic import GenericNode
 from nodes.hooks import ActionHook
-from nodes.instance_graph import build_instance_graph, complete_binding_dataset_catalog
+from nodes.instance_graph import build_instance_graph, complete_binding_dataset_catalog, mark_unpersisted_datasets_external
 from nodes.instance_parser import parse_instance_snapshot
 from nodes.instance_serialization import _dimension_catalog_for, build_instance_snapshot, group_dataset_bindings
 from nodes.models import InstanceConfig
@@ -1998,6 +1998,13 @@ class InstanceLoader:
         is_yaml = getattr(self, 'yaml_file_path', None) is not None
         if is_yaml or not snapshot.all_datasets():
             catalog = snapshot.all_datasets()
+            if is_yaml:
+                # A YAML `datasets:` block declares names and editability only. Its UUIDs are
+                # invented by the parser and never persisted, so no entry is a database row,
+                # and the graph must say the data comes from DVC, as `get_instance_graph()`
+                # does for the same instance. Otherwise shape validation (`test_instance`)
+                # looks the entries up in the database and fails.
+                catalog = mark_unpersisted_datasets_external(catalog, ())
             if not catalog and self.instance_config is not None and not is_yaml:
                 catalog.extend(build_instance_snapshot(self.instance_config).all_datasets())
 
