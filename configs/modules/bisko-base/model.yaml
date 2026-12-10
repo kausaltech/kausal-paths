@@ -3122,6 +3122,10 @@ nodes:
   output_dimensions: [energy_carrier]
   input_datasets:
   - id: kommune/fernwaerme_erzeugungsvariante
+    # Business as usual keeps the latest declaration: extend_future carries it into the forecast
+    # years only, so a balance year still counts only what was entered. Without it every forecast
+    # year fell back to the default route (December 2026).
+    extend_future: true
     column: default
   - id: de/kategorien_fernwaerme_varianten
     tags: [template]
@@ -3701,6 +3705,9 @@ nodes:
   output_dimensions: [vehicle_type, road_type]
   input_datasets:
   - id: kommune/fahrleistung_strassenverkehr
+    # Carried into the forecast years with its availability node, so the route that node keeps
+    # has values to compute from.
+    extend_future: true
     column: Value
       # empty_to_zero: the own-mileage template is empty until a city fills it, and this node has
       # to produce a frame with dimensions either way. The zeros do not decide anything -- they
@@ -3761,6 +3768,9 @@ nodes:
   output_dimensions: [vehicle_type, energy_carrier]
   input_datasets:
   - id: kommune/energieverbrauch_strassenverkehr
+    # Carried into the forecast years with its availability node, so the route that node keeps
+    # has values to compute from.
+    extend_future: true
     column: Value
       # empty_to_zero: the template is blank until a city fills it, and this node has to produce a
       # frame with dimensions either way. The zeros decide nothing -- coverage comes from
@@ -3806,6 +3816,10 @@ nodes:
   output_dimensions: [vehicle_type, energy_carrier]
   input_datasets:
   - id: kommune/energieverbrauch_strassenverkehr
+    # Business as usual keeps the latest declaration: extend_future carries it into the forecast
+    # years only, so a balance year still counts only what was entered. Without it every forecast
+    # year fell back to the default route (December 2026).
+    extend_future: true
     column: Value
     filters:
     - dimension: vehicle_type
@@ -4199,6 +4213,9 @@ nodes:
   output_dimensions: [vehicle_type, energy_carrier]
   input_datasets:
   - id: kommune/energieverbrauch_uebriger_verkehr
+    # Carried into the forecast years with its availability node, so the route that node keeps
+    # has values to compute from.
+    extend_future: true
     column: Value
       # empty_to_zero, for the same reason as vehicle_kilometers_own: the template ships blank
       # cells and this node must still produce a dimensioned frame. Coverage is read from
@@ -6104,6 +6121,10 @@ nodes:
   output_dimensions: [vehicle_type, energy_carrier]
   input_datasets:
   - id: kommune/energieverbrauch_uebriger_verkehr
+    # Business as usual keeps the latest declaration: extend_future carries it into the forecast
+    # years only, so a balance year still counts only what was entered. Without it every forecast
+    # year fell back to the default route (December 2026).
+    extend_future: true
     column: Value
   - id: de/pflichtkategorien_uebriger_verkehr
     tags: [template]
@@ -6169,6 +6190,10 @@ nodes:
   output_dimensions: [vehicle_type, road_type]
   input_datasets:
   - id: kommune/fahrleistung_strassenverkehr
+    # Business as usual keeps the latest declaration: extend_future carries it into the forecast
+    # years only, so a balance year still counts only what was entered. Without it every forecast
+    # year fell back to the default route (December 2026).
+    extend_future: true
     column: Value
   # Which vehicle class / road category cells have to exist. In DVC rather than in the database
   # because the data it judges is editable in the admin UI and the requirement must not be.
