@@ -1,0 +1,1050 @@
+# GPC BASIC community inventory: the method, with no city in it.
+#
+# Implements the Global Protocol for Community-Scale Greenhouse Gas Emission Inventories (GPC) 1.1
+# at the BASIC reporting level. It is written as a future framework template, like
+# `modules/bisko-base`: the graph, the subsectors and the scope rules are the fixed core, and a
+# city supplies every number, emission factors included, by replacing the `gpc/*` datasets
+# declared below with its own (`dataset_replacements` in the city config).
+#
+# Phases 1 and 2 of the plan in paths-data `modules/gpc/docs/gpc-basic-model-plan.md`: stationary
+# energy, on-road transport, waste and the BASIC total.
+#
+# Not here yet, and why:
+# - Shapes and data entry. Both describe which subsector x carrier cells a city must fill, which is
+#   the completeness rule "every BASIC row has a value or a notation key". That waits for the
+#   notation keys (kausal-paths `docs/plans/notation-keys.md`).
+# - I.4.4, energy generated in the city and supplied to the grid. GPC reports it in scope 1 but
+#   outside the BASIC total. The first city (Cork) has none, and a node without data cannot
+#   compute, so it is added with the first city that has it, outside `gpc_basic_emissions`.
+# - Scope 3 transmission and distribution losses (I.x.3): BASIC+.
+# - Transport other than on-road (II.2-II.5), and on-road through energy use. The plan (D3) builds
+#   on-road as vehicle-km x energy per vehicle-km x carrier factor, which gives fuels, scope 2 for
+#   electric vehicles and a place for electrification actions. The first city has vehicle-km and a
+#   factor per vehicle-km only, so that is what is here; the energy route is added with the first
+#   city that has energy use by vehicle type, beside this one rather than instead of it.
+#
+# The test of this file: a second city can include it unchanged. Nothing city-specific belongs
+# here, not even a default emission factor.
+
+datasets:
+
+# Every input is the city's. The module declares the identifiers and names; the city's
+# `dataset_replacements` point each one to its own dataset. All of them are editable: a GPC
+# inventory is the city's own report, and the emission factors are its choice too (national
+# factors, typically).
+- id: gpc/stationary_energy_use
+  name_en: Stationary energy use
+  name_fi: Kiinteän energiankäytön energiankulutus
+  name_de: Stationärer Energieverbrauch
+  is_editable: true
+  metrics:
+  - id: energy_use
+    label_en: Energy use
+    label_fi: Energiankulutus
+    label_de: Energieverbrauch
+- id: gpc/emission_factors
+  name_en: Emission factors
+  name_fi: Päästökertoimet
+  name_de: Emissionsfaktoren
+  is_editable: true
+  metrics:
+  - id: emission_factor
+    label_en: Emission factor
+    label_fi: Päästökerroin
+    label_de: Emissionsfaktor
+- id: gpc/on_road_transport
+  name_en: On-road transport
+  name_fi: Tieliikenne
+  name_de: Straßenverkehr
+  is_editable: true
+  metrics:
+  - id: vehicle_kilometres
+    label_en: Vehicle kilometres
+    label_fi: Ajoneuvokilometrit
+    label_de: Fahrzeugkilometer
+  - id: emission_factor
+    label_en: Emission factor per vehicle kilometre
+    label_fi: Päästökerroin ajoneuvokilometriä kohti
+    label_de: Emissionsfaktor je Fahrzeugkilometer
+  - id: vehicle_class_share
+    label_en: Share of vehicle class
+    label_fi: Ajoneuvoluokan osuus
+    label_de: Anteil der Fahrzeugklasse
+- id: gpc/solid_waste
+  name_en: Solid waste
+  name_fi: Kiinteä jäte
+  name_de: Feste Abfälle
+  is_editable: true
+  metrics:
+  - id: waste_generated
+    label_en: Waste generated
+    label_fi: Syntynyt jäte
+    label_de: Erzeugte Abfälle
+  - id: emission_factor
+    label_en: Emission factor per tonne of waste
+    label_fi: Päästökerroin jätetonnia kohti
+    label_de: Emissionsfaktor je Tonne Abfall
+  - id: landfill_emissions
+    label_en: Emissions from landfills in the city
+    label_fi: Kaupungin kaatopaikkojen päästöt
+    label_de: Emissionen der Deponien im Stadtgebiet
+- id: gpc/wastewater
+  name_en: Wastewater
+  name_fi: Jätevesi
+  name_de: Abwasser
+  is_editable: true
+  metrics:
+  - id: population
+    label_en: Population
+    label_fi: Väestö
+    label_de: Bevölkerung
+  - id: emission_factor
+    label_en: Emission factor per person
+    label_fi: Päästökerroin asukasta kohti
+    label_de: Emissionsfaktor je Person
+- id: gpc/reported_emissions
+  name_en: Emissions reported without activity data
+  name_fi: Ilman toimintotietoja raportoidut päästöt
+  name_de: Ohne Aktivitätsdaten gemeldete Emissionen
+  is_editable: true
+  metrics:
+  - id: emissions
+    label_en: Emissions
+    label_fi: Päästöt
+    label_de: Emissionen
+
+dimensions:
+
+# GPC Table 4.3, rows I.1-III.4. The three sectors are groups, not categories: data is entered
+# at subsector level, and a group can select or sum its subsectors but cannot hold a value.
+# The GPC reference number leads each label, because that is how inventories cite a row.
+- id: gpc_subsector
+  label_en: GPC subsector
+  label_fi: GPC-alasektori
+  label_de: GPC-Teilsektor
+  groups:
+  - id: stationary_energy
+    label_en: I Stationary energy
+    label_fi: I Stationaarinen energiankäyttö
+    label_de: I Stationäre Energie
+    color: '#1A5276'
+    order: 1
+  - id: transportation
+    label_en: II Transportation
+    label_fi: II Liikenne
+    label_de: II Verkehr
+    color: '#BF4500'
+    order: 2
+  - id: waste
+    label_en: III Waste
+    label_fi: III Jätteet
+    label_de: III Abfall
+    color: '#6E5A3C'
+    order: 3
+  categories:
+  - id: residential_buildings
+    label_en: I.1 Residential buildings
+    label_fi: I.1 Asuinrakennukset
+    label_de: I.1 Wohngebäude
+    group: stationary_energy
+    color: '#1A5276'
+    order: 1
+  - id: commercial_institutional
+    label_en: I.2 Commercial and institutional buildings and facilities
+    label_fi: I.2 Liike- ja julkiset rakennukset ja laitokset
+    label_de: I.2 Gewerbliche und öffentliche Gebäude und Einrichtungen
+    group: stationary_energy
+    color: '#2E86C1'
+    order: 2
+  - id: manufacturing_construction
+    label_en: I.3 Manufacturing industries and construction
+    label_fi: I.3 Teollisuus ja rakentaminen
+    label_de: I.3 Verarbeitendes Gewerbe und Bauwirtschaft
+    group: stationary_energy
+    color: '#5DADE2'
+    order: 3
+  - id: energy_industries
+    label_en: I.4 Energy industries
+    label_fi: I.4 Energiateollisuus
+    label_de: I.4 Energiewirtschaft
+    group: stationary_energy
+    color: '#85C1E9'
+    order: 4
+  - id: agriculture_forestry_fishing
+    label_en: I.5 Agriculture, forestry and fishing activities
+    label_fi: I.5 Maa-, metsä- ja kalatalous
+    label_de: I.5 Land- und Forstwirtschaft, Fischerei
+    group: stationary_energy
+    color: '#7DCEA0'
+    order: 5
+  - id: non_specified
+    label_en: I.6 Non-specified sources
+    label_fi: I.6 Muut erittelemättömät lähteet
+    label_de: I.6 Nicht spezifizierte Quellen
+    group: stationary_energy
+    color: '#A9CCE3'
+    order: 6
+  - id: fugitive_coal
+    label_en: I.7 Fugitive emissions from mining, processing, storage and transportation of coal
+    label_fi: I.7 Hiilen louhinnan, käsittelyn, varastoinnin ja kuljetuksen hajapäästöt
+    label_de: I.7 Flüchtige Emissionen aus Förderung, Verarbeitung, Lagerung und Transport von Kohle
+    group: stationary_energy
+    color: '#424949'
+    order: 7
+  - id: fugitive_oil_gas
+    label_en: I.8 Fugitive emissions from oil and natural gas systems
+    label_fi: I.8 Öljy- ja maakaasujärjestelmien hajapäästöt
+    label_de: I.8 Flüchtige Emissionen aus Öl- und Erdgassystemen
+    group: stationary_energy
+    color: '#7F8C8D'
+    order: 8
+  - id: on_road
+    label_en: II.1 On-road transportation
+    label_fi: II.1 Tieliikenne
+    label_de: II.1 Straßenverkehr
+    group: transportation
+    color: '#BF4500'
+    order: 9
+  - id: railways
+    label_en: II.2 Railways
+    label_fi: II.2 Raideliikenne
+    label_de: II.2 Schienenverkehr
+    group: transportation
+    color: '#E67E22'
+    order: 10
+  - id: waterborne_navigation
+    label_en: II.3 Waterborne navigation
+    label_fi: II.3 Vesiliikenne
+    label_de: II.3 Schifffahrt
+    group: transportation
+    color: '#F0B27A'
+    order: 11
+  - id: aviation
+    label_en: II.4 Aviation
+    label_fi: II.4 Lentoliikenne
+    label_de: II.4 Luftverkehr
+    group: transportation
+    color: '#F5CBA7'
+    order: 12
+  - id: off_road
+    label_en: II.5 Off-road transportation
+    label_fi: II.5 Työkoneet ja muu maastoliikenne
+    label_de: II.5 Mobile Maschinen und Geräte
+    group: transportation
+    color: '#7B1A00'
+    order: 13
+  - id: solid_waste_disposal
+    label_en: III.1 Solid waste disposal
+    label_fi: III.1 Kiinteän jätteen loppusijoitus
+    label_de: III.1 Ablagerung fester Abfälle
+    group: waste
+    color: '#6E5A3C'
+    order: 14
+  - id: biological_treatment
+    label_en: III.2 Biological treatment of waste
+    label_fi: III.2 Jätteen biologinen käsittely
+    label_de: III.2 Biologische Abfallbehandlung
+    group: waste
+    color: '#A0855B'
+    order: 15
+  - id: incineration_open_burning
+    label_en: III.3 Incineration and open burning
+    label_fi: III.3 Jätteenpoltto ja avopoltto
+    label_de: III.3 Verbrennung und offene Verbrennung
+    group: waste
+    color: '#8E8E8E'
+    order: 16
+  - id: wastewater
+    label_en: III.4 Wastewater treatment and discharge
+    label_fi: III.4 Jäteveden käsittely ja purku
+    label_de: III.4 Abwasserbehandlung und -einleitung
+    group: waste
+    color: '#5D6D7E'
+    order: 17
+
+# Identifiers as in nzc.yaml, so that a comparison with an NZC model joins on them.
+- id: scope
+  label_en: Scope
+  label_fi: Scope
+  label_de: Scope
+  categories:
+  - id: scope1
+    label_en: Scope 1 (emissions in the city)
+    label_fi: Scope 1 (päästöt kaupungin alueella)
+    label_de: Scope 1 (Emissionen im Stadtgebiet)
+    color: '#1A5276'
+    order: 1
+  - id: scope2
+    label_en: Scope 2 (grid-supplied energy used in the city)
+    label_fi: Scope 2 (kaupungissa käytetty verkkoenergia)
+    label_de: Scope 2 (im Stadtgebiet genutzte netzgebundene Energie)
+    color: '#5DADE2'
+    order: 2
+  - id: scope3
+    label_en: Scope 3 (emissions outside the city caused by its activities)
+    label_fi: Scope 3 (kaupungin toiminnan aiheuttamat päästöt sen ulkopuolella)
+    label_de: Scope 3 (durch die Stadt verursachte Emissionen außerhalb des Stadtgebiets)
+    color: '#A9CCE3'
+    order: 3
+
+# Every value is CO2 equivalent, in kt_co2e or g_co2e, with the 100-year global warming
+# potentials of the IPCC Sixth Assessment Report (AR6). The dimension says which gas the
+# equivalent comes from; `co2e` is for a source that does not split by gas.
+- id: ghg
+  label_en: Greenhouse gas
+  label_fi: Kasvihuonekaasu
+  label_de: Treibhausgas
+  categories:
+  - id: co2e
+    label_en: CO₂ equivalent, not split by gas
+    label_fi: CO₂-ekvivalentti, kaasuja erittelemättä
+    label_de: CO₂-Äquivalent, nicht nach Gasen aufgeteilt
+    order: 1
+  - id: co2
+    label_en: CO₂
+    label_fi: CO₂
+    label_de: CO₂
+    order: 2
+  - id: ch4
+    label_en: CH₄
+    label_fi: CH₄
+    label_de: CH₄
+    order: 3
+  - id: n2o
+    label_en: N₂O
+    label_fi: N₂O
+    label_de: N₂O
+    order: 4
+
+# The groups are the scope rule for stationary energy and transport, so they belong to the method
+# rather than to a city: a grid-supplied carrier gives scope 2 where it is used, and a fuel burned
+# in the city gives scope 1 (GPC 6.1 and 7.1). Every carrier is in exactly one group.
+#
+# Categories follow the IPCC 2006 fuel list where it has one. Where a national inventory uses a
+# finer split with its own factors, a category may be added, but never one that merges two fuels
+# with different factors. Identifiers match bisko-base where the meaning is the same.
+- id: energy_carrier
+  label_en: Energy carrier
+  label_fi: Energialähde
+  label_de: Energieträger
+  groups:
+  - id: grid_supplied
+    label_en: Grid-supplied energy
+    label_fi: Verkosta toimitettu energia
+    label_de: Netzgebundene Energie
+    order: 1
+  - id: fuels
+    label_en: Fuels burned in the city
+    label_fi: Kaupungissa poltetut polttoaineet
+    label_de: Im Stadtgebiet verbrannte Brennstoffe
+    order: 2
+  categories:
+  - id: electricity
+    label_en: Electricity
+    label_fi: Sähkö
+    label_de: Strom
+    group: grid_supplied
+    color: '#2E4DA7'
+    order: 1
+  - id: district_heating
+    label_en: District heating
+    label_fi: Kaukolämpö
+    label_de: Fernwärme
+    group: grid_supplied
+    color: '#8E4B10'
+    order: 2
+  - id: natural_gas
+    label_en: Natural gas
+    label_fi: Maakaasu
+    label_de: Erdgas
+    group: fuels
+    color: '#1A5276'
+    order: 3
+  - id: lpg
+    label_en: Liquefied petroleum gas (LPG)
+    label_fi: Nestekaasu
+    label_de: Flüssiggas
+    group: fuels
+    color: '#5D8AA8'
+    order: 4
+  - id: heating_oil
+    label_en: Heating oil
+    label_fi: Lämmitysöljy
+    label_de: Heizöl
+    group: fuels
+    color: '#7B1A00'
+    order: 5
+  - id: anthracite
+    label_en: Anthracite
+    label_fi: Antrasiitti
+    label_de: Anthrazit
+    group: fuels
+    color: '#17202A'
+    order: 6
+  - id: bituminous_coal
+    label_en: Bituminous coal
+    label_fi: Kivihiili
+    label_de: Steinkohle
+    group: fuels
+    color: '#2C2C2C'
+    order: 7
+  - id: smokeless_fuel
+    label_en: Manufactured smokeless fuel
+    label_fi: Valmistettu savuton kiinteä polttoaine
+    label_de: Rauchfreier Kohlebrennstoff
+    group: fuels
+    color: '#4D4D4D'
+    order: 8
+  - id: solid_multi_fuel
+    label_en: Solid multi-fuel
+    label_fi: Kiinteä sekapolttoaine
+    label_de: Fester Mischbrennstoff
+    group: fuels
+    color: '#5B4636'
+    order: 9
+  - id: peat
+    label_en: Peat
+    label_fi: Turve
+    label_de: Torf
+    group: fuels
+    color: '#6E4B2A'
+    order: 10
+  - id: peat_briquettes
+    label_en: Peat briquettes
+    label_fi: Turvebriketit
+    label_de: Torfbriketts
+    group: fuels
+    color: '#8B5E3C'
+    order: 11
+  - id: wood
+    label_en: Wood
+    label_fi: Puu
+    label_de: Holz
+    group: fuels
+    color: '#4E7D32'
+    order: 12
+
+# Kinds of road vehicle within GPC II.1. The transport modes (road, rail, water, air, off-road)
+# are the subsectors of `gpc_subsector`, so this dimension holds vehicle classes only, and its
+# identifier is the one most Paths models use for them (`nzc.yaml` calls a mix of modes and
+# vehicle classes `transport_mode`). Category identifiers are as in nzc.yaml where the class
+# means the same; `public_passenger_services` and `other_road` are new because NZC has no class of
+# that meaning (its `buses` is buses only).
+- id: vehicle_type
+  label_en: Vehicle class
+  label_fi: Ajoneuvoluokka
+  label_de: Fahrzeugklasse
+  categories:
+  - id: cars
+    label_en: Private cars
+    label_fi: Henkilöautot
+    label_de: Pkw
+    color: '#BF4500'
+    order: 1
+  - id: light_trucks
+    label_en: Light goods vehicles
+    label_fi: Pakettiautot
+    label_de: Leichte Nutzfahrzeuge
+    color: '#E67E22'
+    order: 2
+  - id: heavy_trucks
+    label_en: Heavy goods vehicles
+    label_fi: Raskaat kuorma-autot
+    label_de: Schwere Nutzfahrzeuge
+    color: '#7B1A00'
+    order: 3
+  - id: public_passenger_services
+    label_en: Public passenger services
+    label_fi: Joukkoliikenne ja muu ammattimainen henkilöliikenne
+    label_de: Öffentlicher Personenverkehr
+    color: '#F0B27A'
+    order: 4
+  - id: other_road
+    label_en: Other and unspecified road transport
+    label_fi: Muu ja erittelemätön tieliikenne
+    label_de: Sonstiger und nicht zugeordneter Straßenverkehr
+    color: '#A04000'
+    order: 5
+
+nodes:
+
+# --- I Stationary energy ----------------------------------------------------------------------
+
+- id: stationary_energy_use
+  is_editable: false
+  name_en: Stationary energy use
+  name_fi: Kiinteä energiankäyttö
+  name_de: Stationärer Energieverbrauch
+  description_en: |
+    The energy used in buildings, industry and other stationary sources in the city, by GPC
+    subsector and energy carrier: grid-supplied electricity and district heating as well as
+    the fuels burned on site.
+  description_fi: |
+    Rakennuksissa, teollisuudessa ja muissa kiinteissä kohteissa käytetty energia kaupungin
+    alueella GPC-alasektoreittain ja energialähteittäin: verkosta saatu sähkö ja kaukolämpö sekä
+    paikan päällä poltetut polttoaineet.
+  description_de: |
+    Die in Gebäuden, in der Industrie und an anderen stationären Quellen im Stadtgebiet genutzte
+    Energie, nach GPC-Teilsektor und Energieträger: netzgebundener Strom und Fernwärme sowie die
+    vor Ort verbrannten Brennstoffe.
+  type: simple.AdditiveNode2
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [gpc_subsector, energy_carrier]
+  output_dimensions: [gpc_subsector, energy_carrier]
+  input_datasets:
+  - id: gpc/stationary_energy_use
+    column: energy_use
+    binding_owner: instance
+
+- id: energy_emission_factors
+  is_editable: false
+  name_en: Emission factors of energy carriers
+  name_fi: Energialähteiden päästökertoimet
+  name_de: Emissionsfaktoren der Energieträger
+  description_en: |
+    Greenhouse gas emissions per unit of energy, for each energy carrier. For electricity this
+    is the average factor of the grid that supplies the city (the location-based method), as the
+    GPC requires for scope 2.
+  description_fi: |
+    Kasvihuonekaasupäästöt energiayksikköä kohti energialähteittäin. Sähkölle käytetään
+    kaupunkia syöttävän sähköverkon keskimääräistä kerrointa (sijaintiperusteinen menetelmä),
+    kuten GPC edellyttää scope 2 -päästöille.
+  description_de: |
+    Treibhausgasemissionen je Energieeinheit für jeden Energieträger. Für Strom ist es der
+    durchschnittliche Faktor des Netzes, das die Stadt versorgt (standortbasierte Methode), wie
+    das GPC es für Scope 2 verlangt.
+  type: simple.AdditiveNode2
+  quantity: emission_factor
+  unit: g_co2e/kWh
+  input_dimensions: [energy_carrier, ghg]
+  output_dimensions: [energy_carrier, ghg]
+  input_datasets:
+  - id: gpc/emission_factors
+    column: emission_factor
+    binding_owner: instance
+
+# Rows I.x.1: the energy carriers in the `fuels` group, burned in the city.
+- id: stationary_fuel_combustion_emissions
+  is_editable: false
+  name_en: Stationary fuel combustion (scope 1)
+  name_fi: Polttoaineiden poltto kiinteissä kohteissa (scope 1)
+  name_de: Brennstoffverbrennung in stationären Anlagen (Scope 1)
+  description_en: |
+    Emissions from fuels burned in buildings, industry and other stationary sources in the city:
+    fuel use times its emission factor.
+  description_fi: |
+    Rakennuksissa, teollisuudessa ja muissa kiinteissä kohteissa kaupungin alueella poltettujen
+    polttoaineiden päästöt: polttoaineen käyttö kerrottuna sen päästökertoimella.
+  description_de: |
+    Emissionen aus Brennstoffen, die in Gebäuden, in der Industrie und an anderen stationären
+    Quellen im Stadtgebiet verbrannt werden: Brennstoffverbrauch mal Emissionsfaktor.
+  type: simple.MultiplicativeNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, energy_carrier, ghg]
+  output_dimensions: [gpc_subsector, energy_carrier, ghg]
+  input_nodes:
+  - id: stationary_energy_use
+    from_dimensions:
+    - id: energy_carrier
+      groups: [fuels]
+  - id: energy_emission_factors
+  output_nodes:
+  - id: stationary_energy_emissions
+    to_dimensions:
+    - id: gpc_subsector
+    - id: energy_carrier
+    - id: ghg
+    - id: scope
+      categories: [scope1]
+
+# Rows I.x.2: grid-supplied energy used in the city, wherever it was generated.
+- id: stationary_grid_energy_emissions
+  is_editable: false
+  name_en: Grid-supplied energy in stationary use (scope 2)
+  name_fi: Verkosta saatu energia kiinteissä kohteissa (scope 2)
+  name_de: Netzgebundene Energie in stationärer Nutzung (Scope 2)
+  description_en: |
+    Emissions from the electricity and district heating used in buildings, industry and other
+    stationary sources in the city. They are counted where the energy is used, even when it is
+    generated outside the city.
+  description_fi: |
+    Rakennuksissa, teollisuudessa ja muissa kiinteissä kohteissa kaupungin alueella käytetyn
+    sähkön ja kaukolämmön päästöt. Ne lasketaan siellä, missä energia käytetään, vaikka se olisi
+    tuotettu kaupungin ulkopuolella.
+  description_de: |
+    Emissionen aus Strom und Fernwärme, die in Gebäuden, in der Industrie und an anderen
+    stationären Quellen im Stadtgebiet genutzt werden. Sie werden dort gezählt, wo die Energie
+    genutzt wird, auch wenn sie außerhalb der Stadt erzeugt wurde.
+  type: simple.MultiplicativeNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, energy_carrier, ghg]
+  output_dimensions: [gpc_subsector, energy_carrier, ghg]
+  input_nodes:
+  - id: stationary_energy_use
+    from_dimensions:
+    - id: energy_carrier
+      groups: [grid_supplied]
+  - id: energy_emission_factors
+  output_nodes:
+  - id: stationary_energy_emissions
+    to_dimensions:
+    - id: gpc_subsector
+    - id: energy_carrier
+    - id: ghg
+    - id: scope
+      categories: [scope2]
+
+# For a row the city's inventory gives only as emissions. The city states the scope itself, so
+# this node is where the scope rule is not enforced by the graph; keep its use small and
+# explained in the dataset's comments.
+- id: reported_emissions
+  is_editable: false
+  name_en: Emissions reported without activity data
+  name_fi: Ilman toimintotietoja raportoidut päästöt
+  name_de: Ohne Aktivitätsdaten gemeldete Emissionen
+  description_en: |
+    Emissions that the city's inventory gives as a total, with no energy use or other activity
+    behind them. Each row states its subsector, scope and energy carrier.
+  description_fi: |
+    Päästöt, jotka kaupungin inventaario antaa pelkkänä summana ilman energiankulutusta tai muuta
+    toimintotietoa. Jokaisella rivillä on alasektori, scope ja energialähde.
+  description_de: |
+    Emissionen, die das Inventar der Stadt nur als Summe angibt, ohne Energieverbrauch oder andere
+    Aktivitätsdaten. Jede Zeile nennt Teilsektor, Scope und Energieträger.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, scope, energy_carrier, ghg]
+  output_dimensions: [gpc_subsector, scope, energy_carrier, ghg]
+  input_datasets:
+  - id: gpc/reported_emissions
+    column: emissions
+    binding_owner: instance
+  output_nodes:
+  - id: stationary_energy_emissions
+    from_dimensions:
+    - id: gpc_subsector
+      groups: [stationary_energy]
+
+- id: stationary_energy_emissions
+  is_editable: false
+  name_en: I Stationary energy
+  name_fi: I Stationaarinen energiankäyttö
+  name_de: I Stationäre Energie
+  description_en: |
+    All emissions of GPC sector I, stationary energy, in the BASIC total: fuels burned in the city
+    (scope 1) and grid-supplied energy used in it (scope 2).
+  description_fi: |
+    Kaikki GPC-sektorin I, stationaarisen energiankäytön, päästöt BASIC-kokonaismäärässä:
+    kaupungissa poltetut polttoaineet (scope 1) ja siellä käytetty verkkoenergia (scope 2).
+  description_de: |
+    Alle Emissionen des GPC-Sektors I, stationäre Energie, in der BASIC-Summe: im Stadtgebiet
+    verbrannte Brennstoffe (Scope 1) und dort genutzte netzgebundene Energie (Scope 2).
+  color: '#1A5276'
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, scope, energy_carrier, ghg]
+  output_dimensions: [gpc_subsector, scope, energy_carrier, ghg]
+  output_nodes:
+  - id: gpc_basic_emissions
+    from_dimensions:
+    - id: energy_carrier
+      flatten: true
+
+# --- II Transportation -------------------------------------------------------------------------
+
+- id: on_road_vehicle_kilometres
+  is_editable: false
+  name_en: On-road vehicle kilometres
+  name_fi: Tieliikenteen ajoneuvokilometrit
+  name_de: Fahrzeugkilometer im Straßenverkehr
+  description_en: |
+    The distance all road vehicles drive in a year, counted as the GPC method the city has chosen
+    requires: for example on the roads inside the city, or on the trips that start or end there.
+  description_fi: |
+    Kaikkien tieajoneuvojen vuodessa ajama matka laskettuna kaupungin valitseman GPC-menetelmän
+    mukaan: esimerkiksi kaupungin alueen teillä tai kaupunkiin alkavilla tai päättyvillä matkoilla.
+  description_de: |
+    Die Strecke, die alle Straßenfahrzeuge in einem Jahr zurücklegen, gezählt nach der GPC-Methode,
+    die die Stadt gewählt hat: zum Beispiel auf den Straßen im Stadtgebiet oder auf den Fahrten,
+    die dort beginnen oder enden.
+  type: simple.AdditiveNode2
+  quantity: mileage
+  unit: Mvkm/a
+  input_datasets:
+  - id: gpc/on_road_transport
+    column: vehicle_kilometres
+    binding_owner: instance
+    filters:
+    - column: vehicle_type
+    - column: ghg
+
+- id: on_road_emission_factor
+  is_editable: false
+  name_en: Emission factor of road vehicles
+  name_fi: Tieajoneuvojen päästökerroin
+  name_de: Emissionsfaktor der Straßenfahrzeuge
+  description_en: |
+    Greenhouse gas emissions per vehicle kilometre, averaged over the vehicles on the city's roads.
+  description_fi: |
+    Kasvihuonekaasupäästöt ajoneuvokilometriä kohti keskimäärin kaupungin teillä liikkuvista
+    ajoneuvoista.
+  description_de: |
+    Treibhausgasemissionen je Fahrzeugkilometer, gemittelt über die Fahrzeuge auf den Straßen der
+    Stadt.
+  type: simple.AdditiveNode2
+  quantity: emission_factor
+  unit: g_co2e/vkm
+  input_dimensions: [ghg]
+  output_dimensions: [ghg]
+  input_datasets:
+  - id: gpc/on_road_transport
+    column: emission_factor
+    binding_owner: instance
+    filters:
+    - column: vehicle_type
+
+- id: on_road_vehicle_class_shares
+  is_editable: false
+  name_en: Shares of vehicle classes in on-road emissions
+  name_fi: Ajoneuvoluokkien osuudet tieliikenteen päästöistä
+  name_de: Anteile der Fahrzeugklassen an den Emissionen des Straßenverkehrs
+  description_en: |
+    How on-road emissions divide between cars, goods vehicles, public transport and other
+    vehicles. The shares add up to one.
+  description_fi: |
+    Miten tieliikenteen päästöt jakautuvat henkilöautojen, tavarankuljetusajoneuvojen,
+    joukkoliikenteen ja muiden ajoneuvojen kesken. Osuuksien summa on yksi.
+  description_de: |
+    Wie sich die Emissionen des Straßenverkehrs auf Pkw, Nutzfahrzeuge, öffentlichen Verkehr und
+    sonstige Fahrzeuge verteilen. Die Anteile ergeben zusammen eins.
+  type: simple.AdditiveNode2
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [vehicle_type]
+  output_dimensions: [vehicle_type]
+  input_datasets:
+  - id: gpc/on_road_transport
+    column: vehicle_class_share
+    binding_owner: instance
+    filters:
+    - column: ghg
+
+# Row II.1.1. The emissions of the fuels burned in the vehicles, so scope 1 by the scope rule of
+# GPC 7.1. Electricity charged in the city is II.1.2 (scope 2); with vehicle-km and a factor per
+# vehicle-km it cannot be separated, and a city whose metered grid electricity includes charging
+# has it in sector I. The split by vehicle class only divides the total: it changes no sum.
+- id: on_road_emissions
+  is_editable: false
+  name_en: On-road transport (scope 1)
+  name_fi: Tieliikenne (scope 1)
+  name_de: Straßenverkehr (Scope 1)
+  description_en: |
+    Emissions from the fuel burned by road vehicles: vehicle kilometres times the emission factor,
+    divided between the vehicle classes.
+  description_fi: |
+    Tieajoneuvojen polttamien polttoaineiden päästöt: ajoneuvokilometrit kerrottuna
+    päästökertoimella ja jaettuna ajoneuvoluokkien kesken.
+  description_de: |
+    Emissionen aus dem Kraftstoff, den Straßenfahrzeuge verbrennen: Fahrzeugkilometer mal
+    Emissionsfaktor, aufgeteilt auf die Fahrzeugklassen.
+  type: simple.MultiplicativeNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [vehicle_type, ghg]
+  output_dimensions: [vehicle_type, ghg]
+  input_nodes:
+  - on_road_vehicle_kilometres
+  - on_road_emission_factor
+  - on_road_vehicle_class_shares
+  output_nodes:
+  - id: transport_emissions
+    from_dimensions:
+    - id: vehicle_type
+      flatten: true
+    to_dimensions:
+    - id: ghg
+    - id: gpc_subsector
+      categories: [on_road]
+    - id: scope
+      categories: [scope1]
+
+- id: transport_emissions
+  is_editable: false
+  name_en: II Transportation
+  name_fi: II Liikenne
+  name_de: II Verkehr
+  description_en: |
+    All emissions of GPC sector II, transportation, in the BASIC total: fuel burned by vehicles in
+    the city (scope 1) and grid electricity they use there (scope 2).
+  description_fi: |
+    Kaikki GPC-sektorin II, liikenteen, päästöt BASIC-kokonaismäärässä: ajoneuvojen kaupungissa
+    polttamat polttoaineet (scope 1) ja niiden siellä käyttämä verkkosähkö (scope 2).
+  description_de: |
+    Alle Emissionen des GPC-Sektors II, Verkehr, in der BASIC-Summe: von Fahrzeugen im Stadtgebiet
+    verbrannter Kraftstoff (Scope 1) und dort genutzter Netzstrom (Scope 2).
+  color: '#BF4500'
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, scope, ghg]
+  output_dimensions: [gpc_subsector, scope, ghg]
+  output_nodes:
+  - gpc_basic_emissions
+
+# --- III Waste ----------------------------------------------------------------------------------
+
+# GPC counts the waste generated in the city wherever it is treated: scope 1 where it is treated in
+# the city (III.x.1), scope 3 where it is treated outside (III.x.2). Waste from elsewhere treated in
+# the city (III.x.3) is outside BASIC and has no node. Incineration with energy recovery is not a
+# waste row: GPC puts it in stationary energy where the plant is. Recycling is not a waste row
+# either.
+
+- id: solid_waste_generated
+  is_editable: false
+  name_en: Solid waste generated
+  name_fi: Syntynyt kiinteä jäte
+  name_de: Erzeugte feste Abfälle
+  description_en: |
+    The solid waste the city's households, businesses and institutions produce in a year, measured
+    by what is collected from them.
+  description_fi: |
+    Kaupungin kotitalouksien, yritysten ja laitosten vuodessa tuottama kiinteä jäte, mitattuna
+    niiltä kerätyn jätteen määrällä.
+  description_de: |
+    Die festen Abfälle, die Haushalte, Unternehmen und Einrichtungen der Stadt in einem Jahr
+    erzeugen, gemessen an der bei ihnen gesammelten Menge.
+  type: simple.AdditiveNode2
+  quantity: mass
+  unit: t/a
+  input_datasets:
+  - id: gpc/solid_waste
+    column: waste_generated
+    binding_owner: instance
+    filters:
+    - column: gpc_subsector
+    - column: scope
+    - column: ghg
+
+# One factor per GPC row and scope, per tonne of all waste generated rather than per tonne on that
+# route: the share of the waste each treatment receives is inside the factor. A city that knows
+# its tonnes by route can enter the shares in the factors the same way.
+- id: solid_waste_emission_factors
+  is_editable: false
+  name_en: Emission factors of solid waste treatment
+  name_fi: Kiinteän jätteen käsittelyn päästökertoimet
+  name_de: Emissionsfaktoren der Behandlung fester Abfälle
+  description_en: |
+    Greenhouse gas emissions per tonne of waste generated, for each way of treating it: landfill,
+    composting and other biological treatment, incineration without energy recovery. Each factor
+    includes the share of the waste that goes that way.
+  description_fi: |
+    Kasvihuonekaasupäästöt syntynyttä jätetonnia kohti kullekin käsittelytavalle:
+    kaatopaikka, kompostointi ja muu biologinen käsittely sekä poltto ilman energian
+    talteenottoa. Kukin kerroin sisältää osuuden jätteestä, joka käsitellään sillä tavalla.
+  description_de: |
+    Treibhausgasemissionen je Tonne erzeugter Abfälle für jede Behandlungsart: Deponie,
+    Kompostierung und andere biologische Behandlung, Verbrennung ohne Energierückgewinnung. Jeder
+    Faktor enthält den Anteil der Abfälle, der so behandelt wird.
+  type: simple.AdditiveNode2
+  quantity: emission_factor
+  unit: kg_co2e/t
+  input_dimensions: [gpc_subsector, scope, ghg]
+  output_dimensions: [gpc_subsector, scope, ghg]
+  input_datasets:
+  - id: gpc/solid_waste
+    column: emission_factor
+    binding_owner: instance
+
+- id: solid_waste_treatment_emissions
+  is_editable: false
+  name_en: Treatment of the city's solid waste
+  name_fi: Kaupungin kiinteän jätteen käsittely
+  name_de: Behandlung der festen Abfälle der Stadt
+  description_en: |
+    Emissions from treating the solid waste the city generates, inside or outside the city: the
+    waste generated times the emission factor of each way of treating it.
+  description_fi: |
+    Kaupungissa syntyvän kiinteän jätteen käsittelyn päästöt kaupungin sisällä tai sen
+    ulkopuolella: syntynyt jäte kerrottuna kunkin käsittelytavan päästökertoimella.
+  description_de: |
+    Emissionen aus der Behandlung der festen Abfälle der Stadt, innerhalb oder außerhalb des
+    Stadtgebiets: erzeugte Abfälle mal Emissionsfaktor jeder Behandlungsart.
+  type: simple.MultiplicativeNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, scope, ghg]
+  output_dimensions: [gpc_subsector, scope, ghg]
+  input_nodes:
+  - solid_waste_generated
+  - solid_waste_emission_factors
+  output_nodes:
+  - waste_emissions
+
+# Row III.1.1 for landfills in the city that no longer take the city's waste, or whose emissions
+# the city has measured: their methane comes from waste deposited in earlier years, so it is not
+# proportional to this year's waste. A landfill in the city that takes the city's waste goes
+# either here or in the per-tonne factors in scope 1, never both. Methane that is captured and
+# burned is not counted: the CO2 is biogenic, and GPC reports it outside the total.
+- id: landfill_emissions_in_city
+  is_editable: false
+  name_en: Landfills in the city
+  name_fi: Kaupungin alueen kaatopaikat
+  name_de: Deponien im Stadtgebiet
+  description_en: |
+    Methane that escapes to the air from landfills inside the city, including closed ones.
+    Landfill gas that is collected and burned is not counted here.
+  description_fi: |
+    Kaupungin alueella olevista kaatopaikoista, myös suljetuista, ilmaan vapautuva metaani.
+    Kerättyä ja poltettua kaatopaikkakaasua ei lasketa tähän.
+  description_de: |
+    Methan, das aus Deponien im Stadtgebiet, auch stillgelegten, in die Luft entweicht.
+    Gesammeltes und verbranntes Deponiegas wird hier nicht gezählt.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [scope, ghg]
+  output_dimensions: [scope, ghg]
+  input_datasets:
+  - id: gpc/solid_waste
+    column: landfill_emissions
+    binding_owner: instance
+    filters:
+    - column: gpc_subsector
+  output_nodes:
+  - id: waste_emissions
+    to_dimensions:
+    - id: scope
+    - id: ghg
+    - id: gpc_subsector
+      categories: [solid_waste_disposal]
+
+- id: wastewater_population
+  is_editable: false
+  name_en: Population served by wastewater treatment
+  name_fi: Jätevedenkäsittelyn piirissä oleva väestö
+  name_de: An die Abwasserbehandlung angeschlossene Bevölkerung
+  description_en: |
+    The people whose wastewater is collected and treated: the city's population.
+  description_fi: |
+    Ihmiset, joiden jätevesi kerätään ja käsitellään: kaupungin väestö.
+  description_de: |
+    Die Menschen, deren Abwasser gesammelt und behandelt wird: die Bevölkerung der Stadt.
+  type: simple.AdditiveNode2
+  quantity: population
+  unit: cap
+  input_datasets:
+  - id: gpc/wastewater
+    column: population
+    binding_owner: instance
+    filters:
+    - column: scope
+    - column: ghg
+
+# The scope is data, because it depends on where the treatment plant is: scope 1 inside the city
+# (III.4.1), scope 3 outside it (III.4.2).
+- id: wastewater_emission_factor
+  is_editable: false
+  name_en: Emission factor of wastewater treatment
+  name_fi: Jätevedenkäsittelyn päästökerroin
+  name_de: Emissionsfaktor der Abwasserbehandlung
+  description_en: |
+    Greenhouse gas emissions from treating and discharging one person's wastewater in a year.
+  description_fi: |
+    Yhden ihmisen vuodessa tuottaman jäteveden käsittelyn ja purkamisen kasvihuonekaasupäästöt.
+  description_de: |
+    Treibhausgasemissionen aus der Behandlung und Einleitung des Abwassers einer Person in einem
+    Jahr.
+  type: simple.AdditiveNode2
+  quantity: emission_factor
+  unit: kg_co2e/cap/a
+  input_dimensions: [scope, ghg]
+  output_dimensions: [scope, ghg]
+  input_datasets:
+  - id: gpc/wastewater
+    column: emission_factor
+    binding_owner: instance
+
+- id: wastewater_emissions
+  is_editable: false
+  name_en: Wastewater treatment and discharge
+  name_fi: Jäteveden käsittely ja purku
+  name_de: Abwasserbehandlung und -einleitung
+  description_en: |
+    Emissions from treating and discharging the city's wastewater: population times the emission
+    factor per person.
+  description_fi: |
+    Kaupungin jäteveden käsittelyn ja purkamisen päästöt: väestö kerrottuna asukaskohtaisella
+    päästökertoimella.
+  description_de: |
+    Emissionen aus der Behandlung und Einleitung des Abwassers der Stadt: Bevölkerung mal
+    Emissionsfaktor je Person.
+  type: simple.MultiplicativeNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [scope, ghg]
+  output_dimensions: [scope, ghg]
+  input_nodes:
+  - wastewater_population
+  - wastewater_emission_factor
+  output_nodes:
+  - id: waste_emissions
+    to_dimensions:
+    - id: scope
+    - id: ghg
+    - id: gpc_subsector
+      categories: [wastewater]
+
+- id: waste_emissions
+  is_editable: false
+  name_en: III Waste
+  name_fi: III Jätteet
+  name_de: III Abfall
+  description_en: |
+    All emissions of GPC sector III, waste, in the BASIC total: the solid waste and wastewater the
+    city generates, treated in the city (scope 1) or outside it (scope 3).
+  description_fi: |
+    Kaikki GPC-sektorin III, jätteiden, päästöt BASIC-kokonaismäärässä: kaupungissa syntyvä
+    kiinteä jäte ja jätevesi, käsiteltynä kaupungissa (scope 1) tai sen ulkopuolella (scope 3).
+  description_de: |
+    Alle Emissionen des GPC-Sektors III, Abfall, in der BASIC-Summe: die festen Abfälle und das
+    Abwasser der Stadt, behandelt im Stadtgebiet (Scope 1) oder außerhalb (Scope 3).
+  color: '#6E5A3C'
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, scope, ghg]
+  output_dimensions: [gpc_subsector, scope, ghg]
+  output_nodes:
+  - gpc_basic_emissions
+
+# --- BASIC total --------------------------------------------------------------------------------
+
+# The total a GPC BASIC inventory reports. Emissions that GPC counts in scope 1 but leaves out of
+# BASIC (I.4.4 energy supplied to the grid, III.x.3 imported waste) must never feed this node.
+- id: gpc_basic_emissions
+  is_editable: false
+  name_en: Greenhouse gas emissions, GPC BASIC
+  name_fi: Kasvihuonekaasupäästöt, GPC BASIC
+  name_de: Treibhausgasemissionen, GPC BASIC
+  description_en: |
+    The city's greenhouse gas emissions as the GPC BASIC level counts them: stationary energy and
+    transport in scopes 1 and 2, and the waste the city generates, wherever it is treated.
+  description_fi: |
+    Kaupungin kasvihuonekaasupäästöt GPC:n BASIC-tason mukaan laskettuina: stationaarinen
+    energiankäyttö ja liikenne scopeissa 1 ja 2 sekä kaupungissa syntyvät jätteet riippumatta
+    siitä, missä ne käsitellään.
+  description_de: |
+    Die Treibhausgasemissionen der Stadt nach der BASIC-Stufe des GPC: stationäre Energie und
+    Verkehr in Scope 1 und 2 sowie die in der Stadt erzeugten Abfälle, wo immer sie behandelt
+    werden.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_subsector, scope, ghg]
+  output_dimensions: [gpc_subsector, scope, ghg]
+  is_outcome: true

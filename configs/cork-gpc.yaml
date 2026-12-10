@@ -1,0 +1,109 @@
+# Cork City as a GPC BASIC inventory, built on the `gpc-base` module.
+#
+# Rebuilt from scratch on the data behind `cork-nzc`, so that the two models can be compared: a
+# standard GPC core with city data, against the NetZeroPlanner model. The plan, the source of every
+# row and the open questions are in paths-data:
+#   - modules/gpc/docs/gpc-basic-model-plan.md   the plan and its decisions (D1-D19)
+#   - models/cork/docs/gpc_source_table.md       which source feeds which GPC row, and why
+#   - models/cork/scripts/build_gpc_datasets.py  the producer of every cork/gpc/* dataset
+#
+# Phases 1 and 2: stationary energy (GPC sector I), on-road transport (II.1) and waste (III).
+# On-road is counted by the geographic method (GPC 7.3): the NTA ENEVAL model behind it computes
+# emissions on the road links inside the city. Rail, waterborne and aviation have no BASIC data yet
+# (source table §2). Waste is the city's collected waste, treated outside the city (scope 3), the
+# former Kinsale Road landfill in the city (scope 1, zero until the fugitive methane is confirmed)
+# and wastewater (scope 3, Uisce Éireann's benchmark per person as a stand-in); source table §3.
+#
+# The values are the KPMG 2023 Baseline Emissions Inventory (BEI), with KPMG's errors corrected
+# rather than reproduced (D16), which is the opposite of `cork-nzc`. The corrections are entries 4,
+# 5 and 9 of paths-data models/cork/docs/kpmg_error_register.md; entry 8 cannot be corrected
+# without new data and is carried over.
+
+id: cork-gpc
+default_language: en
+supported_languages: [fi, de]
+dataset_repo:
+  url: https://github.com/kausaltech/dvctest.git
+  commit: b5e9e2d45cb42d043a4e4e139b88fab4b2a5aaa9
+  dvc_remote: kausal-s3
+name_en: Cork City greenhouse gas inventory (GPC)
+name_fi: Corkin kasvihuonekaasuinventaario (GPC)
+name_de: Treibhausgasinventar der Stadt Cork (GPC)
+owner_en: Kausal Ltd
+theme_identifier: ie-cork
+
+# One inventory year so far, and nothing computes after it: the datasets hold 2023 only, and the
+# forecast is phase 5 of the plan. `target_year` and `model_end_year` are where that phase will
+# put them.
+reference_year: 2023
+minimum_historical_year: 2023
+maximum_historical_year: 2023
+emission_forecast_from: 2024
+target_year: 2030
+model_end_year: 2030
+emission_unit: kt_co2e/a
+emission_dimensions: [gpc_subsector, scope]
+
+features:
+  baseline_visible_in_graphs: true
+  show_explanations: true
+  requires_authentication: true
+
+include:
+- file: modules/gpc-base/model.yaml
+  allow_override: false
+  dataset_replacements:
+  - from: gpc/stationary_energy_use
+    to: cork/gpc/stationary_energy_use
+  - from: gpc/emission_factors
+    to: cork/gpc/emission_factors
+  - from: gpc/reported_emissions
+    to: cork/gpc/reported_emissions
+  - from: gpc/on_road_transport
+    to: cork/gpc/on_road_transport
+  - from: gpc/solid_waste
+    to: cork/gpc/solid_waste
+  - from: gpc/wastewater
+    to: cork/gpc/wastewater
+
+scenarios:
+- id: baseline
+  name_en: Inventory
+  name_fi: Inventaario
+  name_de: Inventar
+- id: default
+  default: true
+  name_en: Inventory
+  name_fi: Inventaario
+  name_de: Inventar
+
+pages:
+- id: home
+  name_en: Cork City greenhouse gas inventory
+  name_fi: Corkin kasvihuonekaasuinventaario
+  name_de: Treibhausgasinventar der Stadt Cork
+  path: /
+  type: emission
+  outcome_node: gpc_basic_emissions
+  lead_title_en: Cork City greenhouse gas emissions, GPC BASIC
+  lead_title_fi: Corkin kasvihuonekaasupäästöt, GPC BASIC
+  lead_title_de: Treibhausgasemissionen der Stadt Cork, GPC BASIC
+  lead_paragraph_en: >
+    Cork City's greenhouse gas emissions in 2023, reported by the Global Protocol for
+    Community-Scale Greenhouse Gas Emission Inventories (GPC) at its BASIC level. So far the
+    model covers stationary energy (buildings, industry and other stationary energy use), road
+    transport, and the treatment of the city's waste and wastewater. Rail, shipping and aviation
+    will follow.
+  lead_paragraph_fi: >
+    Corkin kasvihuonekaasupäästöt vuonna 2023 kaupunkien kasvihuonekaasuinventaarioiden
+    kansainvälisen standardin (Global Protocol for Community-Scale Greenhouse Gas Emission
+    Inventories, GPC) BASIC-tason mukaan. Toistaiseksi malli kattaa stationaarisen
+    energiankäytön (rakennukset, teollisuus ja muu kiinteä energiankäyttö), tieliikenteen sekä
+    kaupungin jätteiden ja jätevesien käsittelyn. Raide-, vesi- ja lentoliikenne lisätään
+    myöhemmin.
+  lead_paragraph_de: >
+    Die Treibhausgasemissionen der Stadt Cork im Jahr 2023 nach der BASIC-Stufe des Global
+    Protocol for Community-Scale Greenhouse Gas Emission Inventories (GPC). Bisher umfasst das
+    Modell die stationäre Energie (Gebäude, Industrie und sonstige stationäre Energienutzung), den
+    Straßenverkehr sowie die Behandlung der Abfälle und Abwässer der Stadt. Schienen-, Schiffs-
+    und Luftverkehr folgen.
