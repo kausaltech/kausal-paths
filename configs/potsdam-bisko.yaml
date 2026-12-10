@@ -1,0 +1,908 @@
+id: potsdam-bisko
+# Potsdam on the BISKO framework template (bisko-base), built beside potsdam-gpc so that the
+# actions can be rebuilt causally before the city is asked to move. potsdam-gpc stays the
+# published model until then. The plan, and why each choice was made, is in paths-data
+# models/potsdam/docs/decisions.md (19-23).
+default_language: de
+supported_languages: [en]
+dataset_repo:
+  url: https://github.com/kausaltech/dvctest.git
+  # Adds Potsdam's own datasets to bisko-base's data, written by paths-data models/potsdam/scripts/:
+  # potsdam/final_energy and potsdam/fernwaerme_erzeugungsvariante (create_bisko_datasets.py),
+  # potsdam/masterplan_trend (create_trend_dataset.py) and potsdam/masterplan_measures_*
+  # (calibrate_masterplan_actions.py).
+  commit: 67985a5c550973a04d022e4acce46787b9dcaee3
+  dvc_remote: kausal-s3
+name_de: Klimaschutz-Monitor Potsdam (BISKO)
+name_en: Potsdam Climate Monitor (BISKO)
+owner: Landeshauptstadt Potsdam
+theme_identifier: de-potsdam
+target_year: 2045
+model_end_year: 2045
+# Potsdam's first measured year after 1995, whose KSP values are not comparable with the
+# Masterplan's (paths-data models/potsdam, finding 21). The KSP export ends in 2023; Potsdam's
+# 2024 figures exist only in potsdam-gpc, without the BISKO sectors.
+reference_year: 2003
+minimum_historical_year: 2003
+maximum_historical_year: 2023
+emission_unit: kt_co2e/a
+features:
+  baseline_visible_in_graphs: true
+  use_datasets_from_db: true
+  show_explanations: true
+  show_category_warnings: true
+  # As in bisko-base: inputs end at the last balance year. The Masterplan trend enters as a
+  # dataset with its own forecast years, which keep their values.
+  hold_inputs_after_maximum_historical_year: true
+terms:
+  custom_scenario: Eigenes Szenario
+  custom_scenario_en: My own scenario
+
+normalizations:
+- normalizer_node: population
+  quantities:
+  - id: emissions
+    unit: t_co2e/cap/a
+  - id: energy
+    unit: MWh/cap/a
+
+include:
+- file: modules/bisko-base/population-defaults.yaml
+  allow_override: false
+- file: modules/bisko-base/model.yaml
+  # As in bisko-base.yaml: the extension above deliberately replaces only the population node.
+  allow_override: true
+  dataset_replacements:
+  # The KSP Eingabe export, measured years only.
+  - from: kommune/endenergieverbrauch
+    to: potsdam/final_energy
+  # "Überwiegend Erdgas GuD" in every balance year: an assumption from public documents, not
+  # yet confirmed by EWP (decision 23).
+  - from: kommune/fernwaerme_erzeugungsvariante
+    to: potsdam/fernwaerme_erzeugungsvariante
+
+#//////  The Masterplan trend  ///////////////////////////////////////////////////////////////////
+# "Trend ohne weitere Maßnahmen" (decision 22 in paths-data models/potsdam/docs/decisions.md). The
+# Masterplan's trend scenario was projected from about 2017 data, so its levels do not join the
+# balance years (finding 24). It is used only as change: each carrier's trend value divided by its
+# own value in the last balance year (`ratio_to_max_hist_year`), applied to the BISKO inventory.
+# Three actions, because a hook takes the dimensions of the node it acts on, and the trend acts on
+# three: stationary final energy, transport energy and the emission factors. Two more add hydrogen,
+# which the balance lacks (finding 25). Together they are the
+# trend; they are on in every scenario. bisko-base's `bundesstrommix_wird_sauberer` is off instead,
+# or the electricity trend would count twice.
+
+dimensions:
+- id: masterplan_sector
+  label_de: Masterplan-Sektor
+  label_en: Master plan sector
+  categories:
+  - id: electricity
+    label_de: Strom
+    label_en: Electricity
+  - id: heating
+    label_de: Wärme
+    label_en: Heat
+  - id: transport
+    label_de: Verkehr
+    label_en: Transport
+
+action_groups:
+- id: trend
+  name_de: Trend ohne weitere Maßnahmen
+  name_en: Trend without further measures
+  color: '#8C8C8C'
+- id: heat
+  name_de: Wärme
+  name_en: Heat
+  color: '#D4691A'
+- id: electricity
+  name_de: Strom
+  name_en: Electricity
+  color: '#007C78'
+- id: transport
+  name_de: Verkehr
+  name_en: Transport
+  color: '#5341A4'
+
+nodes:
+- id: masterplan_trend_energy
+  name_de: Endenergie im Trend-Szenario des Masterplans
+  name_en: Final energy in the master plan's trend scenario
+  description_de: |
+    Der Endenergieverbrauch, den der Masterplan 100 % Klimaschutz ohne weitere Maßnahmen erwartet,
+    nach Energieträger. Das Modell übernimmt daraus nur die Veränderung gegenüber dem letzten
+    Bilanzjahr, weil der Trend auf älteren Daten beruht als die Bilanz.
+  description_en: |
+    The final energy use the Master Plan 100% Climate Protection expects without further
+    measures, by energy carrier. The model takes only the change from the last balance year,
+    because the trend rests on older data than the balance.
+  type: simple.AdditiveNode2
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [masterplan_sector, energy_carrier]
+  output_dimensions: [masterplan_sector, energy_carrier]
+  input_datasets:
+  - id: potsdam/masterplan_trend
+    column: energy
+    # Interpolated so that the last balance year, which lies between the trend's years 2020 and
+    # 2030, has a value to divide by. Its own forecast year keeps the values that
+    # hold_inputs_after_maximum_historical_year would otherwise cut.
+    interpolate: true
+    forecast_from: 2024
+
+- id: masterplan_trend_emissions
+  name_de: Emissionen im Trend-Szenario des Masterplans
+  name_en: Emissions in the master plan's trend scenario
+  description_de: |
+    Die Treibhausgasemissionen, die der Masterplan 100 % Klimaschutz ohne weitere Maßnahmen
+    erwartet, nach Energieträger.
+  description_en: |
+    The greenhouse gas emissions the Master Plan 100% Climate Protection expects without further
+    measures, by energy carrier.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [masterplan_sector, energy_carrier]
+  output_dimensions: [masterplan_sector, energy_carrier]
+  input_datasets:
+  - id: potsdam/masterplan_trend
+    column: emissions
+    interpolate: true
+    forecast_from: 2024
+
+- id: masterplan_trend_emission_factor
+  name_de: Emissionsfaktoren im Trend-Szenario des Masterplans
+  name_en: Emission factors in the master plan's trend scenario
+  description_de: |
+    Die Emissionen je Kilowattstunde, die sich aus dem Trend-Szenario des Masterplans ergeben. Der
+    Faktor des Stroms sinkt darin von 540 g/kWh im Jahr 2020 auf 342 g/kWh am Ende des Szenarios.
+  description_en: |
+    The emissions per kilowatt-hour that follow from the master plan's trend scenario. The
+    electricity factor falls in it from 540 g/kWh in 2020 to 342 g/kWh at the end of the scenario.
+  type: formula.FormulaNode
+  quantity: emission_factor
+  unit: g_co2e/kWh
+  input_dimensions: [masterplan_sector, energy_carrier]
+  output_dimensions: [masterplan_sector, energy_carrier]
+  input_nodes:
+  - id: masterplan_trend_emissions
+    tags: [emissions]
+  - id: masterplan_trend_energy
+    tags: [energy]
+  params:
+  - id: formula
+    value: emissions / energy
+
+actions:
+- id: trend_stationary_final_energy
+  name_de: 'Trend: Endenergieverbrauch der Gebäude und der Wirtschaft'
+  name_en: 'Trend: final energy use of buildings and businesses'
+  description_de: |
+    Keine Maßnahme, sondern die Entwicklung ohne weitere Maßnahmen, wie sie der Masterplan 100 %
+    Klimaschutz erwartet: Der Endenergieverbrauch jedes Energieträgers ändert sich ab dem letzten
+    Bilanzjahr im gleichen Verhältnis wie im Trend-Szenario des Masterplans, in allen Sektoren
+    gleich. Welche Ursachen der Trend enthält, etwa Bevölkerungswachstum oder Sanierung im
+    üblichen Umfang, weist der Masterplan nicht einzeln aus. Der Trend ist in allen Szenarien
+    enthalten.
+  description_en: |
+    Not a measure but the development without further measures that the Master Plan 100% Climate
+    Protection expects: from the last balance year, the final energy use of each energy carrier
+    changes in the same proportion as in the master plan's trend scenario, equally in every
+    sector. The master plan does not separate the causes the trend contains, such as population
+    growth or renovation at the usual rate. The trend is part of every scenario.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: trend
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+  params:
+  # `final_energy_use_corrected` stands for the node's own value, before any action acts on it.
+  # The multiplication joins on the carrier, so a carrier the trend does not name is left as it is.
+  - id: formula
+    value: final_energy_use_corrected * (ratio_to_max_hist_year(trend) - 1)
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: trend_transport_energy
+  name_de: 'Trend: Energieverbrauch im Verkehr'
+  name_en: 'Trend: energy use in transport'
+  description_de: |
+    Keine Maßnahme, sondern die Entwicklung ohne weitere Maßnahmen, wie sie der Masterplan 100 %
+    Klimaschutz erwartet: Der Energieverbrauch jedes Kraftstoffs und des Fahrstroms ändert sich ab
+    dem letzten Bilanzjahr im gleichen Verhältnis wie im Trend-Szenario des Masterplans, für alle
+    Fahrzeugarten gleich. Der Trend ist in allen Szenarien enthalten.
+  description_en: |
+    Not a measure but the development without further measures that the Master Plan 100% Climate
+    Protection expects: from the last balance year, the energy use of each fuel and of traction
+    electricity changes in the same proportion as in the master plan's trend scenario, equally for
+    every vehicle type. The trend is part of every scenario.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: trend
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [transport]
+      flatten: true
+  params:
+  - id: formula
+    value: transport_energy * (ratio_to_max_hist_year(trend) - 1)
+  output_nodes:
+  - id: transport_energy
+    hook: true
+
+- id: trend_hydrogen_trucks
+  name_de: 'Trend: Wasserstoff im Lkw-Verkehr'
+  name_en: 'Trend: hydrogen in heavy goods traffic'
+  description_de: |
+    Keine Maßnahme, sondern die Entwicklung ohne weitere Maßnahmen, wie sie der Masterplan 100 %
+    Klimaschutz erwartet: Wasserstoff als Kraftstoff, den die Bilanz bisher nicht kennt. Der
+    Masterplan erwartet bis 2045 etwa 123 GWh im Jahr. Hinzugerechnet wird die Zunahme gegenüber
+    dem letzten Bilanzjahr. Der Masterplan sagt nicht, welche Fahrzeuge den Wasserstoff nutzen;
+    angenommen wird der Lkw-Verkehr. Der Trend ist in allen Szenarien enthalten.
+  description_en: |
+    Not a measure but the development without further measures that the Master Plan 100% Climate
+    Protection expects: hydrogen as a fuel, which the balance does not yet contain. The master plan
+    expects about 123 GWh a year by 2045. What is added is the increase from the last balance
+    year. The master plan does not say which vehicles use the hydrogen; heavy goods vehicles are
+    assumed. The trend is part of every scenario.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: trend
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  input_nodes:
+  # An absolute amount, not a ratio: the balance has no hydrogen to scale (finding 25). The
+  # increase over the trend's own value in the last balance year keeps it consistent with the
+  # carriers that are scaled, which also change only from that year. The vehicle type is an
+  # assumption (Jouni, 10 Dec 2026).
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [transport]
+      flatten: true
+    - id: energy_carrier
+      categories: [hydrogen]
+    to_dimensions:
+    - id: energy_carrier
+    - id: vehicle_type
+      categories: [trucks]
+  params:
+  - id: formula
+    value: trend - trend / ratio_to_max_hist_year(trend)
+  output_nodes:
+  - id: transport_energy
+    hook: true
+
+- id: trend_hydrogen_emission_factor
+  name_de: 'Trend: Emissionsfaktor von Wasserstoff'
+  name_en: 'Trend: emission factor of hydrogen'
+  description_de: |
+    Gehört zum Wasserstoff im Lkw-Verkehr: Die Emissionsfaktoren für den Verkehr enthalten keinen
+    Wert für Wasserstoff, deshalb wird der Faktor aus dem Trend-Szenario des Masterplans
+    übernommen. Er sinkt dort von etwa 750 g/kWh im Jahr 2030 auf etwa 510 g/kWh im Jahr 2045.
+    Der Trend ist in allen Szenarien enthalten.
+  description_en: |
+    Belongs to hydrogen in heavy goods traffic: the transport emission factors have no value for
+    hydrogen, so the factor is taken from the master plan's trend scenario. It falls there from
+    about 750 g/kWh in 2030 to about 510 g/kWh in 2045. The trend is part of every scenario.
+  type: formula.FormulaAction
+  quantity: emission_factor
+  unit: g_co2e/kWh
+  group: trend
+  input_dimensions: [energy_carrier]
+  output_dimensions: [energy_carrier]
+  input_nodes:
+  # Without a factor, transport_emissions (a multiplication) would drop the hydrogen. The hook
+  # adds a row the module's factor table does not have, so it is the level, not a change.
+  - id: masterplan_trend_emission_factor
+    tags: [factor]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [transport]
+      flatten: true
+    - id: energy_carrier
+      categories: [hydrogen]
+  params:
+  - id: formula
+    value: factor
+  output_nodes:
+  - id: transport_emission_factors
+    hook: true
+
+- id: trend_emission_factors
+  name_de: 'Trend: Emissionsfaktoren'
+  name_en: 'Trend: emission factors'
+  description_de: |
+    Keine Maßnahme, sondern die Entwicklung ohne weitere Maßnahmen, wie sie der Masterplan 100 %
+    Klimaschutz erwartet: Die Emissionsfaktoren ändern sich ab dem letzten Bilanzjahr im gleichen
+    Verhältnis wie im Trend-Szenario des Masterplans. Das betrifft vor allem den Strom, dessen
+    Faktor dort bis 2030 um etwa 9 % sinkt, und in geringem Maß Erdgas und Heizöl. Der
+    Bundesstrommix des Umweltbundesamtes sinkt schneller; die Stadt wird gefragt, welchem Pfad das
+    Modell folgen soll. Die Fernwärme bleibt bei ihrem Faktor: Für sie wird angenommen, dass das
+    GuD-Heizkraftwerk weiterhin etwa 85 % der Wärme erzeugt. Der Trend ist in allen Szenarien
+    enthalten.
+  description_en: |
+    Not a measure but the development without further measures that the Master Plan 100% Climate
+    Protection expects: from the last balance year, the emission factors change in the same
+    proportion as in the master plan's trend scenario. This concerns electricity above all, whose
+    factor falls there by about 9 % by 2030, and to a small degree natural gas and heating oil.
+    The German Environment Agency expects the national electricity mix to fall faster; the city is
+    asked which path the model should follow. District heating keeps its factor: the combined
+    cycle plant is assumed to go on producing about 85 % of the heat. The trend is part of every
+    scenario.
+  type: formula.FormulaAction
+  quantity: emission_factor
+  unit: g_co2e/kWh
+  group: trend
+  input_dimensions: [energy_carrier]
+  output_dimensions: [energy_carrier]
+  input_nodes:
+  # The stationary carriers. Transport fuels are left out: their trend factors are constant, and
+  # their BISKO factors are in transport_emission_factors, which takes electricity from this node.
+  # District heating is left out because its mix is held (decision 23).
+  - id: masterplan_trend_emission_factor
+    tags: [factor]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+    - id: energy_carrier
+      categories: [district_heating]
+      exclude: true
+  params:
+  - id: formula
+    value: end_energy_emission_factors * (ratio_to_max_hist_year(factor) - 1)
+  output_nodes:
+  - id: end_energy_emission_factors
+    hook: true
+
+#//////  Masterplan actions  ///////////////////////////////////////////////////////////////////
+# The Masterplan 100 % Klimaschutz measures of potsdam-gpc, rebuilt where their effects happen
+# (decision 19): final energy, a carrier shift or an emission factor, and BISKO computes the
+# emissions. PV and wind come with the local generation branch (decision 20).
+# The action datasets hold the years after the last balance year only; `forecast_from` exempts
+# them from hold_inputs_after_maximum_historical_year, which would otherwise cut them all.
+# Energy actions take their share of what the trend leaves (trend ratio), so that the
+# shares of all actions on a cell add up to at most the whole of it (finding 26).
+
+- id: district_heating_until_2030
+  name_de: 'Fernwärme: Maßnahmenpaket der EWP bis 2030 (mind. 30 % erneuerbar)'
+  name_en: 'District heating: EWP action package until 2030 (at least 30% renewable)'
+  description_de: |
+    Die Energie und Wasser Potsdam (EWP) ersetzt Erdgas in der Fernwärmeerzeugung durch erneuerbare Wärme. Der Emissionsfaktor der Fernwärme sinkt um den Anteil, den die erneuerbare Wärme in diesem Maßnahmenpaket übernimmt; der Masterplan nennt als Ziel 30 % erneuerbare Fernwärme.
+  description_en: |
+    Energie und Wasser Potsdam (EWP) replaces natural gas in district heat generation with renewable heat. The emission factor of district heating falls by the share that renewable heat takes over in this package; the master plan's goal is 30% renewable district heating.
+  type: simple.AdditiveAction
+  quantity: fraction
+  unit: dimensionless
+  group: heat
+  input_dimensions: [district_heating_network]
+  output_dimensions: [district_heating_network]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_datasets:
+  - id: potsdam/masterplan_measures_district_heating
+    column: district_heating_until_2030
+    forecast_from: 2024
+  output_nodes:
+  - id: district_heating_network_emission_factor
+    hook: true
+    hook_mode: relative
+
+- id: district_heating_2030_2040
+  name_de: 'Fernwärme: weitere Maßnahmen der EWP 2030–2040 (80 % erneuerbar)'
+  name_en: 'District heating: further EWP measures 2030–2040 (80% renewable)'
+  description_de: |
+    Die Energie und Wasser Potsdam (EWP) ersetzt Erdgas in der Fernwärmeerzeugung durch erneuerbare Wärme. Der Emissionsfaktor der Fernwärme sinkt um den Anteil, den die erneuerbare Wärme in diesem Maßnahmenpaket übernimmt; der Masterplan nennt als Ziel 80 % erneuerbare Fernwärme.
+  description_en: |
+    Energie und Wasser Potsdam (EWP) replaces natural gas in district heat generation with renewable heat. The emission factor of district heating falls by the share that renewable heat takes over in this package; the master plan's goal is 80% renewable district heating.
+  type: simple.AdditiveAction
+  quantity: fraction
+  unit: dimensionless
+  group: heat
+  input_dimensions: [district_heating_network]
+  output_dimensions: [district_heating_network]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_datasets:
+  - id: potsdam/masterplan_measures_district_heating
+    column: district_heating_2030_2040
+    forecast_from: 2024
+  output_nodes:
+  - id: district_heating_network_emission_factor
+    hook: true
+    hook_mode: relative
+
+- id: district_heating_2040_2045
+  name_de: 'Fernwärme: weitere Maßnahmen der EWP 2040–2045 (100 % erneuerbar)'
+  name_en: 'District heating: further EWP measures 2040–2045 (100% renewable)'
+  description_de: |
+    Die Energie und Wasser Potsdam (EWP) ersetzt Erdgas in der Fernwärmeerzeugung durch erneuerbare Wärme. Der Emissionsfaktor der Fernwärme sinkt um den Anteil, den die erneuerbare Wärme in diesem Maßnahmenpaket übernimmt; der Masterplan nennt als Ziel 100 % erneuerbare Fernwärme.
+  description_en: |
+    Energie und Wasser Potsdam (EWP) replaces natural gas in district heat generation with renewable heat. The emission factor of district heating falls by the share that renewable heat takes over in this package; the master plan's goal is 100% renewable district heating.
+  type: simple.AdditiveAction
+  quantity: fraction
+  unit: dimensionless
+  group: heat
+  input_dimensions: [district_heating_network]
+  output_dimensions: [district_heating_network]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_datasets:
+  - id: potsdam/masterplan_measures_district_heating
+    column: district_heating_2040_2045
+    forecast_from: 2024
+  output_nodes:
+  - id: district_heating_network_emission_factor
+    hook: true
+    hook_mode: relative
+
+- id: local_heating_networks_2045
+  name_de: 'Nahwärmenetze: erneuerbar bis 2045'
+  name_en: 'Local heating networks: renewable by 2045'
+  description_de: |
+    Die Nahwärmenetze werden bis 2045 auf erneuerbare Wärme umgestellt. Der Emissionsfaktor der Nahwärme sinkt entsprechend. Wie viel Nahwärme es gibt, hängt vor allem vom Ausbau der erneuerbaren Wärme nach dem Masterplan ab.
+  description_en: |
+    Local heating networks switch to renewable heat by 2045. The emission factor of local heating falls accordingly. How much local heat there is depends mostly on the expansion of renewable heat under the master plan.
+  type: simple.AdditiveAction
+  quantity: fraction
+  unit: dimensionless
+  group: heat
+  input_dimensions: [energy_carrier]
+  output_dimensions: [energy_carrier]
+  # Calibrated together with re_expansion_masterplan_2045: the two together give gpc's figures
+  # for the two together, and this one takes what renewable heat cannot reach alone.
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_datasets:
+  - id: potsdam/masterplan_measures_emission_factors
+    column: local_heating_networks_2045
+    forecast_from: 2024
+  output_nodes:
+  - id: end_energy_emission_factors
+    hook: true
+    hook_mode: relative
+
+- id: re_expansion_masterplan_2045
+  name_de: 'Erneuerbare Wärme nach dem Masterplan bis 2045'
+  name_en: 'Renewable heat according to the master plan until 2045'
+  description_de: |
+    Gebäude, die heute mit Erdgas, Heizöl oder Kohle heizen, wechseln zu Wärmepumpen, Solarthermie und Nahwärme. Der Verbrauch fossiler Brennstoffe in Haushalten, Gewerbe und kommunalen Gebäuden sinkt um einen Anteil, und dieselbe Energiemenge wird erneuerbar bereitgestellt: zu 44 % als Umweltwärme, zu 12 % als Solarthermie und zu 44 % als Nahwärme, wie im Masterplan-Szenario 2045.
+  description_en: |
+    Buildings heated today with natural gas, heating oil or coal switch to heat pumps, solar thermal and local heating. The use of fossil fuels in households, businesses and municipal buildings falls by a share, and the same amount of energy is supplied from renewables: 44% as ambient heat, 12% as solar thermal and 44% as local heating, as in the master plan scenario for 2045.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: heat
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  # A shift between carriers, one for one in final energy. The mix is the Masterplan scenario's
+  # growth of ambient heat, solar thermal and local heating to 2045 (161 : 45 : 162 GWh).
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_final_energy
+    column: re_expansion_masterplan_2045
+    forecast_from: 2024
+    tags: [removal]
+  - id: potsdam/masterplan_measures_final_energy
+    column: renewable_heat_mix
+    forecast_from: 2024
+    tags: [mix]
+  params:
+  # `final_energy_use_corrected` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. A share of that is removed, summed per sector and
+  # replaced in the mix the dataset gives.
+  - id: formula
+    value: final_energy_use_corrected * ratio_to_max_hist_year(trend) * removal - sum_dim(final_energy_use_corrected * ratio_to_max_hist_year(trend) * removal, energy_carrier) * mix
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: re_expansion_masterplan_kwp
+  name_de: 'Erneuerbare Wärme nach der Kommunalen Wärmeplanung (zusätzlich)'
+  name_en: 'Renewable heat according to the municipal heat plan (additional)'
+  description_de: |
+    Über den Masterplan hinaus wechseln weitere Gebäude nach der Kommunalen Wärmeplanung von Erdgas, Heizöl oder Kohle zu Wärmepumpen, Solarthermie und Nahwärme. Der Verbrauch fossiler Brennstoffe in Haushalten, Gewerbe und kommunalen Gebäuden sinkt um einen Anteil, und dieselbe Energiemenge wird erneuerbar bereitgestellt: zu 44 % als Umweltwärme, zu 12 % als Solarthermie und zu 44 % als Nahwärme, wie im Masterplan-Szenario 2045.
+  description_en: |
+    Beyond the master plan, further buildings switch from natural gas, heating oil or coal to heat pumps, solar thermal and local heating, as the municipal heat plan proposes. The use of fossil fuels in households, businesses and municipal buildings falls by a share, and the same amount of energy is supplied from renewables: 44% as ambient heat, 12% as solar thermal and 44% as local heating, as in the master plan scenario for 2045.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: heat
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  # A shift between carriers, one for one in final energy. The mix is the Masterplan scenario's
+  # growth of ambient heat, solar thermal and local heating to 2045 (161 : 45 : 162 GWh).
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_final_energy
+    column: re_expansion_masterplan_kwp
+    forecast_from: 2024
+    tags: [removal]
+  - id: potsdam/masterplan_measures_final_energy
+    column: renewable_heat_mix
+    forecast_from: 2024
+    tags: [mix]
+  params:
+  # `final_energy_use_corrected` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. A share of that is removed, summed per sector and
+  # replaced in the mix the dataset gives.
+  - id: formula
+    value: final_energy_use_corrected * ratio_to_max_hist_year(trend) * removal - sum_dim(final_energy_use_corrected * ratio_to_max_hist_year(trend) * removal, energy_carrier) * mix
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: district_heating_reduction_renovation
+  name_de: 'Gebäudesanierung in Gebieten mit Fern- und Nahwärme'
+  name_en: 'Building renovation in district and local heating areas'
+  description_de: |
+    Sanierte Gebäude brauchen weniger Wärme. Der Fern- und Nahwärmeverbrauch der Haushalte, des Gewerbes und der kommunalen Gebäude sinkt um einen Anteil.
+  description_en: |
+    Renovated buildings need less heat. The district and local heat use of households, businesses and municipal buildings falls by a share.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: heat
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_final_energy
+    column: district_heating_reduction_renovation
+    forecast_from: 2024
+    tags: [share]
+  params:
+  # `final_energy_use_corrected` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. The share is taken of that.
+  - id: formula
+    value: final_energy_use_corrected * ratio_to_max_hist_year(trend) * share
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: decentralized_heat_reduction_renovation
+  name_de: 'Gebäudesanierung in Gebieten mit Einzelheizungen'
+  name_en: 'Building renovation in areas with individual heating'
+  description_de: |
+    Sanierte Gebäude brauchen weniger Wärme. Der Verbrauch der Einzelheizungen (Erdgas, Heizöl, Kohle, Biomasse, Wärmepumpen, Solarthermie) in Haushalten, Gewerbe und kommunalen Gebäuden sinkt um einen Anteil.
+  description_en: |
+    Renovated buildings need less heat. The energy use of individual heating (natural gas, heating oil, coal, biomass, heat pumps, solar thermal) in households, businesses and municipal buildings falls by a share.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: heat
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_final_energy
+    column: decentralized_heat_reduction_renovation
+    forecast_from: 2024
+    tags: [share]
+  params:
+  # `final_energy_use_corrected` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. The share is taken of that.
+  - id: formula
+    value: final_energy_use_corrected * ratio_to_max_hist_year(trend) * share
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: electricity_consumption_reduction
+  name_de: 'Weniger Stromverbrauch in Haushalten und Gewerbe'
+  name_en: 'Lower electricity use in households and businesses'
+  description_de: |
+    Effizientere Geräte, Beleuchtung und Anlagen senken den Stromverbrauch der Haushalte und des Gewerbes um einen Anteil.
+  description_en: |
+    More efficient appliances, lighting and equipment reduce the electricity use of households and businesses by a share.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: electricity
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [electricity, heating]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_final_energy
+    column: electricity_consumption_reduction
+    forecast_from: 2024
+    tags: [share]
+  params:
+  # `final_energy_use_corrected` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. The share is taken of that.
+  - id: formula
+    value: final_energy_use_corrected * ratio_to_max_hist_year(trend) * share
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: improved_federal_grid_mix
+  name_de: 'Sauberer Bundesstrommix für den verbleibenden Strombedarf'
+  name_en: 'Cleaner national electricity mix for the remaining demand'
+  description_de: |
+    Der Strom, den Potsdam aus dem Netz bezieht, wird sauberer, schneller als im Trend des Masterplans. Der Emissionsfaktor des Stroms sinkt um einen Anteil, für Gebäude, Wirtschaft und Verkehr.
+  description_en: |
+    The electricity Potsdam takes from the grid becomes cleaner, faster than in the master plan's trend. The emission factor of electricity falls by a share, for buildings, businesses and transport.
+  type: simple.AdditiveAction
+  quantity: fraction
+  unit: dimensionless
+  group: electricity
+  input_dimensions: [energy_carrier]
+  output_dimensions: [energy_carrier]
+  # On top of the trend's electricity factor (trend_emission_factors); both see the same
+  # un-hooked factor, so their shares add.
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_datasets:
+  - id: potsdam/masterplan_measures_emission_factors
+    column: improved_federal_grid_mix
+    forecast_from: 2024
+  output_nodes:
+  - id: end_energy_emission_factors
+    hook: true
+    hook_mode: relative
+
+- id: fossil_fuel_replacement
+  name_de: 'Fossile Kraftstoffe durch erneuerbaren Strom ersetzen'
+  name_en: 'Replacing fossil fuels with renewable electricity'
+  description_de: |
+    Fahrzeuge auf der Straße wechseln von Benzin, Diesel, Erdgas und Autogas zu Elektroantrieben. Der Verbrauch fossiler Kraftstoffe sinkt um einen Anteil; ein Elektrofahrzeug braucht für dieselbe Strecke etwa ein Drittel der Energie.
+  description_en: |
+    Road vehicles switch from petrol, diesel, natural gas and autogas to electric drives. The use of fossil fuels falls by a share; an electric vehicle needs about a third of the energy for the same distance.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: transport
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  # The Masterplan's measure also names e-fuels; they have no carrier of their own in BISKO
+  # and no share in the Masterplan's figures, so the replacement is electricity only.
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [transport]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_transport
+    column: fossil_fuel_replacement
+    forecast_from: 2024
+    tags: [removal]
+  - id: potsdam/masterplan_measures_transport
+    column: electric_replacement
+    forecast_from: 2024
+    tags: [mix]
+  params:
+  # `transport_energy` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. A share of that is removed, summed per vehicle_type and
+  # replaced in the mix the dataset gives.
+  - id: formula
+    value: transport_energy * ratio_to_max_hist_year(trend) * removal - sum_dim(transport_energy * ratio_to_max_hist_year(trend) * removal, energy_carrier) * mix
+  output_nodes:
+  - id: transport_energy
+    hook: true
+
+- id: local_transport_energy_reduction
+  name_de: 'Weniger Energieverbrauch im Straßenverkehr'
+  name_en: 'Lower energy use in road transport'
+  description_de: |
+    Weniger und kürzere Fahrten mit Kraftfahrzeugen, mehr Fuß-, Rad- und öffentlicher Verkehr: Der Energieverbrauch des Straßenverkehrs sinkt um einen Anteil.
+  description_en: |
+    Fewer and shorter trips by motor vehicle, more walking, cycling and public transport: the energy use of road transport falls by a share.
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  group: transport
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  # The share is calibrated (paths-data models/potsdam/scripts/calibrate_masterplan_actions.py)
+  # so that the action's impact, with every other action on, is the Masterplan figure as
+  # potsdam-gpc shows it (decision 21, finding 26).
+  input_nodes:
+  - id: masterplan_trend_energy
+    tags: [trend]
+    from_dimensions:
+    - id: masterplan_sector
+      categories: [transport]
+      flatten: true
+  input_datasets:
+  - id: potsdam/masterplan_measures_transport
+    column: local_transport_energy_reduction
+    forecast_from: 2024
+    tags: [share]
+  params:
+  # `transport_energy` is the node's value before any action acts on it; times the trend ratio,
+  # it is what the trend leaves. The share is taken of that.
+  - id: formula
+    value: transport_energy * ratio_to_max_hist_year(trend) * share
+  output_nodes:
+  - id: transport_energy
+    hook: true
+
+#//////  Parameters  ////////////////////////////////////////////////////////////////////////////
+params:
+
+- id: ags_number
+  label_en: AGS number
+  label_de: AGS-Nummer
+  value: '12054000'
+  is_customizable: false
+  is_visible: false
+# NUTS-3: Potsdam is a Kreisfreie Stadt, so DE404 is the city. Read by the degree-day script in
+# paths-data; no node reads it.
+- id: nuts_code
+  label_en: NUTS-3 code
+  label_de: NUTS-3-Code
+  value: DE404
+  is_customizable: false
+  is_visible: false
+- id: lau_code
+  label_en: LAU code (municipality)
+  label_de: LAU-Code (Gemeinde)
+  value: DE_12054000
+  is_customizable: false
+  is_visible: false
+
+# The KSP export carries heat-pump electricity inside Strom, as the module assumes; potsdam-gpc
+# corrects the same overlap in a node (decision 17).
+- id: heat_pump_electricity_included_in_electricity
+  label_en: The entered electricity consumption still contains the electricity of the heat pumps (it is subtracted, so nothing is counted twice).
+  label_de: Der eingetragene Stromverbrauch enthält den Strom der Wärmepumpen noch (er wird abgezogen, damit nichts doppelt gezählt wird).
+  value: true
+  is_visible: false
+  is_customizable: false
+
+- id: report_municipal_facilities_in_commerce
+  label_en: Report municipal facilities within commerce, trade and services (changes no total).
+  label_de: Kommunale Einrichtungen innerhalb von GHD ausweisen (ändert keine Summe).
+  value: false
+  is_visible: true
+  is_customizable: true
+
+- id: report_heat_pumps_as_electricity
+  label_en: Report the electricity driving heat pumps under electricity instead of environmental heat (changes no total).
+  label_de: Antriebsstrom der Wärmepumpen unter Strom statt als Umweltwärme ausweisen (ändert keine Summe).
+  value: false
+  is_visible: true
+  is_customizable: true
+
+- id: use_national_values
+  label_en: Use national rather than locally held emission factors (BISKO-compliant). Governs three factor tables — end energy (incl. Bundesstrommix), generation, and factors without fuel input.
+  label_de: Nationale Emissionsfaktoren statt lokal hinterlegter nutzen (BISKO-konform). Betrifft drei Faktortabellen — Endenergie (inkl. Bundesstrommix), Erzeugung und Faktoren ohne Brennstoffinput.
+  value: true
+  is_visible: true
+  is_customizable: true
+
+- id: weather_correction
+  label_de: Witterungsbereinigung durchführen (nicht BISKO-konform)
+  label_en: Perform weather correction (not BISKO-compliant)
+  value: false
+  is_customizable: true
+  is_visible: true
+
+pages:
+- id: home
+  name_de: Klimaschutz-Monitor Potsdam
+  name_en: Potsdam Climate Monitor
+  path: /
+  type: emission
+  outcome_node: net_emissions
+  lead_title: Treibhausgasbilanz Potsdam (BISKO)
+  lead_paragraph:
+
+#//////  Scenarios  /////////////////////////////////////////////////////////////////////////////
+# The names are potsdam-gpc's (decision 18). bisko-base's `bundesstrommix_wird_sauberer` is off in
+# every scenario: the Masterplan trend already contains whatever change of the electricity mix it
+# assumed, and the trend enters from a dataset (decision 22).
+scenarios:
+
+- id: baseline
+  name_de: Trend ohne weitere Maßnahmen
+  name_en: Trend without further measures
+  all_actions_enabled: false
+  params:
+  - id: trend_stationary_final_energy.enabled
+    value: true
+  - id: trend_transport_energy.enabled
+    value: true
+  - id: trend_emission_factors.enabled
+    value: true
+  - id: trend_hydrogen_trucks.enabled
+    value: true
+  - id: trend_hydrogen_emission_factor.enabled
+    value: true
+
+- id: default
+  default: true
+  all_actions_enabled: true
+  name_de: Masterplan 100% Klimaschutz
+  name_en: Master Plan 100% Climate Protection
+  params:
+  - id: bundesstrommix_wird_sauberer.enabled
+    value: false
+  # As in potsdam-gpc: these two belong to the next scenario.
+  - id: district_heating_2040_2045.enabled
+    value: false
+  - id: re_expansion_masterplan_kwp.enabled
+    value: false
+
+- id: additional_actions
+  name_de: Masterplan + Kommunale Wärmeplanung
+  name_en: Master Plan + Municipal Heat Planning
+  all_actions_enabled: true
+  params:
+  - id: bundesstrommix_wird_sauberer.enabled
+    value: false
