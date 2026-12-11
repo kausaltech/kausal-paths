@@ -94,7 +94,11 @@ def _provision_schema(schema_id: int, by_score: dict[Decimal, list[DataQualityLe
         raise ValueError(f'BISKO schema {schema_id} projects quality onto a different metric.')
 
     datasets = list(Dataset.objects.filter(schema_id=schema_id))
-    changes = [change for dataset in datasets for change in _legacy_grades(dataset, quality_metric, value_metric, by_score)]
+    changes = [
+        change
+        for dataset in datasets
+        for change in _legacy_grades(dataset, quality_metric, value_metric, by_score, projected=projection is not None)
+    ]
     for target, level in changes:
         set_evidence(target, quality_level=level, user=None)
     if projection is None:
@@ -105,12 +109,28 @@ def _provision_schema(schema_id: int, by_score: dict[Decimal, list[DataQualityLe
             refresh_dataset_materialization(dataset)
 
 
+def _graded(point: DataPoint) -> bool:
+    evidence = get_evidence(point)
+    return evidence is not None and evidence.quality_level_id is not None
+
+
 def _legacy_grades(
     dataset: Dataset,
     quality_metric: DatasetMetric,
     value_metric: DatasetMetric,
     by_score: dict[Decimal, list[DataQualityLevel]],
+    *,
+    projected: bool,
 ) -> list[tuple[DataPoint, DataQualityLevel]]:
+    """
+    Grade the values that a stored `quality` score grades and nothing else does yet.
+
+    Before the projection exists (`projected` false), the scores are the only record of quality,
+    so one that contradicts a grade, or has no value to grade, is refused. Once it exists, the
+    grades are the record and the stored scores are what an import left behind: a grade edited
+    since wins over the score, and a score whose value was deleted is ignored. A score for a value
+    with no grade, as a fresh import brings, is still turned into one.
+    """
     points = list(
         DataPoint.objects
         .filter(dataset=dataset, metric_id__in=[quality_metric.pk, value_metric.pk])
@@ -124,6 +144,8 @@ def _legacy_grades(
             continue
         matching = by_score.get(point.value, [])
         target = value_points.get(_point_key(point))
+        if projected and (target is None or target.value is None or _graded(target)):
+            continue
         if len(matching) != 1 or target is None:
             raise ValueError(
                 f'{dataset.identifier}: quality value {point.value} has no unique BISKO grade '

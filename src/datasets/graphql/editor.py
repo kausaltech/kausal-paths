@@ -43,6 +43,7 @@ from frameworks.evidence import (
     is_projected_metric,
     resolve_quality_level,
     set_evidence,
+    sync_stored_projection,
     validate_evidence,
 )
 from frameworks.models import DataEvidenceKind, Framework
@@ -376,6 +377,8 @@ class DatasetEditorMutation:
                 level = resolve_quality_level(dataset, input.quality_level_id)
         if kind is not UNCHANGED or level is not UNCHANGED:
             set_evidence(data_point, kind=kind, quality_level=level, user=user)
+        if level is not UNCHANGED:
+            sync_stored_projection(data_point)
         validate_evidence(data_point)
 
     @staticmethod

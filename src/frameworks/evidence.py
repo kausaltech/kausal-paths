@@ -176,6 +176,41 @@ def is_projected_metric(metric: DatasetMetric) -> bool:
     return QUALITY_OF_SPEC_KEY in (metric.spec or {})
 
 
+def sync_stored_projection(data_point: DataPoint) -> None:
+    """
+    Write the grade of `data_point` into the stored points of the metrics that project its grades.
+
+    Those points are ignored when the dataset is read, but they are what an import brought and what
+    `frameworks.bisko.quality` turns into grades, and the dataset editor shows them. A grade changed
+    in the editor and left out of them would come back from the old score, or show it.
+    """
+    from kausal_common.datasets.models import DataPoint as DataPointModel, DatasetMetric as DatasetMetricModel
+
+    graded = str(data_point.metric.uuid)
+    projected = [uuid for uuid, source in quality_projections(data_point.dataset).items() if source == graded]
+    if not projected:
+        return
+    evidence = get_evidence(data_point)
+    score = evidence.quality_level.score if evidence is not None and evidence.quality_level is not None else None
+    categories = list(data_point.dimension_categories.all())
+    cell = {category.pk for category in categories}
+    for metric_uuid in projected:
+        candidates = DataPointModel.objects.filter(
+            dataset=data_point.dataset, metric__uuid=metric_uuid, date=data_point.date
+        ).prefetch_related('dimension_categories')
+        stored = [point for point in candidates if {c.pk for c in point.dimension_categories.all()} == cell]
+        if stored:
+            DataPointModel.objects.filter(pk__in=[point.pk for point in stored]).update(value=score)
+        elif score is not None:
+            point = DataPointModel.objects.create(
+                dataset=data_point.dataset,
+                metric=DatasetMetricModel.objects.get(uuid=metric_uuid),
+                date=data_point.date,
+                value=score,
+            )
+            point.dimension_categories.set(categories)
+
+
 def project_quality_columns(dataset: Dataset, df: pl.DataFrame) -> pl.DataFrame:
     """
     Replace projected metrics' rows in a long data-point frame with evidence scores.

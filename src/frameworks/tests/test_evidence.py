@@ -264,6 +264,28 @@ def test_projected_metric_is_derived_from_evidence(gql: PathsTestClient, setup: 
     ]
 
 
+def test_a_grade_written_in_the_editor_updates_the_stored_score(gql: PathsTestClient, setup: Setup) -> None:
+    """The stored score is what the next template sync grades from; a stale one would bring an old grade back."""
+    graded = setup.point(setup.value, setup.households, 10)
+    stored = setup.point(setup.quality, setup.households, 0.25)
+    ungraded = setup.point(setup.value, setup.industry, 20)
+    setup.quality.spec = {QUALITY_OF_SPEC_KEY: str(setup.value.uuid)}
+    setup.quality.save()
+
+    update(gql, setup, graded, qualityLevelId=str(setup.levels['A'].uuid))
+    stored.refresh_from_db()
+    assert stored.value == Decimal(1)
+
+    update(gql, setup, graded, qualityLevelId=None)
+    stored.refresh_from_db()
+    assert stored.value is None
+
+    # A value with no stored score gets one at its own coordinates.
+    update(gql, setup, ungraded, qualityLevelId=str(setup.levels['C'].uuid))
+    (created,) = DataPoint.objects.filter(metric=setup.quality, dimension_categories=setup.industry)
+    assert created.value == Decimal('0.25')
+
+
 def df_dim(setup: Setup) -> str:
     df = DBDataset.deserialize_df(setup.dataset)
     (dim,) = [c for c in df.columns if c not in ('Year', 'Value', 'quality')]
