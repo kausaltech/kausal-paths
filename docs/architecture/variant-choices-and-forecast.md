@@ -66,6 +66,22 @@ variant gave way to the standard factor the year after the balance ended. In
 `bisko-base` the availability nodes that choose a route, and the value
 bindings of those routes, carry it.
 
+A series' last value is its last **reported** one. A value binding tagged
+`empty_to_zero` turns the blank years after the last entry into zeros before
+`extend_future` runs, while the availability node reading the same dataset
+drops them. Carrying the last row would then hold the entry on one side and a
+zero on the other: a district heating variant declared for 2021 and not after
+selected Möglichkeit 3 in every forecast year with a factor of 0. The zeros
+`empty_to_zero` writes are marked unreported in the qualifier column, so the op
+skips them; a series with no reported row carries its last row, which keeps a
+blank template's dimensions.
+
+A city that binds its own copy of a dataset (`binding_owner: instance`) stores
+its own transformations for that port, and a template revision does not change
+them (see `_with_template_tags` in `nodes/template_graph.py`). A template change
+to such a binding's temporal fills reaches only the cities set up or converted
+after it; for the others the stored binding has to be edited.
+
 ## Choice parameters
 
 - `ChoiceParameter` (`type: choice`) holds the id of one of its `choices`.

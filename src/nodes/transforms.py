@@ -302,13 +302,36 @@ def extend_to_end_year(df: ppl.PathsDataFrame, env: PipelineEnv) -> ppl.PathsDat
     return extend_last_historical_value_pl(df, env.context.instance.model_end_year)
 
 
+def _reported_rows(df: ppl.PathsDataFrame) -> pl.Expr | None:
+    """Whether a row holds a reported value in some metric, or None when the frame does not record it."""
+    flags = []
+    for metric in df.metric_cols:
+        qual = qualifiers.qualifier_column(metric)
+        if qual not in df.columns:
+            continue
+        dtype = df.schema[qual]
+        if not isinstance(dtype, pl.Struct) or qualifiers.REPORTED not in {field.name for field in dtype.fields}:
+            continue
+        reported = pl.col(qual).struct.field(qualifiers.REPORTED).struct.field(qualifiers.ANY)
+        flags.append(pl.col(metric).is_not_null() & reported.fill_null(value=False))
+    if not flags:
+        return None
+    return pl.any_horizontal(flags)
+
+
 def extend_into_forecast_years(df: ppl.PathsDataFrame, env: PipelineEnv) -> ppl.PathsDataFrame:
     """
     Carry each series' last value into the years after the last historical year, to the model end year.
 
-    A series is one combination of the frame's dimensions. Its last row supplies the values; the
-    years created start after that row or after ``maximum_historical_year``, whichever is later,
-    so no balance year is filled. They are marked as forecast.
+    A series is one combination of the frame's dimensions. Its last reported row supplies the
+    values; the years created start after that row or after ``maximum_historical_year``, whichever
+    is later, so no balance year is filled. They are marked as forecast.
+
+    Reported, because a zero that ``empty_to_zero`` wrote into a blank cell is not a value the
+    series has: carrying it would hold "nothing entered" over the last thing that was entered,
+    while a reader of the same dataset without that tag (a ``DataAvailabilityNode2``) carries the
+    entry, and the two would choose different routes for the same forecast year. A series with no
+    reported row carries its last row, so a blank template still has its dimensions.
     """
     instance = env.context.instance
     last_historical = instance.maximum_historical_year
@@ -320,7 +343,13 @@ def extend_into_forecast_years(df: ppl.PathsDataFrame, env: PipelineEnv) -> ppl.
     if df.is_empty() or end_year <= last_historical:
         return df
     dims = df.dim_ids
-    last_rows = df.sort(YEAR_COLUMN).group_by(dims, maintain_order=True).last() if dims else df.sort(YEAR_COLUMN).tail(1)
+    ordered = pl.DataFrame(df.sort(YEAR_COLUMN))
+    reported = _reported_rows(df)
+    if reported is not None:
+        # A series with a reported row is carried from the last of them, the others from their last row.
+        has_reported = reported.any().over(dims) if dims else reported.any()
+        ordered = ordered.filter(reported | ~has_reported)
+    last_rows = ordered.group_by(dims, maintain_order=True).last() if dims else ordered.tail(1)
     future = pl.DataFrame({'_year': range(last_historical + 1, end_year + 1)}, schema={'_year': df.schema[YEAR_COLUMN]})
     created = (
         last_rows

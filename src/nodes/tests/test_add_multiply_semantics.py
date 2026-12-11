@@ -1174,6 +1174,32 @@ def test_extend_future_fills_the_forecast_years_only():
     assert forecast[last + 1]
 
 
+def test_extend_future_carries_the_last_entry_not_a_zero_empty_to_zero_wrote():
+    """
+    A blank after the last entry is not a value the series has, though ``empty_to_zero`` made it 0.
+
+    A declaration entered for one year and left blank after it (a district heating variant) is
+    carried into the forecast as entered, as the availability node reading the same dataset
+    without the tag carries it. A series with no entry at all is carried as its zeros.
+    """
+    ctx = _make_context('add2-extend-future-entry')
+    last = ctx.instance.maximum_historical_year
+    assert last is not None
+    end = ctx.instance.model_end_year
+    node = _additive2(ctx, 'sum', dims=['sector'])
+    rows = [(last - 2, 'x', 1.0), (last - 1, 'x', None), (last, 'x', None), (last - 1, 'y', None), (last, 'y', None)]
+    # As a binding tagged empty_to_zero leaves the frame: zeros in the blanks, marked unreported.
+    blank = _ppdf(rows, dim='sector')
+    filled = blank.paths.get_operation('empty_to_zero')(blank, ctx)
+    _attach(node, 'ds', filled, extend_future=True)
+
+    values = _values(node.compute(), dim='sector')
+
+    assert values[last, 'x'] == 0.0
+    assert all(values[year, 'x'] == 1.0 for year in range(last + 1, end + 1))
+    assert all(values[year, 'y'] == 0.0 for year in range(last + 1, end + 1))
+
+
 def test_the_extend_future_flag_round_trips_through_a_stored_spec():
     ds_def = InputDatasetDef(id='ds', column='energy', extend_future=True)
 

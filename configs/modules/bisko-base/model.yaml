@@ -3083,10 +3083,13 @@ nodes:
   input_datasets:
   - id: kommune/fernwaerme_erzeugungsvariante
     column: default
-      # Extended so the declared variant carries a factor in every year of the model range. The
-      # coverage node below reads the dataset before this happens, so extension decides what the
-      # factor is, never which years Möglichkeit 3 applies to.
-    extend: true
+      # Extended into the forecast so the declared variant still has a factor where
+      # district_heating_predominant_variant_availability carries the declaration. Both use
+      # extend_future, which carries the last declared value, not the zeros empty_to_zero wrote
+      # into the later blank years: with plain `extend` a variant declared for 2021 and not after
+      # selected Möglichkeit 3 in the forecast with a factor of 0 (December 2026). Extension decides
+      # what the factor is, never which years Möglichkeit 3 applies to.
+    extend_future: true
       # empty_to_zero, for the same reason as vehicle_kilometers_own: the template ships blank
       # cells, and this node still has to produce a frame with dimensions. The zeros decide
       # nothing -- they are exactly why district_heating_emissions must not read coverage off this
