@@ -844,7 +844,9 @@ def remove_superseded_datasets(instance: InstanceConfig) -> list[str]:
     return removed
 
 
-def _conversion_node_settings(before: InstanceSnapshot, shared: dict[str | None, NodeSnapshot]) -> list[InheritedNodeSettings]:
+def _conversion_node_settings(
+    before: InstanceSnapshot, shared: dict[str | None, NodeSnapshot], identities: dict[str, str]
+) -> list[InheritedNodeSettings]:
     settings = []
     for node in before.nodes:
         target = shared.get(node.identifier)
@@ -852,8 +854,12 @@ def _conversion_node_settings(before: InstanceSnapshot, shared: dict[str | None,
             continue
         assert node.spec is not None
         assert target.spec is not None
-        left = node.spec.model_dump(mode='json', exclude={'input_ports', 'output_ports', 'params', 'goals'})
-        right = target.spec.model_dump(mode='json', exclude={'input_ports', 'output_ports', 'params', 'goals'})
+        # A spec can name another node or port by UUID (an action's effect target does), and the
+        # instance's copy carries its own UUIDs. Compare in the template's identities, or every
+        # such reference reads as a change to the calculation.
+        excluded = {'input_ports', 'output_ports', 'params', 'goals'}
+        left = remap_json(node.spec.model_dump(mode='json', exclude=excluded), identities)
+        right = target.spec.model_dump(mode='json', exclude=excluded)
         if left != right:
             raise ValueError(f'{node.identifier} changes the framework calculation definition')
         settings.append(_node_settings(node, target))
@@ -988,7 +994,7 @@ def convert_to_framework(instance: InstanceConfig, framework: Framework, revisio
         before = build_instance_snapshot(instance)
         identities, plan = _conversion_preflight(instance, framework, base, before)
         shared = {node.identifier: node for node in base.nodes}
-        settings = _conversion_node_settings(before, shared)
+        settings = _conversion_node_settings(before, shared, identities)
         identities.update(_adopt_dimensions(instance, plan))
         _adopt_schemas(instance, framework, identities)
         superseded = _superseded_datasets(instance, base)

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
@@ -206,6 +206,44 @@ def test_conversion_adopts_framework_owned_bindings(
 
     assert _convert_bindings(dependent_instance, before, base, {}) == 1
     assert list(dependent_instance.binding_overrides.values_list('port_uuid', flat=True)) == [shared.spec.input_ports[0].id]
+
+
+def test_conversion_compares_node_references_in_template_identities(release: TemplateEdition) -> None:
+    """An instance's copy of an action names its own copy of the target node, which is no change."""
+    from frameworks.conversion import _conversion_node_settings, _match_nodes
+    from nodes.defs.node_defs import ActionConfig, ActionHookDef
+
+    def with_measure(snapshot: InstanceSnapshot, shared_uuid: UUID, measure_uuid: UUID) -> InstanceSnapshot:
+        shared = snapshot.nodes[0]
+        assert shared.spec is not None
+        measure_spec = shared.spec.model_copy(
+            update={
+                'type_config': ActionConfig(
+                    node_class='nodes.actions.simple.AdditiveAction', hooks=[ActionHookDef(node=shared_uuid)]
+                ),
+            },
+        )
+        measure = shared.model_copy(update={'uuid': measure_uuid, 'identifier': 'measure', 'spec': measure_spec})
+        return snapshot.model_copy(update={'nodes': [shared.model_copy(update={'uuid': shared_uuid}), measure]})
+
+    base_shared = release.snapshot.nodes[0].uuid
+    base = with_measure(release.snapshot, base_shared, uuid4())
+    local_shared = uuid4()
+    before = with_measure(release.snapshot, local_shared, uuid4())
+    identities, errors = _match_nodes(base, before)
+    assert errors == []
+
+    shared = {node.identifier: node for node in base.nodes}
+    assert len(_conversion_node_settings(before, shared, identities)) == 2
+
+    # A hook on some other node is still a change to the framework's calculation.
+    changed = with_measure(release.snapshot, local_shared, uuid4())
+    measure = changed.nodes[1]
+    assert measure.spec is not None
+    assert isinstance(measure.spec.type_config, ActionConfig)
+    measure.spec.type_config.hooks = [ActionHookDef(node=uuid4())]
+    with pytest.raises(ValueError, match='measure changes the framework calculation definition'):
+        _conversion_node_settings(changed, shared, identities)
 
 
 def test_local_edge_can_feed_shared_input_and_restore_default(
@@ -1178,6 +1216,29 @@ def test_a_city_outside_the_framework_has_its_quality_scores_graded_before_conve
     evidence = get_evidence(value_point)
     assert evidence is not None
     assert evidence.quality_level == levels['B']
+
+
+def test_regrading_keeps_a_grade_changed_after_the_projection(release: TemplateEdition) -> None:
+    """
+    A template sync grades the stored scores again; once they are a projection, a grade changed since wins.
+
+    Before, the stale score refused the sync ("existing grade conflicts with legacy quality value"),
+    so any grade edited after conversion blocked the next template update of that city.
+    """
+    from frameworks.evidence import set_evidence
+
+    levels = _quality_scale(release.framework)
+    city, schema = _legacy_city_dataset('kommune/emissions')
+    link_grades_of_converting_instance(city, release.framework)
+    value_point = schema.metrics.get(name='Value').data_points.get()
+    set_evidence(value_point, quality_level=levels['A'], user=None)
+
+    link_grades_of_converting_instance(city, release.framework)
+
+    value_point.refresh_from_db()
+    evidence = get_evidence(value_point)
+    assert evidence is not None
+    assert evidence.quality_level == levels['A']
 
 
 def test_grading_before_conversion_refuses_a_schema_another_instance_uses(release: TemplateEdition) -> None:

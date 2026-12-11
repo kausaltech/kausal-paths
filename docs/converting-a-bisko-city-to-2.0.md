@@ -2,6 +2,7 @@
 
 *Produced by Claude Opus 5.5 on 2026-11-19.*
 *Version 2 produced by Claude Opus 5.5 on 2026-11-22.*
+*Version 3 produced by Claude Opus 5.5 on 2026-12-11.*
 *Responsible: Jouni Tuomisto.*
 
 A BISKO city on version 1.3 holds its own copy of the frozen module
@@ -93,7 +94,12 @@ Then, in the same file:
 - remove `result_excels` entries naming nodes 2.0 does not have, such as
   `municipal_facilities_energy_in_commerce`;
 - leave `lau_code` in place if you like: no node reads it any more, but it identifies the
-  municipality.
+  municipality;
+- copy `hold_inputs_after_maximum_historical_year: true` from the features of
+  `configs/bisko-base.yaml`. The conversion keeps the city's own features, and without this one a
+  partly filled row after the last balance year becomes the forecast;
+- add English to `supported_languages` if the city has none: the 2.0 module names its datasets in
+  English as well, and the sync refuses a name that lacks the database column's language.
 
 Remove the city from `FROZEN_MODULE_INSTANCES`, so that its YAML is no longer translated as the
 1.3 module's. Then sync:
@@ -146,7 +152,8 @@ What a refusal means:
 | `Category vocabulary differs for <dimension>: <categories> carry data and have no counterpart` | The city has data under a category the framework does not know. | Rename the category to the framework's, or add an alias for it to the template's dimension. |
 | `... would duplicate data already under <category>` | The city has data under both a renamed category and its new name, for the same cells. | Decide which value is right and delete the other data point. |
 | `Input data has not been imported (<node>, <dataset>)` | A city input still reads an empty placeholder. | Import that dataset (step 2). |
-| `<dataset>: quality value <x> has no unique BISKO grade or matching value point` | A score that is not one of the scale's (1, 0.5, 0.25, 0), or a score with no value beside it. | Correct the score in the city's dataset to one of the grades. |
+| `<dataset>: quality value <x> has no unique BISKO grade or matching value point` | A score that is not one of the scale's (1, 0.5, 0.25, 0), or a score with no value beside it. | Correct the score in the city's dataset to one of the grades, or empty a score that grades no value. |
+| `<metric> uses a category combination outside its shape (...)` | The city has cells, even empty ones, for a combination the 2.0 shape does not have (a petrol tram, air freight in road transport). | Delete those data points; 2.0 has nowhere to put them. |
 | `<dataset>: metric '<m>' is in <unit>, the template's in <unit>` (or has no such metric, or other dimensions) | The city's data does not fit the template's schema for that dataset. | Convert or move the data in the city's dataset first; the template's schema is the one a member uses. |
 
 ## Step 4: convert
@@ -179,7 +186,13 @@ python -m tools.debug_instance -i <city> --node net_emissions
 python -m tools.debug_instance -i <city> --node total_weighted_data_quality
 ```
 
-Expect every node identical except the data-quality nodes, which now compute. On `testcity-bisko`,
+Expect every node identical except the data-quality nodes, which now compute. 2.0 is stricter about
+contradictory data than 1.3: if metered electricity in a sector and year is smaller than the
+heat-pump electricity derived from its environmental heat, `final_energy_use_corrected` fails
+(`remove_subset requires ... a subset no larger than its parent`) and takes `net_emissions` with it,
+where 1.3 computed a negative remainder. Correct the cell. After a direct database edit, refresh the
+dataset's materialization (`refresh_dataset_materialization`, inside `transaction.atomic()`), or the
+model goes on reading the old value. On `testcity-bisko`,
 107 of 110 nodes were identical and the other three were those. A difference elsewhere is a
 difference between 1.3 and 2.0, or between the city's data in DVC and in the database; find which
 before publishing.
