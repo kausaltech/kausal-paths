@@ -77,41 +77,34 @@ dimensions:
   - id: direct
     label: Direkte Emissionen
     label_en: Direct emissions
-    color: '#0f05a0'
     order: 1
   - id: indirect
     label: Indirekte Emissionen
     label_en: Indirect emissions
-    color: '#6496ff'
     order: 2
   - id: negative
     label: Negative Emissionen
     label_en: Negative emissions
-    color: '#8ECF69'
     order: -1
   categories:
   - id: scope1
     label_de: Scope 1
     label_en: Scope 1
-    color: '#0f05a0'
     group: direct
     order: 0
   - id: scope2
     label_de: Scope 2
     label_en: Scope 2
-    color: '#30505e'
     group: indirect
     order: 1
   - id: scope3
     label_de: Scope 3
     label_en: Scope 3
-    color: '#6496ff'
     group: indirect
     order: 2
   - id: negative_emissions
     label_de: Negative Emissionen
     label_en: Negative emissions
-    color: '#8ECF69'
     group: negative
     order: -1
 
