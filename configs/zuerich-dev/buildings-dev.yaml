@@ -703,8 +703,8 @@ nodes:
   type: simple.AdditiveNode
   quantity: floor_area
   unit: m**2/a
-  input_dimensions: [building_use]
-  output_dimensions: [building_use]
+  input_dimensions: []
+  output_dimensions: []
   input_datasets:
   - id: zuerich/new_building_energy_reference_areas
   input_dataset_processors: [LinearInterpolation]
@@ -715,8 +715,8 @@ nodes:
   type: simple.AdditiveNode
   quantity: emission_factor
   unit: kg/m**2
-  input_dimensions: [building_use]
-  output_dimensions: [building_use]
+  input_dimensions: []
+  output_dimensions: []
   input_datasets:
   - id: zuerich/new_building_emission_factors
   input_dataset_processors: [LinearInterpolation]
@@ -728,23 +728,18 @@ nodes:
   short_name_en: New buildings
   type: simple.MultiplicativeNode
   quantity: emissions
-  input_dimensions: [building_use, emission_scope]
-  output_dimensions: [building_use, emission_scope]
+  input_dimensions: [emission_scope]
+  output_dimensions: [emission_scope]
   unit: kt/a
   input_nodes:
   - id: new_building_energy_reference_areas
-    to_dimensions:
-    - id: building_use
+    to_dimensions: []
   - id: new_building_emission_factors
     to_dimensions:
-    - id: building_use
     - id: emission_scope
       categories: [scope3]
   output_nodes:
   - id: building_emissions
-    from_dimensions:
-    - id: building_use
-      flatten: true
 
 - id: building_renovation_energy_reference_areas
   name_de: Building renovation energy reference areas
@@ -752,8 +747,8 @@ nodes:
   type: simple.AdditiveNode
   quantity: floor_area
   unit: m**2/a
-  input_dimensions: [building_use]
-  output_dimensions: [building_use]
+  input_dimensions: []
+  output_dimensions: []
   input_datasets:
   - id: zuerich/building_renovation_energy_reference_areas
   input_dataset_processors: [LinearInterpolation]
@@ -764,8 +759,8 @@ nodes:
   type: simple.AdditiveNode
   quantity: emission_factor
   unit: kg/m**2
-  input_dimensions: [building_use]
-  output_dimensions: [building_use]
+  input_dimensions: []
+  output_dimensions: []
   input_datasets:
   - id: zuerich/building_renovation_emission_factors
   input_dataset_processors: [LinearInterpolation]
@@ -777,20 +772,15 @@ nodes:
   short_name_en: Building renovation
   type: simple.MultiplicativeNode
   quantity: emissions
-  input_dimensions: [building_use, emission_scope]
-  output_dimensions: [building_use, emission_scope]
+  input_dimensions: [emission_scope]
+  output_dimensions: [emission_scope]
   unit: kt/a
   input_nodes:
   - id: building_renovation_energy_reference_areas
-    to_dimensions:
-    - id: building_use
+    to_dimensions: []
   - id: building_renovation_emission_factors
     to_dimensions:
-    - id: building_use
     - id: emission_scope
       categories: [scope3]
   output_nodes:
   - id: building_emissions
-    from_dimensions:
-    - id: building_use
-      flatten: true
