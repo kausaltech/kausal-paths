@@ -48,7 +48,7 @@ deployed or enabled for every existing instance.
 | Dataset validation | Existing backend support includes typed metric rules, category domains, structured violations, and edit/publication enforcement. |
 | Data-point quality and evidence | Minimal slice implemented: `DataPointEvidence` (kind + grade per data point), GraphQL read/write, snapshot round trip, derived quality columns, and legacy import. Dataset-level defaults, supersession, and source roles remain planned. |
 | Certification criteria and assessment | Planned: no profile/requirement models, compiler, evaluator, or persisted assessment yet. |
-| Data-editing UI | Can consume existing dataset validation and permission fields; quality/evidence and certification flows still need backend APIs and UI integration. |
+| Data-editing UI | Can consume existing dataset validation and permission fields. Grades are editable one value at a time in the model editor's data point panel once the kausal-paths-ui change in review is merged; bulk grading and certification flows still need UI integration. |
 
 Implementation details live in
 [framework quality](../architecture/framework-quality.md) and
@@ -297,6 +297,17 @@ assertion connecting sources to a dataset or data point.
 The existing parallel `quality` metric in BISKO final-energy datasets becomes
 a derived calculation projection of effective evidence. It is not the
 authoritative editable quality record.
+
+Grades are set per value, in Data Studio or (once the kausal-paths-ui change in
+review in December 2026 is merged) in the model editor's data point
+panel (a dropdown of the dataset's levels, sending `qualityLevelId` with
+`updateDataPoints`). The quality metric's own cells cannot be written. Its
+stored data points are still kept in step with the grades
+(`sync_stored_projection` in `frameworks/evidence.py`), for two reasons: the
+dataset editor shows them, and `setup_bisko --sync-template` reads them. Once
+the projection exists, a template sync turns a stored score into a grade only
+for a value that has none, so a grade edited after conversion survives the next
+template update (`_legacy_grades` in `frameworks/bisko/quality.py`).
 
 ## Domain model
 

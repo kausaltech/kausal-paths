@@ -16,8 +16,8 @@ name_de: Prüfstadt Treibhausgasmonitor (v 2.0)
 # and the city name is deliberately not in the identifier or the title.
 owner: Kausal Ltd
 theme_identifier: default
-target_year: 2025
-model_end_year: 2025
+target_year: 2045
+model_end_year: 2045
 reference_year: 2018
 minimum_historical_year: 2018
 maximum_historical_year: 2023
