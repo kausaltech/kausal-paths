@@ -3,7 +3,7 @@ default_language: en
 supported_languages: []
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: bb1ffd0592f43b246b7a6e85ab5b8348b020180e
+  commit: 79fcc3d729f9481a62008c1b89aff84de64f696e
   dvc_remote: kausal-s3
 name: Minneapolis Greenhouse Gas Emissions
 owner: City of Minneapolis
@@ -26,6 +26,9 @@ action_groups:
 - id: fossil_gas
   name: Fossil Gas
   color: '#606263'
+- id: onroad_transportation
+  name: On-Road Transportation
+  color: '#A5B73C'
 - id: wastewater
   name: Wastewater
   color: '#F68527'
@@ -309,6 +312,20 @@ nodes:
     - column: energy_carrier
     - column: ghg
 
+- id: onroad_vehicle_electricity_factors
+  name: On-Road Vehicle Electricity Factors
+  type: simple.AdditiveNode
+  quantity: energy_factor
+  unit: kWh/mile
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  input_datasets:
+  - id: minneapolis/onroad_transportation
+    column: energy_factor
+    dropna: true
+    filters:
+    - column: ghg
+
 - id: onroad_fuel_biogenic_shares
   name: On-Road Fuel Biogenic Shares
   type: simple.AdditiveNode
@@ -365,6 +382,9 @@ nodes:
     formula: (onroad_vehicle_mileage / onroad_vehicle_fuel_factors) * onroad_fuel_biogenic_shares
   input_nodes:
   - id: onroad_vehicle_mileage
+    from_dimensions:
+    - id: energy_carrier
+      categories: [diesel, gasoline]
   - id: onroad_vehicle_fuel_factors
     to_dimensions:
     - id: vehicle_type
@@ -399,16 +419,8 @@ nodes:
     column: emission_factor_mileage
     dropna: true
 
-- id: onroad_transportation_emissions
-  name: On-Road Transportation Emissions
-  color: '#A5B73C'
-  goals:
-  - values: [{'year': 2025, 'value': 790056},
-             {'year': 2030, 'value': 345082},
-             {'year': 2035, 'value': 99892},
-             {'year': 2040, 'value': 36324},
-             {'year': 2045, 'value': 18162},
-             {'year': 2050, 'value': 0}]
+- id: onroad_fuel_emissions
+  name: On-Road Fuel Emissions
   type: formula.FormulaNode
   quantity: emissions
   unit: t_co2e/a
@@ -429,11 +441,68 @@ nodes:
     - id: ghg
   - id: onroad_vehicle_mileage
     tags: [mileage]
+    from_dimensions:
+    - id: energy_carrier
+      categories: [diesel, gasoline]
     to_dimensions:
     - id: vehicle_type
     - id: energy_carrier
   - id: onroad_mileage_emission_factors
     tags: [mileage_emission_factors]
+
+- id: onroad_vehicle_electricity_consumption
+  name: On-Road Vehicle Electricity Consumption
+  type: simple.MultiplicativeNode
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  input_nodes:
+  - id: onroad_vehicle_mileage
+    tags: [non_additive]
+    from_dimensions:
+    - id: energy_carrier
+      categories: [electricity]
+  - id: onroad_vehicle_electricity_factors
+    tags: [non_additive]
+
+- id: onroad_electricity_emissions
+  name: On-Road Electricity Emissions
+  type: simple.MultiplicativeNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [vehicle_type, energy_carrier, ghg]
+  output_dimensions: [vehicle_type, energy_carrier, ghg]
+  input_nodes:
+  - id: onroad_vehicle_electricity_consumption
+    tags: [non_additive]
+    to_dimensions:
+    - id: vehicle_type
+    - id: energy_carrier
+  - id: electricity_emission_factors
+    tags: [non_additive]
+    to_dimensions:
+    - id: energy_carrier
+    - id: ghg
+
+- id: onroad_transportation_emissions
+  name: On-Road Transportation Emissions
+  color: '#A5B73C'
+  goals:
+  - values: [{'year': 2025, 'value': 790056},
+             {'year': 2030, 'value': 345082},
+             {'year': 2035, 'value': 99892},
+             {'year': 2040, 'value': 36324},
+             {'year': 2045, 'value': 18162},
+             {'year': 2050, 'value': 0}]
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [vehicle_type, energy_carrier, ghg]
+  output_dimensions: [vehicle_type, energy_carrier, ghg]
+  input_nodes:
+  - id: onroad_fuel_emissions
+  - id: onroad_electricity_emissions
   output_nodes:
   - id: net_emissions
     from_dimensions:
@@ -574,6 +643,7 @@ actions:
     - column: action
       value: carbon_free_electricity_2040
     - column: sector
+    - column: vehicle_type
   output_nodes:
   - id: electricity_emission_factors
 
@@ -593,6 +663,7 @@ actions:
     - column: action
       value: renewable_electricity_2030
     - column: sector
+    - column: vehicle_type
   output_nodes:
   - id: electricity_emission_factors
 
@@ -610,6 +681,7 @@ actions:
     - column: action
       value: cordia_district_energy
     - column: ghg
+    - column: vehicle_type
   output_metrics:
   - id: energy_natural_gas
     unit: therm/a
@@ -645,8 +717,30 @@ actions:
     - column: action
       value: commercial_industrial_buildings
     - column: ghg
+    - column: vehicle_type
   output_nodes:
   - id: fossil_gas_consumption
+
+# ----- On-Road Transportation
+- id: electric_passenger_cars
+  name: 25% of passenger car miles are electric by 2030
+  type: simple.AdditiveAction
+  group: onroad_transportation
+  quantity: mix
+  unit: '%'
+  input_dimensions: [vehicle_type, energy_carrier]
+  output_dimensions: [vehicle_type, energy_carrier]
+  input_datasets:
+  - id: minneapolis/actions
+    column: mix
+    forecast_from: 2025
+    filters:
+    - column: action
+      value: electric_passenger_cars
+    - column: sector
+    - column: ghg
+  output_nodes:
+  - id: onroad_vehicle_mix
 
 # ----- Wastewater
 - id: wastewater_treatment_reduction
@@ -665,6 +759,7 @@ actions:
     - column: action
       value: wastewater_treatment_reduction
     - column: energy_carrier
+    - column: vehicle_type
   output_nodes:
   - id: wastewater_emissions
     tags: [additive]
