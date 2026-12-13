@@ -206,6 +206,41 @@ class InstanceYAMLConfig:
         )
 
     @staticmethod
+    def _merge_include_params(
+        params: list[CommentedMap],
+        included: list[CommentedMap],
+        *,
+        own_ids: set[str],
+        sources: dict[str, Path],
+        config_path: Path,
+    ) -> None:
+        """
+        Add the global parameters an include declares to the instance's own.
+
+        A module declares the parameters its nodes need, so that a city that includes it does not
+        have to repeat them. Where the city declares the same id, the city's fields win, field by
+        field: a city typically gives only its own `value`, and keeps the module's type, label and
+        bounds. Two includes declaring the same id is an error, because neither can be preferred.
+        """
+        index = {p['id']: i for i, p in enumerate(params)}
+        for pc in included:
+            param_id = pc.get('id')
+            if not isinstance(param_id, str):
+                msg = f'{config_path}: a parameter needs an `id`'
+                raise TypeError(msg)
+            if param_id in sources:
+                msg = f'Parameter {param_id} is declared by two includes: {sources[param_id]} and {config_path}'
+                raise ValueError(msg)
+            sources[param_id] = config_path
+            if param_id in own_ids:
+                own = params[index[param_id]]
+                for key, value in pc.items():
+                    own.setdefault(key, value)
+            else:
+                index[param_id] = len(params)
+                params.append(pc)
+
+    @staticmethod
     def _merge_include_shapes(
         existing: list[CommentedMap], included: list[CommentedMap], *, allow_override: bool, config_path: Path
     ) -> None:
@@ -426,6 +461,10 @@ class InstanceYAMLConfig:
             self._merge_framework_config(actions, fw_data.get('actions', []), 'Action', config_path=framework_fn)
             # Some nodes, emission sectors and actions must exist in main yaml.
 
+        params = data.get('params') or []
+        own_param_ids = {p['id'] for p in params}
+        param_sources: dict[str, Path] = {}
+
         includes = data.get('include', [])
         for iconf in includes:
             allow_override = iconf.get('allow_override', False)
@@ -457,6 +496,9 @@ class InstanceYAMLConfig:
                 dataset_replacements,
             )
             self._merge_include_shapes(shapes, idata.get('shapes', []), allow_override=allow_override, config_path=ifn)
+            self._merge_include_params(
+                params, idata.get('params', []), own_ids=own_param_ids, sources=param_sources, config_path=ifn
+            )
             self._merge_include_config(
                 dimensions,
                 idata.get('dimensions', []),
@@ -483,6 +525,8 @@ class InstanceYAMLConfig:
         self._set_merged_collections(data, nodes=nodes, actions=actions, dimensions=dimensions, datasets=datasets)
         if shapes:
             data['shapes'] = shapes
+        if params:
+            data['params'] = params
 
         # Serialize and deserialize to get rid of Ruamel extras
         data = json.loads(json.dumps(data))

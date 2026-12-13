@@ -209,6 +209,11 @@ implement a new policy.
   in one of its own with `action_group: <id>` on the include entry; it replaces any
   group the module set. Without one, the action list hides an action whenever other
   actions have groups.
+- A module declares the global parameters its nodes read in its own `params:`, fully in
+  YAML (a class in `params/global_params.py` is not needed). A city that includes it
+  repeats none of them; to change one it gives the same `id` with only the fields it
+  changes, usually `value`, and its fields win over the module's. Two includes declaring
+  one id is an error.
 
 #### Framework System
 - **Framework**: Calculation methodologies (GPC, NZC, etc.)
