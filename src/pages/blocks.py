@@ -15,6 +15,7 @@ from wagtail.admin.telepath import register as register_telepath_adapter
 from wagtail.blocks.struct_block import StructBlockAdapter, StructBlockValidationError
 from wagtail.images.blocks import ImageChooserBlock
 
+import sentry_sdk
 from grapple.helpers import register_streamfield_block
 from grapple.models import GraphQLBoolean, GraphQLField, GraphQLFloat, GraphQLImage, GraphQLInt, GraphQLStreamfield, GraphQLString
 from wagtail_color_panel.blocks import NativeColorBlock
@@ -281,6 +282,19 @@ class ParameterPanelGraphType(graphene.ObjectType):
     filters = graphene.List(graphene.NonNull(ParameterPanelGraphFilterType), required=True)
 
 
+class ParameterPanelDiagnosisSubjectType(graphene.ObjectType):
+    """One category of what a parameter panel's diagnosis judges."""
+
+    dimension = graphene.String(required=True)
+    category = graphene.String(required=True)
+
+
+@dataclass(frozen=True)
+class ParameterPanelDiagnosisSubjectData:
+    dimension: str
+    category: str
+
+
 @dataclass(frozen=True)
 class ParameterPanelGraphFilterData:
     dimension: str
@@ -430,12 +444,43 @@ class ParameterPanelBlock(blocks.StructBlock):
             'change as the parameters do.'
         ),
     )
+    diagnose = blocks.BooleanBlock(
+        required=False,
+        default=False,
+        label=_('Offer a diagnosis'),
+        help_text=_(
+            'Let the visitor check whether the values they hold accept the subject below, and which of their '
+            'values and beliefs that turns on. The model must declare the values and beliefs on its parameters.'
+        ),
+    )
+    diagnosis_categories = blocks.ListBlock(
+        blocks.ChoiceBlock(
+            # Wagtail evaluates callable choices at render time; the stubs only admit a static list.
+            choices=admin_instance_category_choices,  # type: ignore[arg-type]
+            label=_('Category'),
+        ),
+        required=False,
+        default=[],
+        label=_('Subject of the diagnosis'),
+        help_text=_(
+            'What is judged, such as one package of an action: at most one category per dimension. Leave '
+            'empty when the value nodes have no such dimension.'
+        ),
+    )
 
     def clean(self, value: blocks.StructValue) -> blocks.StructValue:
-        """Refuse a panel with neither parameters nor graphs, which would show nothing."""
+        """Refuse a panel that would show nothing, and a subject naming one dimension twice."""
         value = super().clean(value)
         if not value.get('parameter_ids') and not value.get('graphs'):
             raise StructBlockValidationError(non_block_errors=[str(_('Choose at least one parameter or graph.'))])
+        categories = cast('list[str]', value.get('diagnosis_categories') or [])
+        dims = [dim_id for dim_id, _cat in _split_category_choices(categories)]
+        if len(dims) != len(set(dims)):
+            raise StructBlockValidationError(
+                block_errors={
+                    'diagnosis_categories': ValidationError(_('Choose at most one category of each dimension.')),
+                },
+            )
         return value
 
     graphql_fields = [
@@ -443,6 +488,7 @@ class ParameterPanelBlock(blocks.StructBlock):
         GraphQLField('parameters', 'params.schema.ParameterInterface', is_list=True, required=True),  # pyright: ignore
         GraphQLBoolean('show_reset', required=True),
         GraphQLField('node_graphs', ParameterPanelGraphType, is_list=True, required=True),
+        GraphQLField('diagnosis_subject', ParameterPanelDiagnosisSubjectType, is_list=True, required=False),
     ]
 
     class Meta:
@@ -470,6 +516,29 @@ class ParameterPanelBlock(blocks.StructBlock):
                 continue
             result.append(param)
         return result
+
+    def diagnosis_subject(self, info: GQLInfo, values: dict[str, Any]) -> list[ParameterPanelDiagnosisSubjectData] | None:
+        """
+        Return what the panel's diagnosis judges, or nothing when the panel offers none.
+
+        An empty list is a diagnosis without a subject. The served instance may lack a category the
+        editor chose; the diagnosis is then left out rather than run on a different subject.
+        """
+        if not values.get('diagnose'):
+            return None
+        context = info.context.require_instance().context
+        subject: list[ParameterPanelDiagnosisSubjectData] = []
+        for dim_id, cat_id in _split_category_choices(values.get('diagnosis_categories') or []):
+            dim = context.dimensions.get(dim_id)
+            if dim is None or cat_id not in dim.cat_map:
+                sentry_sdk.capture_message(
+                    'Parameter panel diagnosis subject not in the instance',
+                    level='warning',
+                    extras={'instance': context.instance.id, 'dimension': dim_id, 'category': cat_id},
+                )
+                return None
+            subject.append(ParameterPanelDiagnosisSubjectData(dimension=dim_id, category=cat_id))
+        return subject
 
     def node_graphs(self, info: GQLInfo, values: dict[str, Any]) -> list[ParameterPanelGraphData]:
         """

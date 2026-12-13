@@ -345,3 +345,32 @@ def test_the_admin_is_not_told_about_other_instances_nodes(panel_config: Instanc
     for node_pk in (other.pk, 'abc', ''):
         with pytest.raises(Http404):
             _options(panel_config, node_pk)
+
+
+def test_the_diagnosis_subject_is_given_only_when_offered(panel_config: InstanceConfig) -> None:
+    info = _info(panel_config)
+    block = ParameterPanelBlock()
+
+    assert block.diagnosis_subject(info, {'diagnosis_categories': ['meal:meat']}) is None
+    assert block.diagnosis_subject(info, {'diagnose': True, 'diagnosis_categories': []}) == []
+    subject = block.diagnosis_subject(info, {'diagnose': True, 'diagnosis_categories': ['meal:meat', 'site:school']})
+    assert subject is not None
+    assert [(s.dimension, s.category) for s in subject] == [('meal', 'meat'), ('site', 'school')]
+
+
+def test_a_diagnosis_subject_the_served_instance_lacks_turns_the_diagnosis_off(panel_config: InstanceConfig) -> None:
+    # Judging a smaller subject than the editor chose would answer a different question.
+    info = _info(panel_config)
+    values = {'diagnose': True, 'diagnosis_categories': ['meal:meat', 'meal_kind:fish']}
+    assert ParameterPanelBlock().diagnosis_subject(info, values) is None
+
+
+def test_the_admin_form_refuses_two_subject_categories_of_one_dimension(panel_config: InstanceConfig) -> None:
+    from wagtail.blocks import StructBlockValidationError
+
+    block = ParameterPanelBlock()
+    base = {'title': '', 'parameter_ids': ['warming_limit'], 'show_reset': True, 'diagnose': True}
+    with realm_context.activate(RealmContext(realm=panel_config, user=None)):
+        block.clean(block.to_python({**base, 'diagnosis_categories': ['meal:meat', 'site:school']}))
+        with pytest.raises(StructBlockValidationError):
+            block.clean(block.to_python({**base, 'diagnosis_categories': ['meal:meat', 'meal:vegetables']}))
