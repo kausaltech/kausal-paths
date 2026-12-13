@@ -439,6 +439,15 @@ class FormulaConfig(BaseModel):
 
     kind: Literal[NodeKind.FORMULA] = NodeKind.FORMULA
     formula: str
+    declares_parameters: bool = False
+    """
+    Whether the node may declare parameters of its own, beside those `FormulaNode` defines.
+
+    Each declared parameter names its `type` (and a category choice its `dimension`); the
+    formula reads it by name, or through `select_category(x, dimension=parameter)`. Its id is
+    `<node>.<parameter>`, so an outcome page's parameter panel can show it without making it
+    global. Off by default, and set per node, while the feature is new.
+    """
 
 
 class PipelineConfig(PipelineSpec):

@@ -6,9 +6,9 @@ import pkgutil
 from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from params.global_params import (
     BoolGlobalParameter,
@@ -19,6 +19,9 @@ from params.global_params import (
 
 from . import base as param_base, param as typed_params
 from .base import Parameter
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def translation_to_param(translation: type[GlobalParameter]) -> Parameter:
@@ -98,3 +101,26 @@ def get_parameter_pydantic_annotation():
 
 
 type AnyParameter = get_parameter_pydantic_annotation()  # type: ignore[valid-type]
+
+
+DECLARABLE_PARAMETER_TYPES = frozenset({'bool', 'number', 'string', 'dimension_category'})
+"""The types a node may declare itself. A plain choice needs its choices' labels parsed, so it waits."""
+
+
+def declared_parameter_prototype(param_id: str, config: Mapping[str, Any]) -> Parameter:
+    """
+    Return the prototype of a parameter that a node declares itself, rather than its class.
+
+    Only a formula node whose config sets `declares_parameters` may do this. The declaration names the type, and
+    a category parameter its dimension; the caller then merges the rest of the declaration over
+    the prototype, as it does over a class's own parameter.
+    """
+    param_type = config.get('type')
+    if param_type not in DECLARABLE_PARAMETER_TYPES:
+        allowed = ', '.join(sorted(DECLARABLE_PARAMETER_TYPES))
+        msg = f'Parameter {param_id} is not defined by the node class, so it needs a `type`: one of {allowed}'
+        raise ValueError(msg)
+    shape = {'local_id': param_id, 'type': param_type}
+    if 'dimension' in config:
+        shape['dimension'] = config['dimension']
+    return TypeAdapter(AnyParameter).validate_python(shape)

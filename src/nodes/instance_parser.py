@@ -91,7 +91,7 @@ from nodes.value_validation import ValueContract
 from nodes.visualizations import AUTO_ID, NodeVisualizations
 from nodes.yaml_port_refs import YamlPortReferenceCatalog
 from pages.config import pages_from_config
-from params.discover import AnyParameter, discover_global_parameters
+from params.discover import AnyParameter, declared_parameter_prototype, discover_global_parameters
 from params.param import ReferenceParameter
 
 from .excel_results import InstanceResultExcel
@@ -215,6 +215,7 @@ class _ParsedNode:
     # Populated in the params pass:
     params: list[Parameter] = field(default_factory=list)
     formula: str | None = None
+    declares_parameters: bool = False
     # Populated in the edge/port pass:
     edges: list[_ParsedEdge] = field(default_factory=list)
     input_ports: list[InputPortDef] = field(default_factory=list)
@@ -997,6 +998,12 @@ class InstanceConfigParser:
         """Mirror ``_make_node_params``."""
         if issubclass(parsed.node_class, FormulaNode):
             parsed.formula = parsed.config.get('formula')
+        declares = parsed.config.get('declares_parameters', False)
+        if not isinstance(declares, bool):
+            raise InstanceParseError(f'Node {parsed.identifier}: declares_parameters must be true or false')
+        if declares and (parsed.is_action or not issubclass(parsed.node_class, FormulaNode)):
+            raise InstanceParseError(f'Node {parsed.identifier}: only a formula node may declare its own parameters')
+        parsed.declares_parameters = declares
         params = parsed.config.get('params', [])
         if not params:
             return
@@ -1012,6 +1019,11 @@ class InstanceConfigParser:
                 parsed.formula = pc['value']
                 continue
             param_obj = class_allowed.get(param_id)
+            if param_obj is None and parsed.declares_parameters:
+                try:
+                    param_obj = declared_parameter_prototype(param_id, pc)
+                except ValueError as e:
+                    raise InstanceParseError(f'Node {parsed.identifier}: {e}') from e
             if param_obj is None:
                 raise InstanceParseError(f'Node {parsed.identifier}: parameter {param_id} not allowed by node class')
             param_class = type(param_obj)
@@ -1521,7 +1533,7 @@ class InstanceConfigParser:
             raise InstanceParseError(f'Node {parsed.identifier}: formula is required')
         if not parsed.is_action and issubclass(kls, FormulaNode):
             assert parsed.formula is not None
-            return FormulaConfig(formula=parsed.formula)
+            return FormulaConfig(formula=parsed.formula, declares_parameters=parsed.declares_parameters)
         if not parsed.is_action:
             return SimpleConfig(node_class=node_class)
 

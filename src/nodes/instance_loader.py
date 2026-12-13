@@ -63,7 +63,7 @@ from nodes.transforms import QualifierSource
 from nodes.units import Unit
 from nodes.visualizations import NodeVisualizations
 from params.base import Parameter
-from params.discover import discover_global_parameters
+from params.discover import declared_parameter_prototype, discover_global_parameters
 from params.param import ReferenceParameter
 
 from .dimensions import Dimension
@@ -967,10 +967,19 @@ class InstanceLoader:
         # Ensure that the node class allows these parameters
         node_class = type(node)
         class_allowed_params: dict[str, Parameter] = {p.local_id: p for p in getattr(node_class, 'allowed_parameters', [])}
+        declares = (
+            node.has_spec and isinstance(node.spec.type_config, FormulaConfig) and node.spec.type_config.declares_parameters
+        )
         for pc in params:
             param_id = pc.pop('id')
 
             param_obj = class_allowed_params.get(param_id)
+            if param_obj is None and declares:
+                try:
+                    param_obj = declared_parameter_prototype(param_id, pc)
+                except ValueError as e:
+                    self._init_failure(node, str(e), cause=e)
+                    continue
             if param_obj is None:
                 self._init_failure(node, 'Parameter %s not allowed by node class' % param_id)
                 continue

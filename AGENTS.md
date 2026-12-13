@@ -315,6 +315,14 @@ full rationale. In brief:
   first draft while a model is being built; the numbers belong in a dataset,
   where a city user can see and change them.
 
+#### Formula nodes
+A formula node with `declares_parameters: true` may declare parameters of its own beside
+`FormulaNode`'s, each with a `type` (`bool`, `number` with a `unit`, `string`, or
+`dimension_category` with a `dimension`). Its formula reads them by name or through
+`select_category(x, dimension=param)`; their ids are `<node>.<param>`, so an outcome
+page's parameter panel can show them without making them global. Other node classes keep
+the parameters their class defines.
+
 #### Dataset bindings
 - **Drop every extra dataset column explicitly in the binding.** A dataset
   with several metrics carries every dimension that any of them uses. A
