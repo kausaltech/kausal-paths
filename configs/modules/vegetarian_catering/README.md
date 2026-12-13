@@ -148,22 +148,21 @@ assumption, and the value framework is its minimum.
 A person's position is a set of customizable parameters, as a visitor's custom scenario is: a
 yes/no parameter per value (does the person hold it?) and a category parameter per hypothesis
 (which category do they believe?). The module declares them, hidden for now:
-`vegetarian_catering_holds_*` and `vegetarian_catering_believed_*`. `diagnose_verdicts` says which parameter plays which role and names the premises that turn
-the verdict:
+`vegetarian_catering_holds_*` and `vegetarian_catering_believed_*`, each with its role: a value
+names the verdict node it stands for (`diagnosis_value_node`), a belief is marked
+`diagnosis_belief: true`. `diagnose_verdicts` reads the roles from there and names the premises
+that turn the verdict:
 
 ```bash
 python manage.py diagnose_verdicts mainz-dev \
     --subject catering_package=vegetarian_days \
-    --value vegetarian_catering_holds_every_tonne_counts=vegetarian_catering_reduces_under_assumption \
-    --value vegetarian_catering_holds_choice_as_limit=vegetarian_catering_choice_as_limit \
-    --belief vegetarian_catering_believed_default_effect=default_effect_hypothesis \
-    --belief vegetarian_catering_believed_meal_factors=meal_factor_set \
     --set vegetarian_catering_holds_choice_as_limit=true --supports
 ```
 
 For package A that reports a conflict, with one critical premise: holding "choice as a limit".
 No belief is critical, because A reduces emissions under every assumption. For package B no set
-of up to three changes turns the verdict, the two action settings included (`--premise`).
+of up to three changes turns the verdict, the two action settings included (`--premise
+vegetarian_catering_keep_meat_dish --premise vegetarian_catering_default_effect --max-order 3`).
 `--config configs/<instance>.yaml` runs it on the YAML before the instance is synced.
 A value framework on cost (cost per tonne against the CO₂ price) is left for later, because no
 citable source for the cost difference between meat and vegetarian canteen meals has been found

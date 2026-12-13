@@ -77,14 +77,15 @@ params:
 
 # One person's values and beliefs about the packages, read by `diagnose_verdicts` (README,
 # section 4). They change no computation: a value says whether the person holds the value
-# framework a verdict node computes, a belief names the category of a hypothesis dimension they
-# hold true. Hidden until the public UI renders a dimension_category parameter and has a place
+# framework its `diagnosis_value_node` computes, a belief (`diagnosis_belief`) names the category
+# of a hypothesis dimension they hold true. Hidden until the public UI renders a dimension_category parameter and has a place
 # for the diagnosis.
 - id: vegetarian_catering_holds_every_tonne_counts
   label_de: 'Mein Wert: Jede vermiedene Tonne zählt'
   label_en: 'My value: every avoided tonne counts'
   type: bool
   value: true
+  diagnosis_value_node: vegetarian_catering_reduces_under_assumption
   is_customizable: true
   is_visible: false
 - id: vegetarian_catering_holds_choice_as_limit
@@ -92,6 +93,7 @@ params:
   label_en: 'My value: the choice of food is a limit the city must not cross'
   type: bool
   value: false
+  diagnosis_value_node: vegetarian_catering_choice_as_limit
   is_customizable: true
   is_visible: false
 - id: vegetarian_catering_believed_default_effect
@@ -100,6 +102,7 @@ params:
   type: dimension_category
   dimension: default_effect_hypothesis
   value: at_scale
+  diagnosis_belief: true
   is_customizable: true
   is_visible: false
 - id: vegetarian_catering_believed_meal_factors
@@ -108,6 +111,7 @@ params:
   type: dimension_category
   dimension: meal_factor_set
   value: city_balance
+  diagnosis_belief: true
   is_customizable: true
   is_visible: false
 

@@ -38,11 +38,13 @@ import polars as pl
 
 from nodes.constants import YEAR_COLUMN
 from params.overrides import InvalidModelOverrideError, ModelOverrides, ParameterOverride, activate_settings
+from params.param import BoolParameter, ChoiceParameter, DimensionCategoryParameter, NumberParameter
 from params.storage import InstanceData
 
 if TYPE_CHECKING:
     from common.polars import PathsDataFrame
     from nodes.context import Context
+    from params.base import Parameter
 
 
 type PremiseValue = str | float | bool
@@ -145,6 +147,83 @@ def diagnose(premises: Sequence[Premise], evaluate: Callable[[Position], bool], 
 
 class DiagnosisError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Role:
+    """What a parameter stands for in a person's position: a value, a belief, or neither."""
+
+    holds: str | None = None
+    selects: str | None = None
+
+
+def declared_roles(context: Context) -> dict[str, Role]:
+    """
+    Return the roles the model declares, by parameter id.
+
+    A yes/no parameter with `diagnosis_value_node` is a value, a category parameter with
+    `diagnosis_belief` a belief about its dimension. Global and node parameters both count, and
+    only customizable ones, because a visitor could not change the others.
+    """
+    roles: dict[str, Role] = {}
+    for param in context.get_all_parameters():
+        if not param.is_customizable:
+            continue
+        if isinstance(param, BoolParameter) and param.diagnosis_value_node is not None:
+            roles[param.global_id] = Role(holds=param.diagnosis_value_node)
+        elif isinstance(param, DimensionCategoryParameter) and param.diagnosis_belief:
+            roles[param.global_id] = Role(selects=param.dimension)
+    return roles
+
+
+def _default_alternatives(param: Parameter, value: PremiseValue) -> tuple[PremiseValue, ...]:
+    param_id = param.global_id
+    if isinstance(param, BoolParameter):
+        return (not value,)
+    if isinstance(param, ChoiceParameter):
+        choices = tuple(c.id for c in (param.get_choices() or []))
+        if value not in choices:
+            raise DiagnosisError(f'{param_id} has no choice {value!r}; it has {list(choices)}')
+        return choices
+    if isinstance(param, NumberParameter):
+        return tuple(v for v in (param.min_value, param.max_value) if v is not None)
+    raise DiagnosisError(f'{param_id}: {type(param).__name__} is not supported as a premise')
+
+
+def premise_for(
+    param: Parameter,
+    role: Role,
+    current: PremiseValue | None = None,
+    alternatives: Sequence[PremiseValue] | None = None,
+) -> Premise:
+    """
+    Return the premise a parameter makes, at the person's value and with the alternatives to try.
+
+    `current` defaults to the parameter's value in the runtime it came from. `alternatives` default
+    to the other value of a yes/no parameter, the other choices of a choice parameter, and the
+    bounds of a number parameter; a number parameter without bounds needs them given.
+    """
+    param_id = param.global_id
+    if not param.is_customizable:
+        raise DiagnosisError(f'{param_id} is not customizable, so a visitor could not change it')
+    if role.selects is not None and isinstance(param, DimensionCategoryParameter) and param.dimension != role.selects:
+        raise DiagnosisError(f'{param_id} names categories of {param.dimension!r}, not of {role.selects!r}')
+    value = current if current is not None else param.value
+    if value is None:
+        raise DiagnosisError(f'{param_id} has no value')
+    if isinstance(param, NumberParameter):
+        value = float(value)
+    options = _default_alternatives(param, value)
+    if alternatives is not None:
+        options = tuple(alternatives)
+    options = tuple(v for v in options if v != value)
+    if not options:
+        raise DiagnosisError(f'{param_id} has nothing to change to: give its alternatives')
+    label = str(param.label) if param.label else param_id
+    try:
+        return Premise(param_id, value, options, label, holds=role.holds, selects=role.selects)
+    except ValueError as e:
+        raise DiagnosisError(str(e)) from e
 
 
 def parameter_override(parameter_id: str, value: PremiseValue) -> ParameterOverride:

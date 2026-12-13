@@ -8,7 +8,20 @@ reported as fragile.
 
 import pytest
 
-from nodes.diagnosis import Change, Position, Premise, PremiseKind, diagnose, parameter_override
+from nodes.diagnosis import (
+    Change,
+    InstanceVerdict,
+    Position,
+    Premise,
+    PremiseKind,
+    Role,
+    declared_roles,
+    diagnose,
+    parameter_override,
+    premise_for,
+    settings_runtime,
+)
+from nodes.instance_loader import InstanceLoader
 
 # The search needs no database, but this package's fixtures reach for it on setup.
 pytestmark = pytest.mark.django_db
@@ -110,3 +123,103 @@ def test_parameter_override_types() -> None:
     assert parameter_override('p', value=True).number_value is None
     assert parameter_override('p', 'cat').string_value == 'cat'
     assert parameter_override('p', 2.5).number_value == 2.5
+
+
+# A value node that is positive (accepts) only under one hypothesis, with the person's position
+# declared on the parameters themselves, as a module declares it.
+_DECLARED_ROLES_INSTANCE = """
+id: declared-roles
+default_language: en
+name: Test
+owner: Owner
+target_year: 2022
+model_end_year: 2022
+reference_year: 2020
+minimum_historical_year: 2020
+maximum_historical_year: 2021
+dimensions:
+- id: case
+  label: Case
+  categories:
+  - id: low
+    label: Low
+  - id: high
+    label: High
+params:
+- id: holds_positive
+  type: bool
+  value: true
+  diagnosis_value_node: by_case
+  is_customizable: true
+- id: believed_case
+  type: dimension_category
+  dimension: case
+  value: high
+  diagnosis_belief: true
+  is_customizable: true
+- id: fixed_case
+  type: dimension_category
+  dimension: case
+  value: high
+  diagnosis_belief: true
+  is_customizable: false
+nodes:
+- id: base_low
+  name: Base low
+  type: formula.FormulaNode
+  quantity: energy
+  unit: kWh/a
+  params:
+  - id: formula
+    value: constant_frame(-1, 'kWh/a')
+- id: base_high
+  name: Base high
+  type: formula.FormulaNode
+  quantity: energy
+  unit: kWh/a
+  params:
+  - id: formula
+    value: constant_frame(2, 'kWh/a')
+- id: by_case
+  name: By case
+  type: simple.AdditiveNode
+  quantity: energy
+  unit: kWh/a
+  input_dimensions: [case]
+  output_dimensions: [case]
+  input_nodes:
+  - id: base_low
+    to_dimensions:
+    - id: case
+      categories: [low]
+  - id: base_high
+    to_dimensions:
+    - id: case
+      categories: [high]
+scenarios:
+- id: default
+  name: Default
+  default: true
+  all_actions_enabled: true
+""".lstrip()
+
+
+def test_roles_declared_on_parameters_drive_the_diagnosis(tmp_path):
+    yaml_path = tmp_path / 'roles.yaml'
+    yaml_path.write_text(_DECLARED_ROLES_INSTANCE)
+    context = InstanceLoader.from_yaml(yaml_path).instance.context
+
+    roles = declared_roles(context)
+    # A parameter a visitor could not change is no premise.
+    assert roles == {'holds_positive': Role(holds='by_case'), 'believed_case': Role(selects='case')}
+
+    premises = [premise_for(context.get_parameter(pid), role) for pid, role in roles.items()]
+    by_id = {p.parameter_id: p for p in premises}
+    assert by_id['holds_positive'].alternatives == (False,)
+    assert by_id['believed_case'].alternatives == ('low',)
+
+    evaluate = InstanceVerdict(settings_runtime(context), premises, {}, 2022)
+    found = diagnose(premises, evaluate)
+    assert found.verdict is True
+    # Only believing the other case turns it: giving up the one value leaves nothing that rejects.
+    assert [_changes(c) for c in found.critical] == [{('believed_case', 'low')}]

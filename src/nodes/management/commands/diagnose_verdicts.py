@@ -1,12 +1,17 @@
 r"""
 Name the premises a verdict turns on, for one person's values, beliefs and settings.
 
-Every premise is a customizable parameter, as in a visitor's custom scenario:
+Every premise is a customizable parameter, as in a visitor's custom scenario. The model declares
+which parameters stand for a person's position:
 
-* `--value PARAM=NODE`: a yes/no parameter saying whether the person holds the value that the
-  verdict node NODE computes;
-* `--belief PARAM=DIM`: a category parameter naming the category of DIM the person believes;
-* `--premise PARAM`: any other parameter, such as an action's setting.
+* a yes/no parameter with `diagnosis_value_node: NODE` says whether the person holds the value
+  that the verdict node NODE computes;
+* a category parameter with `diagnosis_belief: true` names the category of its dimension the
+  person believes.
+
+Those are the premises by default. `--value PARAM=NODE` and `--belief PARAM=DIM` add or redefine
+one, `--premise PARAM` adds any other parameter (such as an action's setting), and `--only` drops
+the declared ones in favour of those given.
 
 Each takes the parameter's present value unless `--set PARAM=VALUE` gives the person's own. The
 command computes whether the subject is accepted, and which premises would turn the verdict if
@@ -15,10 +20,6 @@ whether the verdict conflicts with the person's stance.
 
     python manage.py diagnose_verdicts mainz-dev \
         --subject catering_package=vegetarian_days \
-        --value vegetarian_catering_holds_every_tonne_counts=vegetarian_catering_reduces_under_assumption \
-        --value vegetarian_catering_holds_choice_as_limit=vegetarian_catering_choice_as_limit \
-        --belief vegetarian_catering_believed_default_effect=default_effect_hypothesis \
-        --belief vegetarian_catering_believed_meal_factors=meal_factor_set \
         --set vegetarian_catering_holds_choice_as_limit=true --supports
 
 Read-only. The settings are applied to the command's own runtime the way the custom scenario
@@ -40,12 +41,15 @@ from nodes.diagnosis import (
     Premise,
     PremiseKind,
     PremiseValue,
+    Role,
+    declared_roles,
     diagnose,
+    premise_for,
     settings_runtime,
 )
 from nodes.instance_loader import InstanceLoader
 from nodes.models import InstanceConfig
-from params.param import BoolParameter, ChoiceParameter, DimensionCategoryParameter, NumberParameter
+from params.param import BoolParameter, NumberParameter
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
@@ -88,6 +92,7 @@ class Command(BaseCommand):
             help='A category parameter: the category of DIM the person believes',
         )
         parser.add_argument('--premise', action='append', default=[], metavar='PARAM', help='Any other parameter')
+        parser.add_argument('--only', action='store_true', help='Use only the premises given here, not those the model declares')
         parser.add_argument(
             '--set', action='append', default=[], metavar='PARAM=VALUE', help="The person's value for a premise parameter"
         )
@@ -109,13 +114,17 @@ class Command(BaseCommand):
         subject = _pairs(options['subject'], '--subject')
         if not subject:
             raise CommandError('Give at least one --subject DIM=CAT')
-        if not options['value']:
-            raise CommandError('Give at least one --value PARAM=NODE')
+        roles = _roles(
+            {} if options['only'] else declared_roles(ctx),
+            _pairs(options['value'], '--value'),
+            _pairs(options['belief'], '--belief'),
+            options['premise'],
+        )
+        if not any(role.holds for role in roles.values()):
+            raise CommandError('No value is declared or given: use --value PARAM=NODE')
         premises = self._premises(
             ctx,
-            values=_pairs(options['value'], '--value'),
-            beliefs=_pairs(options['belief'], '--belief'),
-            plain=options['premise'],
+            roles,
             settings=_pairs(options['set'], '--set'),
             varies={k: v.split(',') for k, v in _pairs(options['vary'], '--vary').items()},
         )
@@ -146,33 +155,28 @@ class Command(BaseCommand):
     def _premises(
         self,
         ctx: Context,
+        roles: dict[str, Role],
         *,
-        values: dict[str, str],
-        beliefs: dict[str, str],
-        plain: list[str],
         settings: dict[str, str],
         varies: dict[str, list[str]],
     ) -> list[Premise]:
-        roles = _roles(values, beliefs, plain)
         for flag, names in (('--set', settings), ('--vary', varies)):
             unknown = sorted(set(names) - set(roles))
             if unknown:
                 raise CommandError(f'{flag} names parameters that are not premises: {unknown}')
 
         premises: list[Premise] = []
-        for param_id, (holds, selects) in roles.items():
+        for param_id, role in roles.items():
             param = ctx.get_parameter(param_id, required=False)
             if param is None:
                 raise CommandError(f'No parameter {param_id!r}')
-            if not param.is_customizable:
-                raise CommandError(f'{param_id} is not customizable, so a visitor could not change it')
-            if selects is not None and isinstance(param, DimensionCategoryParameter) and param.dimension != selects:
-                raise CommandError(f'{param_id} names categories of {param.dimension!r}, not of {selects!r}')
-            current, alternatives = _value_and_alternatives(param, settings.get(param_id), varies.get(param_id))
-            label = str(param.label) if param.label else param_id
+            raw = settings.get(param_id)
+            vary = varies.get(param_id)
             try:
-                premises.append(Premise(param_id, current, alternatives, label, holds=holds, selects=selects))
-            except ValueError as e:
+                current = _setting(param, raw) if raw is not None else None
+                alternatives = [_setting(param, v) for v in vary] if vary is not None else None
+                premises.append(premise_for(param, role, current, alternatives))
+            except DiagnosisError as e:
                 raise CommandError(str(e)) from e
         return premises
 
@@ -234,56 +238,25 @@ def _describe(change: Change) -> str:
     return f'set {p.parameter_id} to {change.value} instead of {p.current}'
 
 
-def _roles(values: dict[str, str], beliefs: dict[str, str], plain: list[str]) -> dict[str, tuple[str | None, str | None]]:
-    """Return parameter id -> (value node it holds, dimension it selects), refusing a parameter with two roles."""
-    roles: dict[str, tuple[str | None, str | None]] = {pid: (node_id, None) for pid, node_id in values.items()}
-    for pid, role in [*((p, (None, d)) for p, d in beliefs.items()), *((p, (None, None)) for p in plain)]:
-        if pid in roles:
+def _roles(declared: dict[str, Role], values: dict[str, str], beliefs: dict[str, str], plain: list[str]) -> dict[str, Role]:
+    """Return the premises' roles: the declared ones, redefined or extended by the flags."""
+    given: dict[str, Role] = {pid: Role(holds=node_id) for pid, node_id in values.items()}
+    for pid, role in [*((p, Role(selects=d)) for p, d in beliefs.items()), *((p, Role()) for p in plain)]:
+        if pid in given:
             raise CommandError(f'{pid} is given two roles')
-        roles[pid] = role
-    return roles
+        given[pid] = role
+    return {**declared, **given}
 
 
-def _value_and_alternatives(
-    param: Parameter, raw: str | None, vary: list[str] | None
-) -> tuple[PremiseValue, tuple[PremiseValue, ...]]:
-    """Return the person's value for a premise parameter and the alternatives to try."""
+def _setting(param: Parameter, raw: str) -> PremiseValue:
+    """Return a value given on the command line as the parameter's type."""
     if isinstance(param, BoolParameter):
-        return _bool_premise(param, raw)
+        if raw not in ('true', 'false'):
+            raise DiagnosisError(f'{param.global_id} is a yes/no parameter: give true or false')
+        return raw == 'true'
     if isinstance(param, NumberParameter):
-        return _number_premise(param, raw, vary)
-    if isinstance(param, ChoiceParameter):
-        choices = [c.id for c in (param.get_choices() or [])]
-        current = raw if raw is not None else str(param.value)
-        if current not in choices:
-            raise CommandError(f'{param.global_id} has no choice {current!r}; it has {choices}')
-        return current, tuple(c for c in choices if c != current)
-    raise CommandError(f'{param.global_id}: {type(param).__name__} is not supported as a premise')
-
-
-def _bool_premise(param: BoolParameter, raw: str | None) -> tuple[PremiseValue, tuple[PremiseValue, ...]]:
-    if raw is None:
-        current = bool(param.value)
-    elif raw in ('true', 'false'):
-        current = raw == 'true'
-    else:
-        raise CommandError(f'{param.global_id} is a yes/no parameter: give true or false')
-    return current, (not current,)
-
-
-def _number_premise(
-    param: NumberParameter, raw: str | None, vary: list[str] | None
-) -> tuple[PremiseValue, tuple[PremiseValue, ...]]:
-    if raw is not None:
-        current = float(raw)
-    elif param.value is not None:
-        current = float(param.value)
-    else:
-        raise CommandError(f'{param.global_id} has no value: give one with --set')
-    if vary is not None:
-        alternatives = tuple(float(v) for v in vary)
-    else:
-        alternatives = tuple(v for v in (param.min_value, param.max_value) if v is not None)
-        if not alternatives:
-            raise CommandError(f'{param.global_id} has no min or max: give its alternatives with --vary')
-    return current, tuple(v for v in alternatives if v != current)
+        try:
+            return float(raw)
+        except ValueError:
+            raise DiagnosisError(f'{param.global_id} is a number parameter, not {raw!r}') from None
+    return raw
