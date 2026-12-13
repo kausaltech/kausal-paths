@@ -1,6 +1,7 @@
 # Paths as a Framework for Climate Argumentation
 
 *Produced by Claude Opus 5.5 on 2026-11-14.*
+*Version 2 produced by Claude Opus 5.5 on 2026-12-12.*
 *Responsible: Jouni Tuomisto.*
 
 This note states what Paths assumes when it is used to argue for or against climate actions, and
@@ -152,6 +153,7 @@ political work of using them.
 | `hypotheses` dimensions and scenarios for disputed facts | Available; see [`paths-purpose-and-design.md`](paths-purpose-and-design.md) |
 | Argument nodes documenting objections | Available; moving to output ports, see [`plans/argument-links-on-output-ports.md`](plans/argument-links-on-output-ports.md) |
 | Value frameworks with robust / negotiable / rejected verdicts | Implemented for the fair share of the global CO₂ budget ([`configs/modules/fair_share/`](../configs/modules/fair_share/)) and for vegetarian catering ([`configs/modules/vegetarian_catering/`](../configs/modules/vegetarian_catering/)) |
+| Naming the premises a verdict turns on, for one person's values and beliefs | First version: `python manage.py diagnose_verdicts`, which changes one premise at a time, then pairs, and reports those that turn the verdict (`src/nodes/diagnosis.py`); worked on vegetarian catering |
 | Probabilities over hypotheses, value of information | Not built |
 | Counting how many people hold each value framework | Planned, not built |
 | Comparing verdicts before and after a contribution; a store for contributions | Not built |
