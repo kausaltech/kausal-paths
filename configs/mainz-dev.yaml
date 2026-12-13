@@ -626,34 +626,12 @@ action_groups:
 #//////  Parameters  ////////////////////////////////////////////////////////////////////////////////////////////////////
 params:
 
-# The two settings of the vegetarian catering library action (modules/vegetarian_catering): which
-# package goes into the balance, and how much of package A's effect package B achieves. The two
-# published estimates are 58 % (field trials) and 9.3 % (scaled to what administrations achieve
-# with nudges). The default package is A, because the KNSV report's measure reaches its target
-# share in full, so the defaults reproduce the Mainz action it replaces. The comparison nodes
-# show both packages regardless.
+# The vegetarian catering library action declares its parameters itself
+# (modules/vegetarian_catering). Mainz's default package is A rather than the module's B, because
+# the KNSV report's measure reaches its target share in full, so the defaults reproduce the Mainz
+# action it replaces. Only the value is given; the rest comes from the module.
 - id: vegetarian_catering_keep_meat_dish
-  label_de: 'Vegetarische Verpflegung: Ein Fleischgericht bleibt wählbar (Paket B statt A)'
-  label_en: 'Vegetarian catering: a meat dish stays available (package B instead of A)'
   value: false
-  is_customizable: true
-  is_visible: true
-- id: vegetarian_catering_default_effect
-  label_de: >-
-    Vegetarische Verpflegung: Wie viel der Wirkung von Paket A erreicht ein vegetarisches
-    Standardangebot (Paket B)? In Feldversuchen gut die Hälfte (58 %), bei breiter Umsetzung
-    durch Verwaltungen eher ein Zehntel (9 %).
-  label_en: >-
-    Vegetarian catering: how much of package A's effect does a vegetarian default (package B)
-    achieve? In field trials somewhat more than half (58 %), when rolled out widely by
-    administrations rather a tenth (9 %).
-  value: 9.3
-  min_value: 0
-  max_value: 100
-  step: 0.1
-  unit: '%'
-  is_customizable: true
-  is_visible: true
 
 # The CO2 price on heating and road fuels from the start of EU ETS2, read by `co2_price_fuels`
 # and `co2_price_fuels_increase`. A parameter rather than an action, because it is an assumption

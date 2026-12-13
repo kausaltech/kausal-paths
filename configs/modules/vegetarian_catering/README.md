@@ -2,6 +2,7 @@
 
 *Produced by Claude Opus 5.5 on 2026-11-14.*
 *Version 2 produced by Claude Opus 5.5 on 2026-12-08.*
+*Version 3 produced by Claude Opus 5.5 on 2026-12-12.*
 *Responsible: Jouni Tuomisto.*
 
 **Status (8 Dec 2026):** arguments A6–A8 added from the Finnish election data (section 5);
@@ -78,11 +79,12 @@ reading the node the action acts on would be a cycle. So the action does not see
 that has already shifted meals, and the two must not be on in the same scenario: in `mainz-dev`,
 `knsv_vegetarische_verpflegung` is off wherever this action is on.
 
-Two global parameters, registered in `params/global_params.py`, choose what goes into the
-balance, and both appear in the scenario settings:
+Two global parameters, declared in the module's `params:`, choose what goes into the balance,
+and both appear in the scenario settings:
 
-* `vegetarian_catering_keep_meat_dish` (bool): package B if true, A if false. The instance sets
-  the default; `mainz-dev` uses A, which is what the KNSV report's measure describes.
+* `vegetarian_catering_keep_meat_dish` (bool): package B if true, A if false. The module's
+  default is B; `mainz-dev` gives `value: false` for A, which is what the KNSV report's measure
+  describes.
 * `vegetarian_catering_default_effect` (%, default 9.3): how much of A's effect B achieves. The
   two published estimates are 58 % (field trials) and 9.3 % (at scale); the slider allows any
   value between 0 and 100 %.
@@ -137,6 +139,32 @@ Expected verdicts:
   at scale.
 
 That is the point of the example: the compensation turns a negotiable action into a robust one.
+
+**One person's verdict, and what it turns on.** The value framework "every tonne counts" asks
+whether a package reduces emissions under *every* assumption. A person usually believes one
+assumption, so the node `vegetarian_catering_reduces_under_assumption` gives the same answer per
+assumption, and the value framework is its minimum.
+
+A person's position is a set of customizable parameters, as a visitor's custom scenario is: a
+yes/no parameter per value (does the person hold it?) and a category parameter per hypothesis
+(which category do they believe?). The module declares them, hidden for now:
+`vegetarian_catering_holds_*` and `vegetarian_catering_believed_*`. `diagnose_verdicts` says which parameter plays which role and names the premises that turn
+the verdict:
+
+```bash
+python manage.py diagnose_verdicts mainz-dev \
+    --subject catering_package=vegetarian_days \
+    --value vegetarian_catering_holds_every_tonne_counts=vegetarian_catering_reduces_under_assumption \
+    --value vegetarian_catering_holds_choice_as_limit=vegetarian_catering_choice_as_limit \
+    --belief vegetarian_catering_believed_default_effect=default_effect_hypothesis \
+    --belief vegetarian_catering_believed_meal_factors=meal_factor_set \
+    --set vegetarian_catering_holds_choice_as_limit=true --supports
+```
+
+For package A that reports a conflict, with one critical premise: holding "choice as a limit".
+No belief is critical, because A reduces emissions under every assumption. For package B no set
+of up to three changes turns the verdict, the two action settings included (`--premise`).
+`--config configs/<instance>.yaml` runs it on the YAML before the instance is synced.
 A value framework on cost (cost per tonne against the CO₂ price) is left for later, because no
 citable source for the cost difference between meat and vegetarian canteen meals has been found
 yet.
@@ -235,6 +263,11 @@ and `allow_override` in `mainz-dev` go too. That needs a sync and a publish of `
 4. ~~`mainz-dev` include, first beside the Mainz action, then (15 Nov) in place of it.~~
 5. ~~A pointer in `docs/argumentation-framework.md` to this module as the worked example.~~
 6. Pages: the verdict node and the arguments are not on any page yet.
+7. ~~The per-assumption node and `diagnose_verdicts`~~ (12 Dec 2026). `mainz-dev` is
+   database-sourced locally, so the node and the module's parameters reach it with
+   `sync_instance_to_db mainz-dev`, then
+   `compare_draft_published mainz-dev` (only the new node should differ) and a publish. Check
+   `config_source` in production first: on a yaml-sourced instance the sync would convert it.
 
 ## 9. Verified on `mainz-dev` (14 Nov 2026)
 
