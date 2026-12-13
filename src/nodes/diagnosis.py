@@ -240,16 +240,19 @@ def model_overrides(position: Position) -> ModelOverrides:
     return ModelOverrides(parameters=tuple(parameter_override(pid, v) for pid, v in sorted(position.items())))
 
 
-def settings_runtime(context: Context) -> RuntimeFor:
+def settings_runtime(context: Context, base: InstanceData | None = None) -> RuntimeFor:
     """
     Apply each position to `context` as the custom scenario's settings, and return it.
 
-    For a context the caller owns, such as one a management command loaded. The settings start
-    from nothing stored, so whatever is not in the position keeps its default scenario value.
+    For a context the caller owns: one a management command loaded, or a request's private
+    runtime. The settings start from `base`, such as a visitor's, the way a visitor's edit starts
+    from their session; without it, from nothing stored, so whatever is not in the position keeps
+    its default scenario value.
     """
+    start = base if base is not None else InstanceData()
 
     def runtime_for(position: Position) -> Context:
-        storage = model_overrides(position).storage_for(context, InstanceData())
+        storage = model_overrides(position).storage_for(context, start)
         activate_settings(context, storage)
         return context
 
