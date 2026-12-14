@@ -48,12 +48,12 @@
 params:
 - id: fair_share_temperature_limit
   label_de: >-
-    Fairer Anteil, Prämisse 1 – Erwärmungsgrenze: Auf wie viel Grad über dem vorindustriellen
+    Fairer Anteil, Prämisse 1a – Erwärmungsgrenze: Auf wie viel Grad über dem vorindustriellen
     Niveau soll die Erwärmung begrenzt werden? Das Pariser Abkommen verlangt „deutlich unter
     2 °C“ und Anstrengungen für 1,5 °C. Je niedriger die Grenze, desto kleiner das CO₂-Budget,
     das die Welt noch hat – und damit der faire Anteil der Stadt.
   label_en: >-
-    Fair share, premise 1 – warming limit: to how many degrees above pre-industrial should
+    Fair share, premise 1a – warming limit: to how many degrees above pre-industrial should
     warming be limited? The Paris Agreement requires "well below 2 °C" and efforts towards
     1.5 °C. The lower the limit, the smaller the CO₂ budget the world has left, and with it the
     city's fair share.
@@ -68,10 +68,10 @@ params:
   is_visible: true
 - id: fair_share_likelihood
   label_de: >-
-    Fairer Anteil, Prämisse 1 – Sicherheit: Mit welcher Wahrscheinlichkeit soll die
+    Fairer Anteil, Prämisse 1b – Sicherheit: Mit welcher Wahrscheinlichkeit soll die
     Erwärmungsgrenze eingehalten werden? Je sicherer, desto kleiner das Budget.
   label_en: >-
-    Fair share, premise 1 – certainty: how likely should it be that warming stays within the
+    Fair share, premise 1b – certainty: how likely should it be that warming stays within the
     limit? The more certain, the smaller the budget.
   type: number
   value: 67
