@@ -158,6 +158,97 @@ political work of using them.
 | Counting how many people hold each value framework | Planned, not built |
 | Comparing verdicts before and after a contribution; a store for contributions | Not built |
 
+## 7. How to make a model diagnosable
+
+A diagnosis answers a person who holds some values and beliefs, and still supports or opposes
+an action: does the verdict follow from what they hold, and if not, which of their answers
+would turn it? This section says what a model needs for that. The vegetarian catering module
+is the worked example throughout.
+
+**1. One value node per value framework.** A value node computes whether the framework accepts
+the subject: a positive value means it accepts, zero or less that it rejects. Its dimensions
+may be only:
+
+* the subject's dimensions, such as `catering_package`, which say what is judged;
+* hypothesis dimensions that a belief selects, such as `default_effect_hypothesis`;
+* `Year`.
+
+A node that also keeps, say, a sector dimension cannot be read as one verdict, and the
+diagnosis refuses it. Write the verdict per assumption: `vegetarian_catering_reduces_under_assumption`
+keeps both hypothesis dimensions, so that a person who believes one assumption is judged
+under that assumption only. A minimum over the assumptions answers a different question, "is
+it accepted whatever is true?", and belongs in a separate node for the overview.
+
+**2. A yes/no parameter per value.** It says whether the person holds the value framework,
+and `diagnosis_value_node` names the value node:
+
+```yaml
+- id: vegetarian_catering_holds_choice_as_limit
+  type: bool
+  value: false
+  diagnosis_value_node: vegetarian_catering_choice_as_limit
+  is_customizable: true
+  is_visible: false
+```
+
+A value the person does not hold cannot reject anything. So the default is the position the
+model wants to show first, and the labels speak to the person: "My value: …".
+
+**3. A category parameter per belief.** It names the category of a hypothesis dimension that
+the person holds true:
+
+```yaml
+- id: vegetarian_catering_believed_meal_factors
+  type: dimension_category
+  dimension: meal_factor_set
+  value: city_balance
+  diagnosis_belief: true
+  is_customizable: true
+  is_visible: false
+```
+
+Every hypothesis dimension that a value node keeps needs exactly one belief, or the diagnosis
+refuses to start. A belief about a dimension no value node keeps is allowed, and is never
+critical.
+
+**4. A setting may be a premise too.** Any customizable parameter with `diagnosis_premise: true`
+is one of the person's settings, such as the warming limit they accept in the fair-share module.
+For a number setting with a `step`, the diagnosis reports the nearest step at which the verdict
+turns ("1.8 °C instead of 1.7 °C"), not only the bound it tried. A parameter has at most one role.
+
+**5. Declare them in the module.** The parameters go in the module's own `params:`, so every
+instance that includes it can be diagnosed without repeating them. They must be customizable,
+because a visitor sets them in the custom scenario. Leave them hidden (`is_visible: false`)
+until a page offers them: the settings panel has no place for them.
+
+**6. Check from the command line.**
+
+```bash
+python manage.py diagnose_verdicts --config configs/<instance>.yaml \
+    --subject catering_package=vegetarian_days \
+    --set vegetarian_catering_holds_choice_as_limit=true --supports
+```
+
+The command reads the roles from the parameters. It reports the verdict, the premises, the
+smallest sets of changes that turn the verdict, and the premises that were not critical. Add a
+setting such as an action's parameter with `--premise PARAM`; it then counts as an answer too.
+Without `--config` the command loads the instance from its own source, so a database-sourced
+instance must be synced first. When an instance declares premises for more than one question,
+`--among PARAM` limits the run to the premises of one, as a page panel does. When the value nodes
+judge the scenario itself, as the fair-share budget does, leave out `--subject`.
+
+**7. Offer it on a page.** In a parameter panel block, choose the value, belief and setting
+parameters, tick "Offer a diagnosis", and choose the subject's categories, if any, and the year
+of the verdict. The visitor then gets a "Check my position" button under the panel. Only the
+panel's own parameters are premises, so one instance can serve several questions on different
+pages. The check reads the visitor's settings and stores nothing. The subject is fixed by the page
+editor, so a page judges one subject: to judge two packages, make two panels or two pages.
+
+**Keep the search small.** Each premise adds positions to try: a yes/no parameter one, a
+category parameter one per other category. The search tries single changes, then pairs, and the
+public field allows sets of at most three. A handful of premises per subject is the right size,
+and on a city model of about 280 nodes a check takes under a second.
+
 ## Where this is developed
 
 * [`configs/modules/vegetarian_catering/`](../configs/modules/vegetarian_catering/): the worked

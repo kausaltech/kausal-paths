@@ -10,6 +10,7 @@ import pytest
 
 from nodes.diagnosis import (
     Change,
+    DiagnosisError,
     InstanceVerdict,
     Position,
     Premise,
@@ -223,3 +224,55 @@ def test_roles_declared_on_parameters_drive_the_diagnosis(tmp_path):
     assert found.verdict is True
     # Only believing the other case turns it: giving up the one value leaves nothing that rejects.
     assert [_changes(c) for c in found.critical] == [{('believed_case', 'low')}]
+
+
+def test_a_number_change_is_moved_to_the_nearest_step_that_turns_the_verdict():
+    # Accepted while the limit stays below 1.85: the search tries the bound 2.0, and the answer
+    # is the first step past the threshold, 1.9, with the evaluations it took to find it.
+    limit = Premise('limit', 1.7, (1.5, 2.0), step=0.1)
+
+    def evaluate(position: Position) -> bool:
+        value = position['limit']
+        assert isinstance(value, float)
+        return value < 1.85
+
+    found = diagnose([limit], evaluate)
+    assert found.verdict is True
+    assert [_changes(c) for c in found.critical] == [{('limit', 1.9)}]
+    # 1 base + 2 bounds + the bisection between 1.7 and 2.0 (three steps: two evaluations)
+    assert found.evaluations == 5
+
+
+def test_a_step_belongs_to_a_number_premise():
+    with pytest.raises(ValueError, match='only a number premise has a step'):
+        Premise('holds_x', current=True, alternatives=(False,), holds='x', step=1.0)
+
+
+def test_a_setting_is_declared_as_a_premise_and_only_once(tmp_path):
+    with_setting = _DECLARED_ROLES_INSTANCE.replace(
+        """- id: fixed_case""",
+        """- id: case_weight
+  type: number
+  value: 1
+  min_value: 0
+  max_value: 2
+  diagnosis_premise: true
+  is_customizable: true
+- id: fixed_case""",
+    )
+    yaml_path = tmp_path / 'setting.yaml'
+    yaml_path.write_text(with_setting)
+    context = InstanceLoader.from_yaml(yaml_path).instance.context
+    assert declared_roles(context)['case_weight'] == Role()
+
+    twice = _DECLARED_ROLES_INSTANCE.replace(
+        """  diagnosis_value_node: by_case
+""",
+        """  diagnosis_value_node: by_case
+  diagnosis_premise: true
+""",
+    )
+    yaml_path.write_text(twice)
+    context = InstanceLoader.from_yaml(yaml_path).instance.context
+    with pytest.raises(DiagnosisError, match='both a setting and a value or belief'):
+        declared_roles(context)

@@ -124,6 +124,8 @@ class VerdictDiagnosisRequest:
     subject: dict[str, str]
     year: int
     max_order: int
+    parameter_ids: list[str] | None = None
+    """Of the declared premises, only these; a page panel names its own parameters."""
 
 
 def diagnose_position(context: Context, private: Context, request: VerdictDiagnosisRequest) -> VerdictDiagnosisType:
@@ -137,6 +139,9 @@ def diagnose_position(context: Context, private: Context, request: VerdictDiagno
     if not 1 <= request.max_order <= MAX_DIAGNOSIS_ORDER:
         raise DiagnosisError(f'maxOrder must be between 1 and {MAX_DIAGNOSIS_ORDER}')
     roles = declared_roles(context)
+    if request.parameter_ids is not None:
+        # A parameter without a role, such as an action's switch in the same panel, is no premise.
+        roles = {pid: role for pid, role in roles.items() if pid in request.parameter_ids}
     if not any(role.holds for role in roles.values()):
         raise DiagnosisError('The model declares no values to diagnose')
     params = {pid: context.get_parameter(pid) for pid in roles}

@@ -955,6 +955,15 @@ class InstanceModelType:
             int,
             sb.argument(description=f'Largest set of premises to try together, 1 to {MAX_DIAGNOSIS_ORDER}.'),
         ] = 2,
+        parameters: Annotated[
+            list[sb.ID] | None,
+            sb.argument(
+                description=(
+                    'Of the parameters the model declares as values, beliefs and settings, only these; '
+                    'a page panel names its own. Others are no premises. Omit for all of them.'
+                ),
+            ),
+        ] = None,
     ) -> VerdictDiagnosisType:
         context = self._instance.context
         chosen: dict[str, str] = {}
@@ -962,7 +971,12 @@ class InstanceModelType:
             if str(item.dimension) in chosen:
                 raise GraphQLError(f'The subject names {item.dimension} twice', graphql_error_nodes(info))
             chosen[str(item.dimension)] = str(item.category)
-        request = VerdictDiagnosisRequest(subject=chosen, year=year or context.target_year, max_order=max_order)
+        request = VerdictDiagnosisRequest(
+            subject=chosen,
+            year=year or context.target_year,
+            max_order=max_order,
+            parameter_ids=[str(pid) for pid in parameters] if parameters is not None else None,
+        )
         private = info.context.require_instance(self._config, source=self._source, purpose='verdict_diagnosis')
         try:
             return diagnose_position(context, private.context, request)

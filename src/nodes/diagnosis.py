@@ -71,6 +71,8 @@ class Premise:
     """For a value: the verdict node whose value the person holds when the parameter is true."""
     selects: str | None = None
     """For a belief: the dimension whose category the parameter names."""
+    step: float | None = None
+    """For a number: the spacing of its admissible values, used to find where the verdict turns."""
 
     def __post_init__(self) -> None:
         if self.holds is not None and self.selects is not None:
@@ -81,6 +83,9 @@ class Premise:
             raise ValueError(msg)
         if self.selects is not None and not isinstance(self.current, str):
             msg = f'{self.parameter_id}: a belief names a category, so its parameter must be a choice'
+            raise ValueError(msg)
+        if self.step is not None and (self.step <= 0 or isinstance(self.current, bool | str)):
+            msg = f'{self.parameter_id}: only a number premise has a step, and it must be positive'
             raise ValueError(msg)
 
     @property
@@ -141,8 +146,57 @@ def diagnose(premises: Sequence[Premise], evaluate: Callable[[Position], bool], 
                 if evaluate(position) != verdict:
                     found.append(tuple(Change(p, v) for p, v in zip(combo, values, strict=True)))
         if found:
-            return Diagnosis(verdict, found, order, evaluations)
+            counter = [evaluations]
+            refined = [_nearest_turns(base, changes, verdict, evaluate, counter) for changes in found]
+            return Diagnosis(verdict, list(dict.fromkeys(refined)), order, counter[0])
     return Diagnosis(verdict, [], max_order, evaluations)
+
+
+def _nearest_turns(
+    base: Mapping[str, PremiseValue],
+    changes: tuple[Change, ...],
+    verdict: bool,
+    evaluate: Callable[[Position], bool],
+    counter: list[int],
+) -> tuple[Change, ...]:
+    """
+    Move each number change in a turning set to the nearest step that still turns the verdict.
+
+    The search tried a number premise at its alternatives, usually its bounds; the verdict may turn
+    much closer to the person's value. Each number change with a step is searched by bisection between
+    the person's value and the value tried, the set's other changes held. Every value returned was
+    evaluated and does turn the verdict; it is the nearest one if the verdict changes only once on
+    the way, as it does for a quantity that rises or falls with the setting.
+    """
+    result = list(changes)
+    for i, change in enumerate(result):
+        p = change.premise
+        if p.step is None or isinstance(change.value, bool | str) or isinstance(p.current, bool | str):
+            continue
+        current, target = float(p.current), float(change.value)
+        n = round(abs(target - current) / p.step)
+        direction = 1.0 if target > current else -1.0
+
+        def at(k: int, current: float = current, direction: float = direction, step: float = p.step) -> float:
+            return round(current + direction * k * step, 10)
+
+        def turns(k: int, p: Premise = p) -> bool:
+            position = dict(base)
+            position.update({c.premise.key: c.value for c in result})
+            position[p.key] = at(k)
+            counter[0] += 1
+            return evaluate(position) != verdict
+
+        lo, hi = 0, n  # the set without this change does not turn (it is minimal); at n it does
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if turns(mid):
+                hi = mid
+            else:
+                lo = mid
+        # At the far end, keep the value tried, which was evaluated; a step count rounds.
+        result[i] = change if hi == n else Change(p, at(hi))
+    return tuple(result)
 
 
 class DiagnosisError(Exception):
@@ -162,17 +216,25 @@ def declared_roles(context: Context) -> dict[str, Role]:
     Return the roles the model declares, by parameter id.
 
     A yes/no parameter with `diagnosis_value_node` is a value, a category parameter with
-    `diagnosis_belief` a belief about its dimension. Global and node parameters both count, and
-    only customizable ones, because a visitor could not change the others.
+    `diagnosis_belief` a belief about its dimension, and any parameter with `diagnosis_premise` a
+    setting. Global and node parameters both count, and only customizable ones, because a visitor
+    could not change the others.
     """
     roles: dict[str, Role] = {}
     for param in context.get_all_parameters():
         if not param.is_customizable:
             continue
+        role: Role | None = None
         if isinstance(param, BoolParameter) and param.diagnosis_value_node is not None:
-            roles[param.global_id] = Role(holds=param.diagnosis_value_node)
+            role = Role(holds=param.diagnosis_value_node)
         elif isinstance(param, DimensionCategoryParameter) and param.diagnosis_belief:
-            roles[param.global_id] = Role(selects=param.dimension)
+            role = Role(selects=param.dimension)
+        if param.diagnosis_premise:
+            if role is not None:
+                raise DiagnosisError(f'{param.global_id} is declared both a setting and a value or belief')
+            role = Role()
+        if role is not None:
+            roles[param.global_id] = role
     return roles
 
 
@@ -220,8 +282,9 @@ def premise_for(
     if not options:
         raise DiagnosisError(f'{param_id} has nothing to change to: give its alternatives')
     label = str(param.label) if param.label else param_id
+    step = param.step if isinstance(param, NumberParameter) and param.step else None
     try:
-        return Premise(param_id, value, options, label, holds=role.holds, selects=role.selects)
+        return Premise(param_id, value, options, label, holds=role.holds, selects=role.selects, step=step)
     except ValueError as e:
         raise DiagnosisError(str(e)) from e
 

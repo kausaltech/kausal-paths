@@ -468,6 +468,15 @@ class ParameterPanelBlock(blocks.StructBlock):
         ),
     )
 
+    diagnosis_year = blocks.IntegerBlock(
+        required=False,
+        label=_('Year of the verdict'),
+        help_text=_(
+            "The year in which the value nodes are read. Leave empty for the model's target year; for a "
+            "cumulative quantity, such as a remaining budget, choose the model's end year."
+        ),
+    )
+
     def clean(self, value: blocks.StructValue) -> blocks.StructValue:
         """Refuse a panel that would show nothing, and a subject naming one dimension twice."""
         value = super().clean(value)
@@ -489,6 +498,7 @@ class ParameterPanelBlock(blocks.StructBlock):
         GraphQLBoolean('show_reset', required=True),
         GraphQLField('node_graphs', ParameterPanelGraphType, is_list=True, required=True),
         GraphQLField('diagnosis_subject', ParameterPanelDiagnosisSubjectType, is_list=True, required=False),
+        GraphQLInt('diagnosis_year', required=False),
     ]
 
     class Meta:

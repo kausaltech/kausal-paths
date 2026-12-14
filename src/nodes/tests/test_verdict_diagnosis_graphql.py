@@ -130,3 +130,16 @@ def test_diagnosis_refuses_a_search_outside_its_bounds(client_for: PathsTestClie
         'query { instance { model { verdictDiagnosis(maxOrder: 4) { accepted } } } }',
         assert_error_message='maxOrder must be between 1 and 3',
     )
+
+
+def test_a_panel_names_its_own_premises(client_for: PathsTestClient):
+    # A parameter without a role, like an action's switch in the same panel, is no premise; a
+    # panel that names none of the declared values has nothing to diagnose.
+    data = client_for.query_data(
+        'query { instance { model { verdictDiagnosis(parameters: ["holds_verdict", "other"]) { accepted } } } }'
+    )
+    assert data['instance']['model']['verdictDiagnosis'] == {'accepted': False}
+    client_for.query_errors(
+        'query { instance { model { verdictDiagnosis(parameters: []) { accepted } } } }',
+        assert_error_message='The model declares no values to diagnose',
+    )

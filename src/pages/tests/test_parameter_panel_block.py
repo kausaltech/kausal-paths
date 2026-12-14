@@ -374,3 +374,11 @@ def test_the_admin_form_refuses_two_subject_categories_of_one_dimension(panel_co
         block.clean(block.to_python({**base, 'diagnosis_categories': ['meal:meat', 'site:school']}))
         with pytest.raises(StructBlockValidationError):
             block.clean(block.to_python({**base, 'diagnosis_categories': ['meal:meat', 'meal:vegetables']}))
+
+
+def test_the_admin_form_takes_a_verdict_year(panel_config: InstanceConfig) -> None:
+    block = ParameterPanelBlock()
+    value = {'title': '', 'parameter_ids': ['warming_limit'], 'show_reset': True, 'diagnose': True, 'diagnosis_year': 2050}
+    with realm_context.activate(RealmContext(realm=panel_config, user=None)):
+        cleaned = block.clean(block.to_python(value))
+    assert cleaned['diagnosis_year'] == 2050

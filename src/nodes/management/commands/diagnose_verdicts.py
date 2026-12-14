@@ -7,7 +7,9 @@ which parameters stand for a person's position:
 * a yes/no parameter with `diagnosis_value_node: NODE` says whether the person holds the value
   that the verdict node NODE computes;
 * a category parameter with `diagnosis_belief: true` names the category of its dimension the
-  person believes.
+  person believes;
+* any parameter with `diagnosis_premise: true` is one of their settings, such as an accepted
+  warming limit.
 
 Those are the premises by default. `--value PARAM=NODE` and `--belief PARAM=DIM` add or redefine
 one, `--premise PARAM` adds any other parameter (such as an action's setting), and `--only` drops
@@ -76,7 +78,13 @@ class Command(BaseCommand):
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument('instance', nargs='?', metavar='INSTANCE_ID')
         parser.add_argument('--config', metavar='YAML', help='Load this YAML file instead of an instance from the database')
-        parser.add_argument('--subject', action='append', default=[], metavar='DIM=CAT', help='What is judged; fixed')
+        parser.add_argument(
+            '--subject',
+            action='append',
+            default=[],
+            metavar='DIM=CAT',
+            help='What is judged; fixed. Leave out when the value nodes judge the scenario itself',
+        )
         parser.add_argument(
             '--value',
             action='append',
@@ -93,6 +101,13 @@ class Command(BaseCommand):
         )
         parser.add_argument('--premise', action='append', default=[], metavar='PARAM', help='Any other parameter')
         parser.add_argument('--only', action='store_true', help='Use only the premises given here, not those the model declares')
+        parser.add_argument(
+            '--among',
+            action='append',
+            default=[],
+            metavar='PARAM',
+            help='Of the declared premises, use only these, as a page panel does with its own parameters',
+        )
         parser.add_argument(
             '--set', action='append', default=[], metavar='PARAM=VALUE', help="The person's value for a premise parameter"
         )
@@ -112,10 +127,17 @@ class Command(BaseCommand):
     def handle(self, *_args, **options) -> None:
         ctx = self._load(options['instance'], options['config'])
         subject = _pairs(options['subject'], '--subject')
-        if not subject:
-            raise CommandError('Give at least one --subject DIM=CAT')
+        try:
+            declared = {} if options['only'] else declared_roles(ctx)
+        except DiagnosisError as e:
+            raise CommandError(str(e)) from e
+        if options['among']:
+            unknown = sorted(set(options['among']) - set(declared))
+            if unknown:
+                raise CommandError(f'--among names parameters with no declared role: {unknown}')
+            declared = {pid: role for pid, role in declared.items() if pid in options['among']}
         roles = _roles(
-            {} if options['only'] else declared_roles(ctx),
+            declared,
             _pairs(options['value'], '--value'),
             _pairs(options['belief'], '--belief'),
             options['premise'],
