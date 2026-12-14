@@ -34,6 +34,22 @@ action_groups:
   color: '#F68527'
 
 dimensions:
+- id: action
+  label: Action
+  categories:
+  - id: carbon_free_electricity_2040
+    label: Carbon-Free Electricity 2040
+  - id: commercial_industrial_buildings
+    label: Commercial & Industrial Buildings
+  - id: cordia_district_energy
+    label: Cordia District Energy
+  - id: electric_passenger_cars
+    label: Electric Passenger Cars
+  - id: renewable_electricity_2030
+    label: Renewable Electricity 2030
+  - id: wastewater_treatment_reduction
+    label: Wastewater Treatment Reduction
+
 - id: energy_carrier
   label: Energy Carrier
   categories:
