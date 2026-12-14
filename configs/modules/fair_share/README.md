@@ -5,6 +5,7 @@
 *Version 3 produced by Claude Opus 5.5 on 2026-10-19.*
 *Version 4 produced by Claude Opus 5.5 on 2026-10-29.*
 *Version 5 produced by Claude Opus 5.5 on 2026-11-23.*
+*Version 6 produced by Claude Opus 5.5 on 2026-12-14.*
 *Responsible: Jouni Tuomisto.*
 
 A module that asks whether a city stays within its fair share of what the world may still
@@ -137,17 +138,19 @@ include:
   allow_override: false
 ```
 
-An include carries nodes, not parameters, so the instance must also provide:
+The module declares its four premise settings itself, in `params:`:
+`fair_share_temperature_limit` (`unit: K`, 1.5–2.0, step 0.1), `fair_share_likelihood` (%, 50–83,
+step 1), `fair_share_grandfathering_weight` (%, 0–100, step 10) and
+`fair_share_responsibility_start_year` (1850–2020, step 10). Numbers between the steps have no
+row in the data and empty the node. Their labels are generic; an instance that words them for its
+own city gives the same id with its own labels, as `configs/mainz-dev.yaml` does. **Put the
+explanation in the label.** The settings panel shows labels and not descriptions, so each label
+names its premise, asks its question and says what the ends of the scale mean.
 
-1. **Global parameters** `country_code` (ISO 3166-1 alpha-2, e.g. `DE`),
-   `carbon_budget_estimate` (`ar6` or `forster_2026`),
-   `fair_share_temperature_limit` (`unit: K`, 1.5–2.0, step 0.1), `fair_share_likelihood` (%, 50–83,
-   step 1), `fair_share_grandfathering_weight` (%, 0–100) and
-   `fair_share_responsibility_start_year` (1850–2020, step 10). Numbers between the steps
-   have no row in the data and empty the node. `configs/mainz-dev.yaml` has a complete block.
-   **Put the explanation in the label.** The settings panel shows labels and not
-   descriptions, so each label names its premise, asks its question and says what the ends
-   of the scale mean.
+The instance must also provide:
+
+1. **Global parameters** `country_code` (ISO 3166-1 alpha-2, e.g. `DE`) and
+   `carbon_budget_estimate` (`ar6` or `forster_2026`).
 2. **`net_emissions`**, in whatever dimensions the instance has; the module sums them with
    `sum_dim(emissions)`. Which emissions are "the city's" is part of premise 7. An instance
    that should count something else overrides `fair_share_city_cumulative_emissions` and says
@@ -168,6 +171,13 @@ The national data is `fair_share/national_co2_key` and
 `modules/fair-share/scripts/create_fair_share_budget.py` in paths-data. The national
 datasets carry Germany only; another country needs its rows added there first. That script
 still writes the old `fair_share/global_co2_budget`, which no node reads any more.
+
+**A person's position.** The four settings are premises of the conflict diagnosis
+(`diagnosis_premise`), and `fair_share_holds_within_budget` is the value they are judged against:
+whether the city should stay within its fair share, with `fair_share_city_remaining_budget` as its
+value node. Read it in the model's end year, because the budget is cumulative. The diagnosis then
+says at which step of each setting the verdict on the visitor's scenario turns, for example "fits
+if you accept 1.8 °C instead of 1.7 °C". See `docs/argumentation-framework.md`, section 7.
 
 `fair_share_met` is the duty node that `moral_argumentation/value_weights.yaml` expects, so an
 instance that includes both can weigh fairness against other values.

@@ -784,6 +784,8 @@ params:
 # is the plainest form of premises 3 and 4. See the module README for what other readings give.
 # The labels carry the whole explanation, because the settings panel shows the label and not the
 # description: which premise, what question, and what the ends of the scale mean.
+# The four premise settings are declared in the module, with generic labels; Mainz keeps its own
+# wording here, which wins over the module's, and takes the rest (values, bounds, steps) from it.
 - id: country_code
   label_en: Country (ISO 3166-1 alpha-2 code)
   label_de: Land (ISO-3166-1-Alpha-2-Code)
@@ -809,13 +811,6 @@ params:
     warming be limited? The Paris Agreement requires "well below 2 °C" and efforts towards
     1.5 °C. The lower the limit, the smaller the CO₂ budget the world has left, and with it
     Mainz's fair share.
-  value: 1.7
-  min_value: 1.5
-  max_value: 2.0
-  step: 0.1
-  unit: K
-  is_customizable: true
-  is_visible: true
 - id: fair_share_likelihood
   label_de: >-
     Fairer Anteil, Prämisse 1 – Sicherheit: Mit welcher Wahrscheinlichkeit soll die
@@ -826,13 +821,6 @@ params:
     Fair share, premise 1 – certainty: how likely should it be that warming stays within the
     limit? The more certain, the smaller the budget. In 2021 the Federal Constitutional Court
     relied on a budget for 1.75 °C at 67 % likelihood.
-  value: 67
-  min_value: 50
-  max_value: 83
-  step: 1
-  unit: '%'
-  is_customizable: true
-  is_visible: true
 - id: fair_share_grandfathering_weight
   label_de: >-
     Fairer Anteil, Prämisse 3 – Besitzstand: Wie stark zählt der heutige Ausstoß, wenn das
@@ -845,13 +833,6 @@ params:
     budget is shared between countries? 0 % means every person has the same claim. 100 % means
     every country gets as much as it emits today. More grandfathering enlarges the share of
     Germany, which emits almost twice the world average per person.
-  value: 0
-  min_value: 0
-  max_value: 100
-  step: 10
-  unit: '%'
-  is_customizable: true
-  is_visible: true
 - id: fair_share_responsibility_start_year
   label_de: >-
     Fairer Anteil, Prämisse 4 – Verantwortung für das Vergangene: Ab welchem Jahr wird
@@ -864,12 +845,6 @@ params:
     country has emitted more than its per-capita share? That overuse is deducted from
     Germany's budget. 2020 means nothing past counts. 1990 means since the first IPCC report,
     when the harm was known. 1850 means since industrialisation began.
-  value: 2020
-  min_value: 1850
-  max_value: 2020
-  step: 10
-  is_customizable: true
-  is_visible: true
 
 # The objections to the fair-share argument (modules/fair_share/objections.md). As above, each
 # label carries the whole explanation. The defaults: the German Environment Agency's own main
