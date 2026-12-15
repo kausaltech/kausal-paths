@@ -3,7 +3,7 @@ default_language: de
 supported_languages: [en]
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 920b7635ea7bdece77be26e527464e85470f0b36
+  commit: eaaf85f90a8c7baeb73d984222b764a8cf15c428
   dvc_remote: kausal-s3
 name_de: Schwerin Klima-Monitor-BISKO
 name_en: Schwerin Climate Monitor BISKO
@@ -13,7 +13,7 @@ target_year: 2035
 model_end_year: 2050
 reference_year: 2018
 minimum_historical_year: 2018
-maximum_historical_year: 2023
+maximum_historical_year: 2024
 emission_unit: kt_co2e/a
 features:
   baseline_visible_in_graphs: true
@@ -31,6 +31,27 @@ include:
     to: schwerin/historical_emissions
   - from: kommune/verkehrsleistung_personen
     to: schwerin/passenger_kilometers
+  # The city's own transport energy from the KSP (Datengüte 1): line buses and tram, and rail,
+  # inland waterway and aviation. Each cell replaces the same cell of the ifeu default; cars, vans,
+  # trucks, motorcycles and coaches stay on the default. See paths-data
+  # models/schwerin/scripts/extract_schwerin.py.
+  - from: kommune/energieverbrauch_strassenverkehr
+    to: schwerin/energieverbrauch_strassenverkehr
+  - from: kommune/energieverbrauch_uebriger_verkehr
+    to: schwerin/energieverbrauch_uebriger_verkehr
+  # ifeu delivered transport data and district heating factors up to 2023 only. These Schwerin
+  # copies are the national tables unchanged, plus 2024 holding the 2023 value, each such cell
+  # saying so in its comment. Without them the model repeats 2023 itself and marks 2024 as a
+  # forecast. Remove these four lines when ifeu delivers 2024. See paths-data
+  # models/schwerin/scripts/create_ifeu_carryforward_2024.py.
+  - from: de/fahrleistung_strassenverkehr
+    to: schwerin/ifeu_fahrleistung_strassenverkehr
+  - from: de/energieanteile_verkehr
+    to: schwerin/ifeu_energieanteile_verkehr
+  - from: de/energiefaktoren_verkehr
+    to: schwerin/ifeu_energiefaktoren_verkehr
+  - from: de/emissionsfaktoren_fernwaerme
+    to: schwerin/ifeu_emissionsfaktoren_fernwaerme
 # Heat transition library, action 1 (modules/heat_transition/README.md). The current renewable
 # share of Schwerin's network comes from the municipal heat plan; see paths-data
 # models/schwerin/scripts/create_heat_transition_data.py.
