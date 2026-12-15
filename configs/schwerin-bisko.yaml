@@ -5,11 +5,11 @@ dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
   commit: 9a610b6cd57db665f69c9001b0193e1716c3b558
   dvc_remote: kausal-s3
-name_de: Klima-Monitor der Landeshauptstadt Schwerin
-name_en: Climate Monitor City of Schwerin
+name_de: Klima-Monitor Schwerin
+name_en: Climate Monitor Schwerin
 owner: Landeshauptstadt Schwerin
 theme_identifier: de-schwerin
-target_year: 2035
+target_year: 2045
 model_end_year: 2050
 reference_year: 2018
 minimum_historical_year: 2018
