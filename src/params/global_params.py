@@ -553,6 +553,21 @@ class DistrictHeatingExtendedDeadlines(BoolGlobalParameter):
     id = 'district_heating_extended_deadlines'
 
 
+class DistrictHeatingLinearPath(BoolGlobalParameter):
+    """
+    Whether district heating decarbonisation follows a straight line to 100 % in 2045.
+
+    True replaces the legal milestones with one straight line from the network's share today to
+    100 % renewable heat or waste heat in 2045, a city's own path when its climate plan sets one.
+    It reaches the same end as the legal paths, but earlier on average, so it removes more
+    emissions in total. False follows the legal path that `district_heating_extended_deadlines`
+    chooses.
+    """
+
+    name = _('District heating: straight line to 2045')
+    id = 'district_heating_linear_path'
+
+
 # The vegetarian catering library action (`configs/modules/vegetarian_catering/`). The comparison
 # nodes show both packages under every assumption; these two choose what goes into the balance.
 

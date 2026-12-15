@@ -2,10 +2,10 @@
 #
 # The design is in README.md beside this file. The chain, one step per node:
 #
-#   legal path ──► minimum share ──► renewable share ──► fossil share ──► fossil index ──► action
-#   (WPG § 29/31,   (the path the     (from the city's    1 − share        relative to the   acts on
-#    two paths)      instance picks)   share today up                      year of the       district_heating_emissions
-#                                      to the minimum)                     city's share
+#   legal path ──► minimum share ──► target share ──► renewable share ──► fossil share ──► fossil index ──► action
+#   (WPG § 29/31,   (the legal path   (that path, or   (from the city's    1 − share        relative to the   acts on
+#    two paths)      the instance      only its 2045    share today up                      year of the       district_heating_emissions
+#                    picks)            milestone)       to the target)                      city's share
 #
 # The action scales the emissions of district heating by the fossil part of the network:
 # (1 − share in year t) / (1 − share today), where today is the latest year of the city's own
@@ -22,8 +22,9 @@
 # * its network's current renewable share, through `dataset_replacements` of
 #   `heat_transition/district_heating_renewable_share`. Without it the module assumes 0 %, which
 #   overstates the effect for a network that already uses renewable heat;
-# * a value for the global parameter `district_heating_extended_deadlines` (bool), defined in
-#   `params/global_params.py`: false for the statutory path, true for the extended deadlines;
+# * values for the global parameters `district_heating_extended_deadlines` (bool, false for the
+#   statutory path, true for the extended deadlines) and `district_heating_linear_path` (bool, true
+#   for a straight line to 100 % in 2045), defined in `params/global_params.py`;
 # * optionally `action_group: <its group id>` on the include entry.
 #
 # Data: `heat_transition/*`, built by `modules/heat-transition/scripts/
@@ -53,8 +54,9 @@ actions:
     dass in ihnen etwas geschehen muss.<br/>
     Das Wärmeplanungsgesetz schreibt den Weg vor: mindestens 30 % erneuerbare Wärme oder Abwärme
     ab 2030, 80 % ab 2040 und vollständig klimaneutral ab 2045. Auf Antrag kann die Frist für
-    30 % bis Ende 2034 verlängert werden; das Ziel für 2045 bleibt. Welcher der beiden Pfade gilt,
-    wird in den Szenarioeinstellungen gewählt.<br/>
+    30 % bis Ende 2034 verlängert werden; das Ziel für 2045 bleibt. Eine Stadt kann sich auch einen
+    linearen Pfad vornehmen: gleichmäßig vom heutigen Anteil bis 100 % im Jahr 2045. Welcher Pfad
+    gilt, wird in den Szenarioeinstellungen gewählt.<br/>
     Die Emissionen der Fernwärme sinken im gleichen Verhältnis wie ihr fossiler Anteil. Wie der
     Betreiber das Ziel erreicht, zum Beispiel mit Geothermie, Großwärmepumpen oder Abwärme, legt
     sein Transformationsplan fest.
@@ -64,8 +66,9 @@ actions:
     to change in it.<br/>
     The Heat Planning Act sets the path: at least 30 % renewable heat or waste heat from 2030, 80 %
     from 2040, and fully climate-neutral from 2045. On application the 30 % deadline can be
-    extended to the end of 2034; the 2045 goal stays. Which of the two paths applies is chosen in
-    the scenario settings.<br/>
+    extended to the end of 2034; the 2045 goal stays. A city can also set itself a straight line:
+    evenly from today's share to 100 % in 2045. Which path applies is chosen in the scenario
+    settings.<br/>
     District heating emissions fall in the same proportion as its fossil part. How the operator
     reaches the goal, for example with geothermal energy, large heat pumps or waste heat, is set
     out in its transformation plan.
@@ -143,6 +146,35 @@ nodes:
   - id: condition
     ref: district_heating_extended_deadlines
 
+# A node of its own rather than a third branch above: a FormulaNode takes one switch
+# (`condition`), and the linear path is a second, independent choice.
+- id: district_heating_target_renewable_share
+  is_editable: false
+  name_de: Zielanteil erneuerbarer Wärme und Abwärme in der Fernwärme
+  name_en: Target share of renewable heat and waste heat in district heating
+  description_de: |
+    Die Zielpunkte, auf die der Anteil erneuerbarer Wärme und Abwärme zusteuert: die
+    gesetzlichen Etappenziele des gewählten Pfads oder, beim linearen Pfad, nur 100 % im Jahr
+    2045. Beim linearen Pfad steigt der Anteil gleichmäßig vom heutigen Wert bis 2045.
+  description_en: |
+    The milestones the share of renewable heat and waste heat heads for: the legal milestones of
+    the chosen path or, on the straight line, only 100 % in 2045. On the straight line the share
+    rises evenly from today's value to 2045.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: '%'
+  input_nodes:
+  - id: district_heating_minimum_renewable_share
+    tags: [minimum]
+  params:
+  # The straight line is the legal path's 2045 milestone alone: with the earlier milestones
+  # dropped, district_heating_renewable_share interpolates directly from the city's share today to
+  # 100 % in 2045. Both legal paths end at the same 100 % (WPG § 31 does not move).
+  - id: formula
+    value: select_port(condition, from_year(minimum, 2045), minimum)
+  - id: condition
+    ref: district_heating_linear_path
+
 - id: district_heating_renewable_share
   is_editable: false
   name_de: Anteil erneuerbarer Wärme und Abwärme in der Fernwärme
@@ -150,16 +182,17 @@ nodes:
   description_de: |
     Der Anteil der Fernwärme, der aus erneuerbaren Energien oder unvermeidbarer Abwärme stammt.
     Er beginnt beim heutigen Anteil des städtischen Netzes und steigt gleichmäßig bis zum
-    gesetzlichen Mindestanteil. Liegt das Netz schon darüber, bleibt es beim heutigen Anteil.
+    Zielanteil des gewählten Pfads. Liegt das Netz schon darüber, bleibt es beim heutigen Anteil.
   description_en: |
     The share of district heating that comes from renewable energy or unavoidable waste heat. It
-    starts from the city network's share today and rises evenly to the legal minimum. If the
+    starts from the city network's share today and rises evenly to the target share of the chosen
+    path. If the
     network is already above it, the share stays at today's level.
   type: formula.FormulaNode
   quantity: fraction
   unit: '%'
   input_nodes:
-  - id: district_heating_minimum_renewable_share
+  - id: district_heating_target_renewable_share
     tags: [minimum]
   input_datasets:
   - id: heat_transition/district_heating_renewable_share

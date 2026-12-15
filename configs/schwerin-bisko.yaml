@@ -3,11 +3,11 @@ default_language: de
 supported_languages: [en]
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: eaaf85f90a8c7baeb73d984222b764a8cf15c428
+  commit: 9a610b6cd57db665f69c9001b0193e1716c3b558
   dvc_remote: kausal-s3
-name_de: Schwerin Klima-Monitor-BISKO
-name_en: Schwerin Climate Monitor BISKO
-owner: Schwerin Stadt
+name_de: Klima-Monitor der Landeshauptstadt Schwerin
+name_en: Climate Monitor City of Schwerin
+owner: Landeshauptstadt Schwerin
 theme_identifier: de-schwerin
 target_year: 2035
 model_end_year: 2050
@@ -57,9 +57,29 @@ include:
 # models/schwerin/scripts/create_heat_transition_data.py.
 - file: modules/heat_transition/district_heating_decarbonisation.yaml
   allow_override: false
+  action_group: paket_1
   dataset_replacements:
   - from: heat_transition/district_heating_renewable_share
     to: schwerin/district_heating_renewable_share
+# The city's action packages of the heat plan (Maßnahmenpakete, 15 Dec 2026): the other measures
+# of packages I-III with an effect on the balance. See the file's header.
+- file: schwerin-bisko/waermeplan.yaml
+  allow_override: false
+
+# The city's three action packages of the heat plan, in the city's numbering and words.
+action_groups:
+- id: paket_1
+  name_de: 'Paket I: Fernwärme-Erzeugung & Netzausbau'
+  name_en: 'Package I: District heating generation & network expansion'
+  color: '#C2185B'
+- id: paket_2
+  name_de: 'Paket II: Dekarbonisierung kommunaler Liegenschaften'
+  name_en: 'Package II: Decarbonising municipal buildings'
+  color: '#1E5AA8'
+- id: paket_3
+  name_de: 'Paket III: Ausbau dezentraler erneuerbarer Energien'
+  name_en: 'Package III: Expanding decentral renewable energy'
+  color: '#2E7D32'
 
 #//////  Parameters  ////////////////////////////////////////////////////////////////////////////////////////////////////
 params:
@@ -77,6 +97,17 @@ params:
 - id: district_heating_extended_deadlines
   label_de: 'Fernwärme: verlängerte Fristen des Wärmeplanungsgesetzes (30 % erst ab 2035)'
   label_en: 'District heating: extended deadlines of the Heat Planning Act (30 % only from 2035)'
+  value: false
+  is_customizable: true
+  is_visible: true
+
+# District heating decarbonisation: true replaces the legal milestones with a straight line from
+# today's 14.4 % to 100 % in 2045, the "linear path" of the city's action package I. The
+# scenario `waermeplan_linear` sets it; the stepped path of the transformation planning stays
+# the default.
+- id: district_heating_linear_path
+  label_de: 'Fernwärme: linearer Pfad bis 2045 statt der gesetzlichen Etappenziele'
+  label_en: 'District heating: straight line to 2045 instead of the legal milestones'
   value: false
   is_customizable: true
   is_visible: true
@@ -234,13 +265,13 @@ result_excels:
   # These show which required cell is missing rather than a bare 0.
 pages:
 - id: home
-  name_de: Klima-Monitor-BISKO Treibhausgasinventar
-  name_en: Climate Protection Monitor BISKO Greenhouse Gas Inventory
+  name_de: Klima-Monitor der Landeshauptstadt Schwerin
+  name_en: Climate Monitor of the city of Schwerin
   path: /
   type: emission
   outcome_node: net_emissions
-  lead_title: Klima-Monitor Treibhausgasinventar BISKO
-  lead_paragraph: Die Treibhausgasemissionen BISKO.
+  lead_title: Klima-Monitor der Landeshauptstadt Schwerin
+  lead_paragraph: Climate Monitor of the city of Schwerin
 
 scenarios:
 
@@ -251,5 +282,15 @@ scenarios:
 - id: default
   default: true
   all_actions_enabled: true
-  name_de: Klimaschutzplan
-  name_en: Climate Protection Plan
+  name_de: Kommunale Wärmeplanung
+  name_en: Heating Action Plan
+
+# The same packages with district heating on the straight line of package I instead of the
+# legal milestones (district_heating_linear_path).
+- id: waermeplan_linear
+  all_actions_enabled: true
+  name_de: Kommunale Wärmeplanung, linearer Pfad
+  name_en: Heating Action Plan, linear path
+  params:
+  - id: district_heating_linear_path
+    value: true

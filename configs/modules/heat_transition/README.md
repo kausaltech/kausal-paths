@@ -48,7 +48,8 @@ keeps its current share.
 | Node | What |
 |---|---|
 | `district_heating_legal_renewable_share` | the milestones of both paths (`district_heating_path`) |
-| `district_heating_minimum_renewable_share` | the path chosen by `district_heating_extended_deadlines` |
+| `district_heating_minimum_renewable_share` | the legal path chosen by `district_heating_extended_deadlines` |
+| `district_heating_target_renewable_share` | that path, or only its 2045 milestone when `district_heating_linear_path` is set |
 | `district_heating_renewable_share` | from the city's share today to the minimum, in straight lines |
 | `district_heating_fossil_share` | 1 − share |
 | `district_heating_fossil_index` | relative to today (`ratio_to_last_historical_value`) |
@@ -62,8 +63,10 @@ keeps its current share.
   "no information", and it is also what BISKO's standard factor implies (coal-fired combined heat
   and power). For a network that already uses renewable heat it overstates the effect, so a city
   should supply its figure.
-* The global parameter `district_heating_extended_deadlines` (bool, `params/global_params.py`) in
-  its `params:`. False is the statutory path, true the extended one.
+* The global parameters `district_heating_extended_deadlines` and `district_heating_linear_path`
+  (bool, `params/global_params.py`) in its `params:`. The first chooses between the statutory
+  path (false) and the extended one (true). The second, when true, replaces either with a straight
+  line from today's share to 100 % in 2045 (below).
 
 ### Choices and limits
 
@@ -74,7 +77,13 @@ keeps its current share.
   upstream emissions, so in reality a small residual remains in 2045. The law counts waste heat
   with renewables, and so does the action.
 * **The legal minimum is a floor, not a forecast.** An operator's transformation plan may be
-  faster. A city with such a plan should get a third path, its own, which is not built yet.
+  faster. A city with such a plan should get a path of its own, which is not built yet.
+* **The linear path** (since 15 December 2026) is the legal path's 2045 milestone alone, so the
+  share rises in one straight line from today's to 100 %. Schwerin's action package I names it
+  beside the stepped path of the transformation planning. It needs a node of its own,
+  `district_heating_target_renewable_share`, because a `FormulaNode` takes one switch. On
+  Schwerin, district heating emissions 2025–2045 sum to 835 kt on the straight line against 901 kt
+  on the statutory path; both reach 0 in 2045.
 * **The 2026 amendment of the WPG.** The cabinet adopted it on 27 May 2026; it is not in force.
   It is reported to keep the shares in §§ 29 and 31 largely as they are. Revisit when it passes.
 * **The fossil combined heat and power exception (§ 29(5))** changes the 2030 requirement for

@@ -1,0 +1,293 @@
+# Schwerin's action packages of the heat plan (Maßnahmenpakete), the measures with an effect on
+# the BISKO balance. The packages are the city's list of 15 Dec 2026; the figures come from the
+# heat plan and are built by paths-data models/schwerin/scripts/create_heat_plan_measures.py.
+#
+# Package I's district heating decarbonisation (measures 23, 27, 28, 31, 32) is the library action
+# in modules/heat_transition, put in group paket_1 by the include entry; its linear path is the
+# global parameter district_heating_linear_path. The other measures:
+#
+#   I    29, 30  fernwaerme_ausbau                       gas -> district heating, expansion areas
+#   II   17, 13  sanierung_kommunale_liegenschaften      relative cut of municipal heat
+#   II   38      waermeversorgung_kommunal_umstellen     municipal fossil heat -> district heating, heat pumps
+#   III  22      biomethan_aus_bioabfall                 gas -> biogas
+#
+# Not built: measure 26 (lower network temperature) works through the district heating factor,
+# which is BISKO's standard factor until the utility supplies plant data; measure 21 (PV) does not
+# change a BISKO balance, which values electricity at the national mix, and its indicator needs the
+# city's Marktstammdatenregister figures (the KSP has none).
+#
+# Every action acts on the node where its effect happens (docs/architecture/action-hooks.md) and
+# reads that node's un-hooked value by name. They are FormulaActions because each shifts energy
+# between carriers by sector, which needs the base value; a formula is one expression, so the
+# repeated parts are spelled out. The year-less weights (carriers, sectors, the boiler efficiency)
+# hold one support year, 2024, and `extend(backfill(...))` spreads them over every year.
+#
+# Partition: package II owns the municipal facilities' heat; expansion and biomethane act on the
+# other three sectors (`ohne_kommunal`), so no fossil heat is replaced twice. In the three other
+# sectors expansion (83 GWh of gas by 2045) and biomethane (35 GWh) together take a third of the
+# gas.
+
+actions:
+
+- id: fernwaerme_ausbau
+  name_de: Ausbau und Verdichtung der Fernwärme
+  name_en: District heating expansion and densification
+  group: paket_1
+  description_de: |
+    Das Fernwärmenetz wächst in neue Gebiete: nach dem Wärmeplan Altstadt und Lewenberg bis 2030,
+    Feldstadt und Paulsstadt bis 2035, Weststadt und Ostorf bis 2040. Gebäude in diesen Gebieten
+    wechseln von der eigenen Gas- oder Ölheizung an das Netz. Die Ausbaugebiete brauchen 2035
+    etwa 16 GWh und 2045 etwa 75 GWh Wärme im Jahr; dazwischen wächst der Anschluss gleichmäßig.
+    Diese Wärme kommt dann aus der Fernwärme statt aus Erdgas. Die Verdichtung im bestehenden
+    Netz weist der Wärmeplan nicht getrennt aus; sie ist hier nicht enthalten.<br/>
+    Für sich allein spart der Ausbau wenig, denn Fernwärme verursacht heute fast so viel CO₂ wie
+    eine Gasheizung. Er wirkt zusammen mit der Dekarbonisierung der Fernwärme: Je grüner das
+    Netz, desto mehr spart jedes neu angeschlossene Gebäude.<br/>
+    Maßnahmen 29 (Verdichtung und Ausbau der Fernwärme) und 30 (Aktualisierung der
+    Fernwärmesatzung).
+  description_en: |
+    The district heating network grows into new areas: according to the heat plan, Altstadt and
+    Lewenberg by 2030, Feldstadt and Paulsstadt by 2035, Weststadt and Ostorf by 2040. Buildings in
+    these areas switch from their own gas or oil heating to the network. The expansion areas need
+    about 16 GWh of heat a year in 2035 and about 75 GWh in 2045; in between, connections grow
+    evenly. This heat then comes from district heating instead of natural gas. The heat plan does
+    not show densification within the existing network separately; it is not included here.<br/>
+    On its own the expansion saves little, because district heating causes almost as much CO₂
+    today as a gas boiler. It works together with the decarbonisation of district heating: the
+    greener the network, the more each newly connected building saves.<br/>
+    Measures 29 (densification and expansion of district heating) and 30 (update of the district
+    heating statute).
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_datasets:
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: fernwaerme_ausbau
+    tags: [ausbau]
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: kesselnutzungsgrad
+    tags: [eta]
+  - id: schwerin/waermeplan_energietraeger
+    column: erdgas
+    tags: [erdgas]
+  - id: schwerin/waermeplan_energietraeger
+    column: fernwaerme
+    tags: [fernwaerme]
+  - id: schwerin/waermeplan_sektoren
+    column: ohne_kommunal
+    tags: [scope]
+  params:
+  # The new heat is split over the sectors by their gas use: gas / total gas, outside the
+  # municipal facilities. Each sector then gains that share of the heat as district heating and
+  # loses heat / boiler efficiency of gas.
+  - id: formula
+    value: >-
+      sum_dim(final_energy_use_corrected * extend(backfill(erdgas)), energy_carrier) * extend(backfill(scope))
+      / sum_dim(sum_dim(final_energy_use_corrected * extend(backfill(erdgas)), energy_carrier) * extend(backfill(scope)), sector)
+      * extend(interpolate(ausbau))
+      * (extend(backfill(fernwaerme)) - extend(backfill(erdgas)) / extend(backfill(eta)))
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: sanierung_kommunale_liegenschaften
+  name_de: Energetische Sanierung kommunaler Liegenschaften
+  name_en: Energy renovation of municipal buildings
+  group: paket_2
+  description_de: |
+    Die Stadt saniert ihre eigenen Gebäude: Dämmung, neue Fenster und effizientere Technik
+    senken den Wärmebedarf. Der Pfad folgt dem Wärmeplan, der für Schwerin eine
+    Sanierungsquote von 0,5 % im Jahr annimmt, die schlechtesten Gebäude zuerst. Bis 2045 sinkt
+    der Wärmebedarf dadurch um etwa 4,6 %; dazwischen gleichmäßig.<br/>
+    Weniger Wärmebedarf bedeutet weniger Energie jeder Art, ob Erdgas, Fernwärme oder Wärmepumpe.
+    Die effizientere Nutzung der Fernwärme in den kommunalen Einrichtungen gehört dazu.<br/>
+    Maßnahmen 17 (energetische Gebäudesanierung kommunaler Liegenschaften) und 13 (Verbesserung
+    der Energieeffizienz der Fernwärmenutzung in kommunalen Einrichtungen).
+  description_en: |
+    The city renovates its own buildings: insulation, new windows and more efficient technology
+    lower the heat demand. The path follows the heat plan, which assumes a renovation rate of
+    0.5 % a year for Schwerin, worst buildings first. By 2045 the heat demand falls by about
+    4.6 %; evenly in between.<br/>
+    Less heat demand means less energy of every kind, whether natural gas, district heating or
+    heat pumps. A more efficient use of district heating in the municipal facilities is part of
+    it.<br/>
+    Measures 17 (energy renovation of municipal buildings) and 13 (more efficient use of district
+    heating in municipal facilities).
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_datasets:
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: sanierung_kommunal
+    tags: [sanierung]
+  - id: schwerin/waermeplan_energietraeger
+    column: waerme
+    tags: [waerme]
+  - id: schwerin/waermeplan_sektoren
+    column: kommunal
+    tags: [kommunal]
+  params:
+  # A relative cut of every heat carrier of the municipal facilities; the path is negative.
+  - id: formula
+    value: >-
+      final_energy_use_corrected * extend(backfill(waerme)) * extend(backfill(kommunal))
+      * extend(interpolate(sanierung))
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: waermeversorgung_kommunal_umstellen
+  name_de: Umstellung der fossilen Wärmeversorgung kommunaler Einrichtungen
+  name_en: Switching municipal facilities off fossil heating
+  group: paket_2
+  description_de: |
+    Die Erdgas- und Ölheizungen der städtischen Gebäude werden bis 2045 gleichmäßig ersetzt.
+    Gebäude im Fernwärmegebiet werden an das Netz angeschlossen, die anderen bekommen
+    Wärmepumpen. Angenommen ist die Aufteilung, die der Wärmeplan für die ganze Stadt 2045
+    erwartet: gut die Hälfte (56,5 %) der Wärme aus Fernwärme, der Rest aus Wärmepumpen.<br/>
+    Ersetzt wird die Wärme, die die Gebäude nach der Sanierung noch brauchen. Ohne die Sanierung
+    bliebe 2045 ein kleiner Rest fossiler Wärme.<br/>
+    Maßnahme 38 (Umstellung der fossilen Wärmeversorgung in kommunalen Einrichtungen).
+  description_en: |
+    The natural gas and oil heating of the city's buildings is replaced evenly by 2045. Buildings
+    in the district heating area are connected to the network, the others get heat pumps. The
+    split assumed is the one the heat plan expects for the whole city in 2045: just over half
+    (56.5 %) of the heat from district heating, the rest from heat pumps.<br/>
+    What is replaced is the heat the buildings still need after renovation. Without the
+    renovation a small remainder of fossil heat would be left in 2045.<br/>
+    Measure 38 (switching the fossil heat supply of municipal facilities).
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_datasets:
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: umstellung_kommunal
+    tags: [umstellung]
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: sanierung_kommunal
+    tags: [sanierung]
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: kesselnutzungsgrad
+    tags: [eta]
+  - id: schwerin/waermeplan_energietraeger
+    column: fossil
+    tags: [fossil]
+  - id: schwerin/waermeplan_energietraeger
+    column: ziel_umstellung
+    tags: [ziel]
+  - id: schwerin/waermeplan_sektoren
+    column: kommunal
+    tags: [kommunal]
+  params:
+  # F = the municipal fossil cells after renovation, F0 * (1 + sanierung). The switch removes
+  # umstellung(t) of F and adds the same useful heat, F * boiler efficiency, split by `ziel`.
+  # Reading the renovation path here (not the renovation action) means the two never replace more
+  # than there is: with both on, fossil heat reaches exactly 0 in 2045; with renovation off, 4.6 %
+  # of it remains. Each action's impact stays its own (hooks rule 2).
+  - id: formula
+    value: >-
+      extend(interpolate(umstellung)) * (1 + extend(interpolate(sanierung)))
+      * (sum_dim(final_energy_use_corrected * extend(backfill(fossil)) * extend(backfill(kommunal)), energy_carrier)
+         * extend(backfill(eta)) * extend(backfill(ziel))
+         - final_energy_use_corrected * extend(backfill(fossil)) * extend(backfill(kommunal)))
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+- id: biomethan_aus_bioabfall
+  name_de: Biomethan aus Bioabfall und Biogas
+  name_en: Biomethane from biowaste and biogas
+  group: paket_3
+  description_de: |
+    Das Biogas aus der Bioabfallverwertung der SAS und der Biogasanlage Schwerin-Süd wird zu
+    Biomethan aufbereitet und ersetzt Erdgas im Gasnetz. Der Wärmeplan schätzt das Potenzial auf
+    etwa 35 GWh im Jahr, rund 8 % des heutigen Erdgases. Es wird bis 2045 gleichmäßig
+    erschlossen, nach dem linearen Pfad von Paket III.<br/>
+    Die Gaskunden verbrauchen gleich viel Gas, aber ein Teil davon ist Biomethan, das in der Bilanz
+    mit dem deutlich niedrigeren Emissionsfaktor von Biogas zählt.<br/>
+    Maßnahme 22 (Optimierung der Biogaserzeugung aus Bioabfall).
+  description_en: |
+    The biogas from SAS's biowaste plant and the Schwerin-Süd biogas plant is upgraded to
+    biomethane and replaces natural gas in the gas grid. The heat plan estimates the potential at
+    about 35 GWh a year, around 8 % of today's natural gas. It is developed evenly until 2045,
+    following the linear path of package III.<br/>
+    Gas customers use as much gas as before, but part of it is biomethane, which counts in the
+    balance with the much lower emission factor of biogas.<br/>
+    Measure 22 (optimising biogas production from biowaste).
+  type: formula.FormulaAction
+  quantity: energy
+  unit: MWh/a
+  input_dimensions: [sector, energy_carrier]
+  output_dimensions: [sector, energy_carrier]
+  input_datasets:
+  - id: schwerin/waermeplan_massnahmenpfade
+    column: biomethan
+    tags: [biomethan]
+  - id: schwerin/waermeplan_energietraeger
+    column: erdgas
+    tags: [erdgas]
+  - id: schwerin/waermeplan_energietraeger
+    column: biogas
+    tags: [biogas]
+  - id: schwerin/waermeplan_sektoren
+    column: ohne_kommunal
+    tags: [scope]
+  params:
+  # As fernwaerme_ausbau: the biomethane is split over the sectors by their gas use, outside the
+  # municipal facilities, and moved from natural gas to biogas one for one.
+  - id: formula
+    value: >-
+      sum_dim(final_energy_use_corrected * extend(backfill(erdgas)), energy_carrier) * extend(backfill(scope))
+      / sum_dim(sum_dim(final_energy_use_corrected * extend(backfill(erdgas)), energy_carrier) * extend(backfill(scope)), sector)
+      * extend(interpolate(biomethan))
+      * (extend(backfill(biogas)) - extend(backfill(erdgas)))
+  output_nodes:
+  - id: final_energy_use_corrected
+    hook: true
+
+nodes:
+
+# Package II's linear path is a goal, not an action: the heat emissions of the municipal
+# facilities falling to net zero by 2045. The goal line shows how far the measures fall short of
+# it. Stationary emissions include district heating with its factor, so the line also reflects
+# package I.
+- id: kommunale_waermeemissionen
+  name_de: Wärmeemissionen der kommunalen Einrichtungen
+  name_en: Heat emissions of municipal facilities
+  description_de: |
+    Die Treibhausgasemissionen der Wärmeversorgung der städtischen Gebäude: Erdgas, Heizöl,
+    Fernwärme, Wärmepumpen und andere Wärmeträger, ohne den übrigen Strom. Die Ziellinie zeigt
+    den linearen Pfad von Paket II, netto null bis 2045.
+  description_en: |
+    The greenhouse gas emissions of the heat supply of the city's buildings: natural gas, heating
+    oil, district heating, heat pumps and other heat carriers, without other electricity. The goal
+    line shows package II's linear path, net zero by 2045.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_nodes:
+  - id: stationary_emissions
+    tags: [emissions]
+  input_datasets:
+  - id: schwerin/waermeplan_energietraeger
+    column: waerme
+    tags: [waerme]
+  params:
+  - id: formula
+    value: sum_dim(select_category(stationary_emissions, sector='municipal_facilities') * extend(backfill(waerme)), energy_carrier)
+  goals:
+  - label_de: 'Paket II: linearer Pfad auf netto null bis 2045'
+    label_en: 'Package II: straight line to net zero by 2045'
+    default: true
+    is_main_goal: false
+    linear_interpolation: true
+    auto_start: true
+    values:
+    - year: 2045
+      value: 0.0
