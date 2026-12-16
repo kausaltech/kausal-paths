@@ -626,34 +626,12 @@ action_groups:
 #//////  Parameters  ////////////////////////////////////////////////////////////////////////////////////////////////////
 params:
 
-# The two settings of the vegetarian catering library action (modules/vegetarian_catering): which
-# package goes into the balance, and how much of package A's effect package B achieves. The two
-# published estimates are 58 % (field trials) and 9.3 % (scaled to what administrations achieve
-# with nudges). The default package is A, because the KNSV report's measure reaches its target
-# share in full, so the defaults reproduce the Mainz action it replaces. The comparison nodes
-# show both packages regardless.
+# The vegetarian catering library action declares its parameters itself
+# (modules/vegetarian_catering). Mainz's default package is A rather than the module's B, because
+# the KNSV report's measure reaches its target share in full, so the defaults reproduce the Mainz
+# action it replaces. Only the value is given; the rest comes from the module.
 - id: vegetarian_catering_keep_meat_dish
-  label_de: 'Vegetarische Verpflegung: Ein Fleischgericht bleibt wählbar (Paket B statt A)'
-  label_en: 'Vegetarian catering: a meat dish stays available (package B instead of A)'
   value: false
-  is_customizable: true
-  is_visible: true
-- id: vegetarian_catering_default_effect
-  label_de: >-
-    Vegetarische Verpflegung: Wie viel der Wirkung von Paket A erreicht ein vegetarisches
-    Standardangebot (Paket B)? In Feldversuchen gut die Hälfte (58 %), bei breiter Umsetzung
-    durch Verwaltungen eher ein Zehntel (9 %).
-  label_en: >-
-    Vegetarian catering: how much of package A's effect does a vegetarian default (package B)
-    achieve? In field trials somewhat more than half (58 %), when rolled out widely by
-    administrations rather a tenth (9 %).
-  value: 9.3
-  min_value: 0
-  max_value: 100
-  step: 0.1
-  unit: '%'
-  is_customizable: true
-  is_visible: true
 
 # The CO2 price on heating and road fuels from the start of EU ETS2, read by `co2_price_fuels`
 # and `co2_price_fuels_increase`. A parameter rather than an action, because it is an assumption
@@ -806,6 +784,8 @@ params:
 # is the plainest form of premises 3 and 4. See the module README for what other readings give.
 # The labels carry the whole explanation, because the settings panel shows the label and not the
 # description: which premise, what question, and what the ends of the scale mean.
+# The four premise settings are declared in the module, with generic labels; Mainz keeps its own
+# wording here, which wins over the module's, and takes the rest (values, bounds, steps) from it.
 - id: country_code
   label_en: Country (ISO 3166-1 alpha-2 code)
   label_de: Land (ISO-3166-1-Alpha-2-Code)
@@ -822,39 +802,25 @@ params:
   is_visible: false
 - id: fair_share_temperature_limit
   label_de: >-
-    Fairer Anteil, Prämisse 1 – Erwärmungsgrenze: Auf wie viel Grad über dem vorindustriellen
+    Fairer Anteil, Prämisse 1a – Erwärmungsgrenze: Auf wie viel Grad über dem vorindustriellen
     Niveau soll die Erwärmung begrenzt werden? Das Pariser Abkommen verlangt „deutlich unter
     2 °C“ und Anstrengungen für 1,5 °C. Je niedriger die Grenze, desto kleiner das CO₂-Budget,
     das die Welt noch hat – und damit der faire Anteil von Mainz.
   label_en: >-
-    Fair share, premise 1 – warming limit: to how many degrees above pre-industrial should
+    Fair share, premise 1a – warming limit: to how many degrees above pre-industrial should
     warming be limited? The Paris Agreement requires "well below 2 °C" and efforts towards
     1.5 °C. The lower the limit, the smaller the CO₂ budget the world has left, and with it
     Mainz's fair share.
-  value: 1.7
-  min_value: 1.5
-  max_value: 2.0
-  step: 0.1
-  unit: K
-  is_customizable: true
-  is_visible: true
 - id: fair_share_likelihood
   label_de: >-
-    Fairer Anteil, Prämisse 1 – Sicherheit: Mit welcher Wahrscheinlichkeit soll die
+    Fairer Anteil, Prämisse 1b – Sicherheit: Mit welcher Wahrscheinlichkeit soll die
     Erwärmungsgrenze eingehalten werden? Je sicherer, desto kleiner das Budget. Das
     Bundesverfassungsgericht stützte sich 2021 auf ein Budget für 1,75 °C mit 67 %
     Wahrscheinlichkeit.
   label_en: >-
-    Fair share, premise 1 – certainty: how likely should it be that warming stays within the
+    Fair share, premise 1b – certainty: how likely should it be that warming stays within the
     limit? The more certain, the smaller the budget. In 2021 the Federal Constitutional Court
     relied on a budget for 1.75 °C at 67 % likelihood.
-  value: 67
-  min_value: 50
-  max_value: 83
-  step: 1
-  unit: '%'
-  is_customizable: true
-  is_visible: true
 - id: fair_share_grandfathering_weight
   label_de: >-
     Fairer Anteil, Prämisse 3 – Besitzstand: Wie stark zählt der heutige Ausstoß, wenn das
@@ -867,13 +833,6 @@ params:
     budget is shared between countries? 0 % means every person has the same claim. 100 % means
     every country gets as much as it emits today. More grandfathering enlarges the share of
     Germany, which emits almost twice the world average per person.
-  value: 0
-  min_value: 0
-  max_value: 100
-  step: 10
-  unit: '%'
-  is_customizable: true
-  is_visible: true
 - id: fair_share_responsibility_start_year
   label_de: >-
     Fairer Anteil, Prämisse 4 – Verantwortung für das Vergangene: Ab welchem Jahr wird
@@ -886,12 +845,6 @@ params:
     country has emitted more than its per-capita share? That overuse is deducted from
     Germany's budget. 2020 means nothing past counts. 1990 means since the first IPCC report,
     when the harm was known. 1850 means since industrialisation began.
-  value: 2020
-  min_value: 1850
-  max_value: 2020
-  step: 10
-  is_customizable: true
-  is_visible: true
 
 # The objections to the fair-share argument (modules/fair_share/objections.md). As above, each
 # label carries the whole explanation. The defaults: the German Environment Agency's own main
@@ -973,60 +926,75 @@ params:
 
 
 #//////  Result Excels  ///////////////////////////////////////////////////////////////////////////////////////////////////
+
 result_excels:
-- base_excel_url:
-    https://docs.google.com/spreadsheets/d/13URk1zrbyu5Dyjw-w7tIiaAlrERNul-L/export?format=xlsx
-  name_de: Stadtspezifische Werte aus BISKO-Datensätzen und anderen Quellen
-  name_en: City-specific values from BISKO datasets and elsewhere
+- base_excel_url: 
+    https://docs.google.com/spreadsheets/d/1JI9OxDfiQMwxrNVM8vniroOTczYmyeJd4qEPqGVbVjE/export?format=xlsx
+  name: Export Tables for Klimaschutz-Planer Paths Bisko v1.3
   node_ids:
+  - net_emissions
   - weather_correction
   - final_energy_use
-  - total_final_energy_use          # criterion 2.1: energy by sector incl. transport
-  - municipal_facilities_energy_in_commerce  # criterion 2.1: the KE/GHD double-count correction
+  - total_final_energy_use
+  - municipal_facilities_energy_in_commerce
   - final_energy_use_data_quality
-  - total_weighted_data_quality     # criterion 7.2: Datengüte of the whole balance
-  # - final_municipal_facilities_energy_use_by_type
-  # - municipal_fleet_energy
-  - historical_emissions
-  - end_energy_emission_factors
-  - electricity_production_emission_factors
-  - emission_factors_without_fuel_data
-  - emission_factors_for_district_heating_by_generic_fuel
-  - transport_emission_factors      # the certifier could not find these listed
-  - vehicle_kilometers_ifeu
-  - other_transport_energy
-  # --- Added 2026-08-17, each against a specific Pruefschritt ---
-  - district_heating_energy_use     # 7.1: the certifier could not find where to enter this
-  # Which of BISKO's three Möglichkeiten each year took (1/2/3) -- the answer to Prüfschritt 6.1,
-  # per year rather than as a blanket statement about the tool.
-  - district_heating_method_in_force
-  # Prüfschritt 7.1: a Datengüte must be enterable for every input field. The first Prüflauf
-  # named the district-heating one as missing; these three are where the grades are shown.
-  - district_heating_energy_use_data_quality
-  # 6.1 Moeglichkeit 3: where a city declares its predominant generation variant, and which
-  # years that declaration covers. Verified working on 2026-08-22 -- a declared variant does put
-  # route 3 in force -- but it appeared in no result_excels list, which is why the certifier
-  # recorded it as "aktuell kann keine ueberwiegende Erzeugungsvariante ausgewaehlt werden".
-  - district_heating_predominant_variant
-  - district_heating_predominant_variant_availability
-  - vehicle_kilometers_own_data_quality
-  - other_transport_energy_own_data_quality
-  - road_transport_energy_by_road_type  # 2.3: the road-typing view itself; was in no config
-  - vehicle_kilometers_own          # 2.3: the own-data mileage route, road-typed
-  - other_transport_energy_own      # 1.5: where a city enters rail/water/air consumption
-  # 1.5: the Verbrauchsdaten route to road transport, and which years are the city's own.
-  # Which source each year was served from -- the answer to the certifier's
-  # "Wo kann eingesehen werden, dass die BISKO-Defaultdaten genutzt werden?"
-  - road_transport_activity_source_in_force
-  - road_transport_energy_method_in_force
-  - other_transport_energy_source_in_force
-  - transport_energy_own_availability
-  - passenger_kilometers_own        # the pkm/vkm distinction the certifier asked about
-  # "Visuelles Ausweisen als Pflichtfeld waere hilfreich" -- raised under 1.2, 1.4 and 1.5.
-  # These show which required cell is missing rather than a bare 0.
-  - final_energy_use_availability
-  - other_transport_energy_availability
-  - vehicle_kilometers_own_availability
+  - total_weighted_data_quality
+
+
+# result_excels:
+# - base_excel_url:
+#     https://docs.google.com/spreadsheets/d/13URk1zrbyu5Dyjw-w7tIiaAlrERNul-L/export?format=xlsx
+#   name_de: Stadtspezifische Werte aus BISKO-Datensätzen und anderen Quellen
+#   name_en: City-specific values from BISKO datasets and elsewhere
+#   node_ids:
+#   - weather_correction
+#   - final_energy_use
+#   - total_final_energy_use          # criterion 2.1: energy by sector incl. transport
+#   - municipal_facilities_energy_in_commerce  # criterion 2.1: the KE/GHD double-count correction
+#   - final_energy_use_data_quality
+#   - total_weighted_data_quality     # criterion 7.2: Datengüte of the whole balance
+#   # - final_municipal_facilities_energy_use_by_type
+#   # - municipal_fleet_energy
+#   - historical_emissions
+#   - end_energy_emission_factors
+#   - electricity_production_emission_factors
+#   - emission_factors_without_fuel_data
+#   - emission_factors_for_district_heating_by_generic_fuel
+#   - transport_emission_factors      # the certifier could not find these listed
+#   - vehicle_kilometers_ifeu
+#   - other_transport_energy
+#   # --- Added 2026-08-17, each against a specific Pruefschritt ---
+#   - district_heating_energy_use     # 7.1: the certifier could not find where to enter this
+#   # Which of BISKO's three Möglichkeiten each year took (1/2/3) -- the answer to Prüfschritt 6.1,
+#   # per year rather than as a blanket statement about the tool.
+#   - district_heating_method_in_force
+#   # Prüfschritt 7.1: a Datengüte must be enterable for every input field. The first Prüflauf
+#   # named the district-heating one as missing; these three are where the grades are shown.
+#   - district_heating_energy_use_data_quality
+#   # 6.1 Moeglichkeit 3: where a city declares its predominant generation variant, and which
+#   # years that declaration covers. Verified working on 2026-08-22 -- a declared variant does put
+#   # route 3 in force -- but it appeared in no result_excels list, which is why the certifier
+#   # recorded it as "aktuell kann keine ueberwiegende Erzeugungsvariante ausgewaehlt werden".
+#   - district_heating_predominant_variant
+#   - district_heating_predominant_variant_availability
+#   - vehicle_kilometers_own_data_quality
+#   - other_transport_energy_own_data_quality
+#   - road_transport_energy_by_road_type  # 2.3: the road-typing view itself; was in no config
+#   - vehicle_kilometers_own          # 2.3: the own-data mileage route, road-typed
+#   - other_transport_energy_own      # 1.5: where a city enters rail/water/air consumption
+#   # 1.5: the Verbrauchsdaten route to road transport, and which years are the city's own.
+#   # Which source each year was served from -- the answer to the certifier's
+#   # "Wo kann eingesehen werden, dass die BISKO-Defaultdaten genutzt werden?"
+#   - road_transport_activity_source_in_force
+#   - road_transport_energy_method_in_force
+#   - other_transport_energy_source_in_force
+#   - transport_energy_own_availability
+#   - passenger_kilometers_own        # the pkm/vkm distinction the certifier asked about
+#   # "Visuelles Ausweisen als Pflichtfeld waere hilfreich" -- raised under 1.2, 1.4 and 1.5.
+#   # These show which required cell is missing rather than a bare 0.
+#   - final_energy_use_availability
+#   - other_transport_energy_availability
+#   - vehicle_kilometers_own_availability
 
 pages:
 - id: home

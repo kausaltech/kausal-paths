@@ -6,7 +6,7 @@ from pydantic import Field, PrivateAttr, model_validator
 
 from kausal_common.i18n.pydantic import I18nBaseModel, I18nString
 
-from paths.identifiers import DimensionIdentifier, Identifier, ParameterGlobalId
+from paths.identifiers import DimensionIdentifier, Identifier, NodeIdentifier, ParameterGlobalId
 
 from nodes.exceptions import ParameterError
 from nodes.units import Quantity
@@ -137,6 +137,11 @@ class NumberParameter(ParameterWithUnit[float, float | Quantity]):
 class BoolParameter(Parameter[bool]):
     type: Literal['bool'] = 'bool'
     value: bool | None = None
+    diagnosis_value_node: NodeIdentifier | None = None
+    """
+    For the conflict diagnosis (`nodes.diagnosis`): true means the person holds the value this
+    verdict node computes. The node's output is positive where the value accepts.
+    """
 
     def clean(self, value: bool):
         # Avoid converting non-bool to bool
@@ -190,6 +195,11 @@ class DimensionCategoryParameter(ChoiceParameter):
 
     type: Literal['dimension_category'] = 'dimension_category'  # type: ignore[assignment]
     dimension: DimensionIdentifier
+    diagnosis_belief: bool = False
+    """
+    For the conflict diagnosis (`nodes.diagnosis`): the category is what the person believes about
+    this dimension, a hypothesis, and selects its row in the verdict nodes that keep it.
+    """
 
     @model_validator(mode='after')
     def _no_own_choices(self) -> DimensionCategoryParameter:

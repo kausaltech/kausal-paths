@@ -49,6 +49,11 @@ class Parameter[ValueT = Any, SetValueT = ValueT](I18nBaseModel, ABC):
     is_customized: bool = False
     is_customizable: bool = True
     is_visible: bool | None = None
+    diagnosis_premise: bool = False
+    """
+    For the conflict diagnosis (`nodes.diagnosis`): the parameter is one of a person's settings that
+    a verdict may turn on, such as an accepted warming limit. A value or a belief has its own field.
+    """
 
     # Runtime-only fields (excluded from serialization)
     _node: 'Node | None' = PrivateAttr(default=None)

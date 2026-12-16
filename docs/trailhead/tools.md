@@ -874,9 +874,10 @@ include:
 Then the variant's file holds only what it adds. Three limits:
 - **Includes are not recursive**, so the source's own include list, including its
   `dataset_replacements`, has to be repeated.
-- **An include carries dimensions, nodes, actions and dataset metadata only.** The
-  header, `params`, `scenarios`, `pages`, `action_groups`, `impact_overviews` and
-  `result_excels` stay copies, to be kept in step by hand.
+- **An include carries dimensions, nodes, actions, global parameters and dataset metadata
+  only.** The header, `scenarios`, `pages`, `action_groups`, `impact_overviews` and
+  `result_excels` stay copies, to be kept in step by hand. A parameter the variant declares
+  itself wins over the included one, field by field.
 - **A database-sourced source is followed through its YAML, not its database**, so
   admin edits to the source do not reach the variant.
 

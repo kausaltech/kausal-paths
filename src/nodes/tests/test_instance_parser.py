@@ -485,6 +485,91 @@ include:
         InstanceYAMLConfig.load_for_entrypoint(yaml_path)
 
 
+_PARAM_MODULE = """
+params:
+- id: module_switch
+  label_en: A switch the module's nodes read
+  type: bool
+  value: false
+  is_customizable: true
+- id: module_share
+  label_en: A share the module's nodes read
+  type: number
+  value: 50
+  min_value: 0
+  max_value: 100
+  unit: '%'
+  is_customizable: true
+""".lstrip()
+
+_PARAM_INSTANCE_HEADER = """
+id: test
+default_language: en
+name: Test
+owner: Owner
+target_year: 2030
+reference_year: 2020
+minimum_historical_year: 2010
+""".lstrip()
+
+
+def test_include_brings_the_module_parameters(tmp_path):
+    (tmp_path / 'module.yaml').write_text(_PARAM_MODULE)
+    yaml_path = tmp_path / 'test.yaml'
+    yaml_path.write_text(_PARAM_INSTANCE_HEADER + 'include:\n- file: module.yaml\n')
+
+    yaml_config = InstanceYAMLConfig.load_for_entrypoint(yaml_path)
+    assert yaml_config.data is not None
+    assert [p['id'] for p in yaml_config.data['params']] == ['module_switch', 'module_share']
+
+    snapshot = parse_instance_snapshot(yaml_config.data, instance_uuid=uuid4())
+    params = {p.local_id: p for p in snapshot.spec.params}
+    assert params['module_switch'].value is False
+    assert params['module_share'].value == 50
+
+
+def test_instance_parameter_fields_win_over_the_module(tmp_path):
+    (tmp_path / 'module.yaml').write_text(_PARAM_MODULE)
+    yaml_path = tmp_path / 'test.yaml'
+    yaml_path.write_text(
+        _PARAM_INSTANCE_HEADER
+        + """
+params:
+- id: module_switch
+  value: true
+- id: own_param
+  label_en: The instance's own
+  type: bool
+  value: false
+include:
+- file: module.yaml
+""".lstrip()
+    )
+
+    yaml_config = InstanceYAMLConfig.load_for_entrypoint(yaml_path)
+    assert yaml_config.data is not None
+    by_id = {p['id']: p for p in yaml_config.data['params']}
+    # The instance gave only the value; type, label and customizability come from the module.
+    assert by_id['module_switch']['value'] is True
+    assert by_id['module_switch']['type'] == 'bool'
+    assert by_id['module_switch']['is_customizable'] is True
+    assert by_id['module_switch']['label_en'] == "A switch the module's nodes read"
+    assert set(by_id) == {'module_switch', 'own_param', 'module_share'}
+
+    snapshot = parse_instance_snapshot(yaml_config.data, instance_uuid=uuid4())
+    assert {p.local_id: p.value for p in snapshot.spec.params}['module_switch'] is True
+
+
+def test_two_includes_cannot_declare_one_parameter(tmp_path):
+    (tmp_path / 'module.yaml').write_text(_PARAM_MODULE)
+    (tmp_path / 'other.yaml').write_text(_PARAM_MODULE)
+    yaml_path = tmp_path / 'test.yaml'
+    yaml_path.write_text(_PARAM_INSTANCE_HEADER + 'include:\n- file: module.yaml\n- file: other.yaml\n')
+
+    with pytest.raises(ValueError, match='declared by two includes'):
+        InstanceYAMLConfig.load_for_entrypoint(yaml_path)
+
+
 _CATEGORY_MODULE = """
 dimensions:
 - id: fuel

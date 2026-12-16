@@ -37,13 +37,83 @@
 #   through `dataset_replacements` of `vegetarian_catering/target_share`.
 # * `vegetarian_catering.enabled: false` in every scenario that sets `all_actions_enabled`,
 #   unless the scenario is meant to include the action.
-# * Values for the global parameters `vegetarian_catering_keep_meat_dish` (bool) and
-#   `vegetarian_catering_default_effect` (%), defined in `params/global_params.py`.
+# * Nothing for the parameters: the module declares them below. A city that wants another
+#   default gives only `id` and `value` in its own `params:`, and its fields win.
 # * Optionally `action_group: <its group id>` on the include entry, to put the action in one of
 #   its action groups; the action list hides an ungrouped action when other actions have groups.
 #
 # Data: `vegetarian_catering/*`, built by `modules/vegetarian-catering/scripts/
 # create_vegetarian_catering_data.py` in paths-data.
+
+params:
+
+# What goes into the balance: which package, and how much of package A's effect package B
+# achieves. The two published estimates are 58 % (field trials) and 9.3 % (scaled to what
+# administrations achieve with nudges). The comparison nodes show both packages regardless.
+- id: vegetarian_catering_keep_meat_dish
+  label_de: 'Vegetarische Verpflegung: Ein Fleischgericht bleibt wählbar (Paket B statt A)'
+  label_en: 'Vegetarian catering: a meat dish stays available (package B instead of A)'
+  type: bool
+  value: true
+  is_customizable: true
+  is_visible: true
+- id: vegetarian_catering_default_effect
+  label_de: >-
+    Vegetarische Verpflegung: Wie viel der Wirkung von Paket A erreicht ein vegetarisches
+    Standardangebot (Paket B)? In Feldversuchen gut die Hälfte (58 %), bei breiter Umsetzung
+    durch Verwaltungen eher ein Zehntel (9 %).
+  label_en: >-
+    Vegetarian catering: how much of package A's effect does a vegetarian default (package B)
+    achieve? In field trials somewhat more than half (58 %), when rolled out widely by
+    administrations rather a tenth (9 %).
+  type: number
+  value: 9.3
+  min_value: 0
+  max_value: 100
+  step: 0.1
+  unit: '%'
+  is_customizable: true
+  is_visible: true
+
+# One person's values and beliefs about the packages, read by `diagnose_verdicts` (README,
+# section 4). They change no computation: a value says whether the person holds the value
+# framework its `diagnosis_value_node` computes, a belief (`diagnosis_belief`) names the category
+# of a hypothesis dimension they hold true. Hidden until the public UI renders a dimension_category parameter and has a place
+# for the diagnosis.
+- id: vegetarian_catering_holds_every_tonne_counts
+  label_de: 'Mein Wert: Jede vermiedene Tonne zählt'
+  label_en: 'My value: every avoided tonne counts'
+  type: bool
+  value: true
+  diagnosis_value_node: vegetarian_catering_reduces_under_assumption
+  is_customizable: true
+  is_visible: false
+- id: vegetarian_catering_holds_choice_as_limit
+  label_de: 'Mein Wert: Die Wahl beim Essen ist eine Grenze, die die Stadt nicht überschreiten darf'
+  label_en: 'My value: the choice of food is a limit the city must not cross'
+  type: bool
+  value: false
+  diagnosis_value_node: vegetarian_catering_choice_as_limit
+  is_customizable: true
+  is_visible: false
+- id: vegetarian_catering_believed_default_effect
+  label_de: 'Meine Annahme: Wie gut wirkt ein vegetarisches Standardangebot?'
+  label_en: 'My belief: how well does a vegetarian default work?'
+  type: dimension_category
+  dimension: default_effect_hypothesis
+  value: at_scale
+  diagnosis_belief: true
+  is_customizable: true
+  is_visible: false
+- id: vegetarian_catering_believed_meal_factors
+  label_de: 'Meine Annahme: Welche Emissionsfaktoren der Mahlzeiten gelten?'
+  label_en: 'My belief: which meal emission factors apply?'
+  type: dimension_category
+  dimension: meal_factor_set
+  value: city_balance
+  diagnosis_belief: true
+  is_customizable: true
+  is_visible: false
 
 dimensions:
 
@@ -435,6 +505,36 @@ nodes:
 
 # ///// The value frameworks: which package can whom accept? /////
 
+# The value "every tonne counts" for one person, who believes one category of each hypothesis.
+# The value framework below asks the same under every category. This node is what
+# `diagnose_verdicts` reads for a person who holds the value; it keeps the hypothesis dimensions
+# so that a belief can be changed without recomputing.
+- id: vegetarian_catering_reduces_under_assumption
+  is_editable: false
+  name_de: '„Jede Tonne zählt“ je Annahme: mindert das Paket?'
+  name_en: '"Every tonne counts", per assumption: does the package reduce emissions?'
+  description_de: |
+    Ob ein Paket die Emissionen senkt, für jede Annahme über die strittigen Fakten einzeln: wie
+    gut ein vegetarisches Standardangebot wirkt, und welche Emissionsfaktoren gelten. 1 heißt ja,
+    0 nein. Wer meint, dass jede vermiedene Tonne zählt, und eine bestimmte Annahme für richtig
+    hält, liest hier ab, ob er das Paket annehmen kann.
+  description_en: |
+    Whether a package lowers emissions, for each assumption about the disputed facts separately:
+    how well a vegetarian default works, and which emission factors apply. 1 means yes, 0 no.
+    Whoever holds that every avoided tonne counts, and believes a particular assumption, can read
+    here whether they can accept the package.
+  type: formula.FormulaNode
+  quantity: fraction
+  unit: dimensionless
+  input_dimensions: [catering_package, default_effect_hypothesis, meal_factor_set]
+  output_dimensions: [catering_package, default_effect_hypothesis, meal_factor_set]
+  input_nodes:
+  - id: vegetarian_catering_emission_reduction
+    tags: [reduction]
+  params:
+  - id: formula
+    value: reduction > 0
+
 - id: vegetarian_catering_every_tonne_counts
   is_editable: false
   name_de: 'Lesart „Jede Tonne zählt“: mindert das Paket unter allen Annahmen?'
@@ -453,11 +553,11 @@ nodes:
   input_dimensions: [catering_package]
   output_dimensions: [catering_package]
   input_nodes:
-  - id: vegetarian_catering_emission_reduction
-    tags: [reduction]
+  - id: vegetarian_catering_reduces_under_assumption
+    tags: [reduces]
   params:
   - id: formula
-    value: min_dim(min_dim(reduction, default_effect_hypothesis), meal_factor_set) > 0
+    value: min_dim(min_dim(reduces, default_effect_hypothesis), meal_factor_set)
 
 - id: vegetarian_catering_choice_as_limit
   is_editable: false

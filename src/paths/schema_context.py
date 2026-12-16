@@ -60,6 +60,7 @@ class InstanceRuntimeKey:
     source: PreferredInstanceSource
     tolerate_node_failures: bool
     overrides: ModelOverrides | None = None
+    purpose: str | None = None
 
 
 @dataclass
@@ -132,6 +133,7 @@ class InstanceRequestResources:
         tolerate_node_failures: bool,
         force_reinitialize: bool,
         overrides: ModelOverrides | None,
+        purpose: str | None,
     ) -> Generator[Instance]:
         instance: Instance | None = None
         try:
@@ -141,9 +143,9 @@ class InstanceRequestResources:
                     tolerate_node_failures=tolerate_node_failures,
                     force_reinitialize=force_reinitialize,
                     # Code that finds its instance through `InstanceConfig.get_instance()`
-                    # gets the ambient one. An overridden runtime must never be it: it
-                    # would answer for the instance for the rest of the request.
-                    ambient=overrides is None,
+                    # gets the ambient one. An overridden or private runtime must never be
+                    # it: it would answer for the instance for the rest of the request.
+                    ambient=overrides is None and purpose is None,
                 ) as instance,
                 instance.lock,
                 instance.context.run(),
@@ -162,6 +164,7 @@ class InstanceRequestResources:
         tolerate_node_failures: bool | None = None,
         refresh: bool = False,
         overrides: ModelOverrides | None = None,
+        purpose: str | None = None,
     ) -> Instance:
         """
         Return the request's runtime for an instance, building it on first use.
@@ -169,6 +172,10 @@ class InstanceRequestResources:
         `overrides` gives a runtime of its own, kept beside the plain one: two
         `model(...)` fields with different arguments compute side by side, and
         nodes the overrides do not reach share their cached outputs.
+
+        `purpose` gives a private runtime, for code that changes its settings as it
+        goes (the conflict diagnosis tries one position after another). No other
+        field reads it, so those changes reach nothing else.
         """
         config, source = self.resolve_source(config, source)
         is_default = self.default_config is not None and config.pk == self.default_config.pk
@@ -180,6 +187,7 @@ class InstanceRequestResources:
             source=source,
             tolerate_node_failures=tolerate_node_failures,
             overrides=overrides,
+            purpose=purpose,
         )
         refresh_key = (config.pk, source)
         refresh = refresh or refresh_key in self.instance_refreshes
@@ -193,7 +201,7 @@ class InstanceRequestResources:
             is_query_with_instance_context.set(True),
         ):
             instance = self.stack.enter_context(
-                self._instance_context(config, source, tolerate_node_failures, refresh, overrides),
+                self._instance_context(config, source, tolerate_node_failures, refresh, overrides, purpose),
             )
         self.instances[key] = instance
         self.instance_refreshes.discard(refresh_key)
@@ -352,6 +360,7 @@ class PathsGraphQLContext(GraphQLContext):
         tolerate_node_failures: bool | None = None,
         refresh: bool = False,
         overrides: ModelOverrides | None = None,
+        purpose: str | None = None,
     ) -> Instance:
         """
         Return a runtime of `config`, or of the instance the operation names.
@@ -371,6 +380,7 @@ class PathsGraphQLContext(GraphQLContext):
             tolerate_node_failures=tolerate_node_failures,
             refresh=refresh,
             overrides=overrides,
+            purpose=purpose,
         )
 
     def require_instance_graph(

@@ -40,6 +40,7 @@ from frameworks.submission_schema import submissions_for
 from nodes.defs.binding_def import DatasetBindingDef, EdgeBindingDef
 from nodes.defs.instance_defs import InstanceFeatures, InstanceMetadata, InstanceModelSpec
 from nodes.defs.transform_def import forecast_from_transformations
+from nodes.diagnosis import DiagnosisError
 from nodes.editor_access import EditorAccess, editor_access, granted_datasets
 from nodes.goals import GoalActualValue, NodeGoalsEntry
 from nodes.graph_layout import GraphLayout
@@ -47,6 +48,13 @@ from nodes.graphql.editor_guard import contributor_fields
 from nodes.graphql.inputs import is_maybe_set
 from nodes.graphql.types.change_history import InstanceChangeOperationType
 from nodes.graphql.types.data_entry import DataEntryType
+from nodes.graphql.types.diagnosis import (
+    MAX_DIAGNOSIS_ORDER,
+    DimensionCategoryInput,
+    VerdictDiagnosisRequest,
+    VerdictDiagnosisType,
+    diagnose_position,
+)
 from nodes.graphql.types.dimension import DimensionType
 from nodes.graphql.types.node import get_node_uuid_with_fallback
 from nodes.graphql.types.shape import ShapeType
@@ -899,6 +907,7 @@ def find_impact_overview(context: Context, id: str) -> ImpactOverview | None:
 class InstanceModelType:
     _instance: sb.Private[Instance]
     _config: sb.Private[InstanceConfig]
+    _source: sb.Private[PreferredInstanceSource | None] = None
     _editor_nodes_prepared: sb.Private[bool] = False
 
     def _prepare_editor_nodes(self) -> None:
@@ -924,6 +933,55 @@ class InstanceModelType:
         # derived identity for a node that has a real one.
         self._prepare_editor_nodes()
         return {get_node_uuid_with_fallback(node): node for node in self._instance.context.nodes.values()}
+
+    @sb.field(
+        description=(
+            "Diagnose the person's position in this runtime: whether every value they hold accepts "
+            'the subject, and the smallest sets of their values, beliefs and settings that would turn '
+            'that verdict if changed. The position is the parameters the model declares as values '
+            "and beliefs, at the values in this runtime (the visitor's, or those `model(...)` was given). "
+            'Nothing is stored.'
+        ),
+    )
+    def verdict_diagnosis(
+        self,
+        info: gql.Info,
+        subject: Annotated[
+            list[DimensionCategoryInput] | None,
+            sb.argument(description='What is judged, as categories of dimensions; fixed during the search.'),
+        ] = None,
+        year: Annotated[int | None, sb.argument(description='Year of the verdict; default the target year.')] = None,
+        max_order: Annotated[
+            int,
+            sb.argument(description=f'Largest set of premises to try together, 1 to {MAX_DIAGNOSIS_ORDER}.'),
+        ] = 2,
+        parameters: Annotated[
+            list[sb.ID] | None,
+            sb.argument(
+                description=(
+                    'Of the parameters the model declares as values, beliefs and settings, only these; '
+                    'a page panel names its own. Others are no premises. Omit for all of them.'
+                ),
+            ),
+        ] = None,
+    ) -> VerdictDiagnosisType:
+        context = self._instance.context
+        chosen: dict[str, str] = {}
+        for item in subject or ():
+            if str(item.dimension) in chosen:
+                raise GraphQLError(f'The subject names {item.dimension} twice', graphql_error_nodes(info))
+            chosen[str(item.dimension)] = str(item.category)
+        request = VerdictDiagnosisRequest(
+            subject=chosen,
+            year=year or context.target_year,
+            max_order=max_order,
+            parameter_ids=[str(pid) for pid in parameters] if parameters is not None else None,
+        )
+        private = info.context.require_instance(self._config, source=self._source, purpose='verdict_diagnosis')
+        try:
+            return diagnose_position(context, private.context, request)
+        except DiagnosisError as e:
+            raise GraphQLError(str(e), graphql_error_nodes(info)) from e
 
     @sb.field
     def goals(self, id: sb.ID | None = None) -> list[InstanceGoalEntry]:
@@ -1286,7 +1344,7 @@ class InstanceType:
             )
         except InvalidModelOverrideError as e:
             raise GraphQLError(str(e), graphql_error_nodes(info)) from e
-        return InstanceModelType(_instance=instance, _config=self._config)
+        return InstanceModelType(_instance=instance, _config=self._config, _source=self._source)
 
     @sb.field(graphql_type=InstanceHostname | None)
     def hostname(self, hostname: str) -> InstanceHostname | None:
