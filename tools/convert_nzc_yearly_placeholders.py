@@ -297,8 +297,14 @@ def build_old_placeholder_lookup(rows: list[dict[str, Any]]) -> dict[str, dict[s
     lookup: dict[str, dict[str, float | None]] = {}
     for row in rows:
         uuid = str(row['UUID'])
+        # The old dataset stores PerCapita as the text 'true'/'false', and bool('false') is
+        # True: every measure then looked per capita, and no city's cluster could be
+        # inferred. Accept a real boolean too, in case the dataset is re-pushed typed.
+        per_capita = row['PerCapita']
+        if not isinstance(per_capita, bool):
+            per_capita = parse_bool(str(per_capita))
         values: dict[str, float | None] = {
-            'per_capita': bool(row.get('PerCapita')),
+            'per_capita': per_capita,
         }
         for group_id in GROUP_ORDER:
             raw_value = row.get(group_id)

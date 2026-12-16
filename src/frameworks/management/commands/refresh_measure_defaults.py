@@ -7,8 +7,14 @@ its baseline year changes (``frameworks/schema.py``), so an import that rewrites
 cities and no one else. This command applies the current template defaults to cities
 that already exist.
 
-Nothing is written without ``--apply``: a dry run does the work inside a transaction,
-reports what moved, and rolls back.
+Nothing is written without ``--apply``: a dry run does the work, reports what moved, and
+rolls back.
+
+Each city is refreshed in a transaction of its own. A single transaction over every city
+ran into the database's transaction timeout on the fi server (about 370 cities), which
+rolled back the whole run after it had reported every city as done. If a run stops partway,
+the cities already reported are written, and running it again is safe: each run recomputes
+the defaults from the templates.
 
 Note the deletion. With a year selected (the default, matching city creation) the
 underlying method drops *default-only* data points at every other year -- rows the city
@@ -68,26 +74,26 @@ class Command(BaseCommand):
         total_selected = 0
         total_deleted = 0
         touched = 0
-        with transaction.atomic():
-            for fwc in qs.order_by('pk'):
-                ident = fwc.instance_config.identifier if fwc.instance_config else f'fc:{fwc.pk}'
-                if not fwc.categories.exists():
-                    self.stdout.write(
-                        self.style.WARNING(f'  SKIP {ident}: no categories; run repair_nzc_missing_categories first'),
-                    )
-                    continue
-                only_year = None if options['all_years'] else fwc.reference_year
+        for fwc in qs.order_by('pk'):
+            ident = fwc.instance_config.identifier if fwc.instance_config else f'fc:{fwc.pk}'
+            if not fwc.categories.exists():
+                self.stdout.write(
+                    self.style.WARNING(f'  SKIP {ident}: no categories; run repair_nzc_missing_categories first'),
+                )
+                continue
+            only_year = None if options['all_years'] else fwc.reference_year
+            with transaction.atomic():
                 before, doomed = self._counts(fwc, only_year)
                 selected = fwc.populate_measure_defaults(only_year=only_year)
                 after, _ = self._counts(fwc, only_year)
                 fwc.notify_change(save=True)
-                touched += 1
-                total_selected += selected
-                total_deleted += doomed
-                note = f' (-{doomed} default-only points at other years)' if doomed else ''
-                self.stdout.write(f'  {ident}: {selected} defaults applied, {before} -> {after} points{note}')
-            if not apply_changes:
-                transaction.set_rollback(True)
+                if not apply_changes:
+                    transaction.set_rollback(True)
+            touched += 1
+            total_selected += selected
+            total_deleted += doomed
+            note = f' (-{doomed} default-only points at other years)' if doomed else ''
+            self.stdout.write(f'  {ident}: {selected} defaults applied, {before} -> {after} points{note}')
 
         verb = 'Applied' if apply_changes else 'Would apply'
         self.stdout.write(
