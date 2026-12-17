@@ -5091,7 +5091,7 @@ actions:
 
 - id: electrification_of_private_cars
   name: 'YKSITYINEN: Henkilöautojen sähköistyminen 2030'
-  name_en: Electrification of private cars
+  name_en: 'PRIVATE: Electrification of private cars'
   type: simple.ParameterAction
   group: transportation
   unit: '%'
@@ -5147,7 +5147,7 @@ actions:
 
 - id: electrification_of_vans
   name: 'YKSITYINEN: Pakettiautojen sähköistyminen 2030'
-  name_en: Electrification of vans
+  name_en: 'PRIVATE: Electrification of vans'
   type: simple.ParameterAction
   group: transportation
   unit: '%'
@@ -5194,7 +5194,7 @@ actions:
 
 - id: electrification_of_rigid_trucks
   name: 'YKSITYINEN: Muiden kuorma-autojen sähköistyminen 2030'
-  name_en: Electrification of rigid trucks
+  name_en: 'PRIVATE: Electrification of other truck traffic'
   type: simple.ParameterAction
   group: transportation
   unit: '%'
@@ -5241,7 +5241,7 @@ actions:
 
 - id: electrification_of_combination_trucks
   name: 'YKSITYINEN: Yhdistelmäajoneuvojen sähköistyminen 2030'
-  name_en: Electrification of combination trucks
+  name_en: 'PRIVATE: Electrification of combination trucks'
   type: simple.ParameterAction
   group: transportation
   unit: '%'
@@ -5506,7 +5506,7 @@ actions:
 
 - id: plusbus_investments
   name: 'KAUPUNKI: Plusbussi-investoinnit'
-  name_en: Plusbus investments
+  name_en: 'CITY: Plusbus investments'
   type: simple.AdditiveAction
   group: transportation
   input_dimensions: [action, cost_type, owner, vehicle_type, energy_carrier, scope]
@@ -7007,7 +7007,7 @@ actions:
 
 - id: renewable_hydrogen_and_emethane_plant
   name: 'YKSITYINEN: Uusiutuvan vedyn ja sähkömetaanin tuotantolaitos'
-  name_en: Renewable hydrogen and e-methane plant
+  name_en: 'PRIVATE: Renewable hydrogen and e-methane plant'
   type: simple.AdditiveAction
   group: industry_and_machinery
   input_dimensions: [action, owner, heating, energy_carrier, ghg, scope]
@@ -7104,7 +7104,7 @@ actions:
 # ----- Parametrit
 - id: parameter_electricity_emission_factor
   name: Sähkön päästökerroin 2030
-  name_en: Electricity emission factor
+  name_en: Electricity emission factor 2030
   type: simple.ParameterAction
   group: parameters
   unit: t_co2e/GWh
@@ -7147,8 +7147,8 @@ actions:
       categories: ['scope2']
 
 - id: parameter_passenger_car_kilometers
-  name: Henkilöautosuorite
-  name_en: Passenger car kilometers
+  name: Henkilöautoilun kilometrisuorite 2030
+  name_en: Passenger car kilometers 2030
   type: simple.ParameterAction
   group: parameters
   unit: Mvkm/a
@@ -7162,8 +7162,8 @@ actions:
     is_visible: false
   - id: to_value
     value: 0.0
-    min_value: -100.0
-    max_value: 100.0
+    min_value: -200.0
+    max_value: 200.0
     step: 5.0
     unit: Mvkm/a
     description: Henkilöautosuoritteen muutos vuonna 2030
