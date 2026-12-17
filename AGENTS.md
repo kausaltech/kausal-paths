@@ -311,6 +311,11 @@ full rationale. In brief:
   the node where the effect causally happens.
   See
   [`docs/architecture/action-design.md`](docs/architecture/action-design.md).
+- An action never changes a measured year, whether connected by an edge or a hook, and its
+  future effect is counted from the last measured year (rebased). A counterfactual history
+  without the action is opt-in per action, and instances migrate one at a time through a feature
+  flag. Designed, not built; see
+  [`docs/architecture/actions-and-measured-history.md`](docs/architecture/actions-and-measured-history.md).
 - **`historical_values` / `forecast_values` in YAML are deprecated.** Fine as a
   first draft while a model is being built; the numbers belong in a dataset,
   where a city user can see and change them.

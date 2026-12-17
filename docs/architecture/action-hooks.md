@@ -202,3 +202,7 @@ publish until it is resolved, and `deleteActionHook` removes the stored hook.
   Otherwise it re-fits to the same measured total and the impact vanishes.
   The terminology is measurement and verification (IPMVP): avoided energy use
   against an adjusted baseline; deemed vs measured, gross vs net savings.
+  [`actions-and-measured-history.md`](actions-and-measured-history.md) places
+  this in the general design, for edges as well as hooks: the counterfactual is
+  opt-in per action, and by default an action's measured years are left alone
+  and its future is rebased to the last measured year, which hooks do not do yet.
