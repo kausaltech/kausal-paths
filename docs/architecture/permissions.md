@@ -300,6 +300,83 @@ The UI (kausal-paths-ui, `model-editor/editorAccess.tsx`) shows contributors onl
 dataset part of the editor. That is for clarity only; the backend decides.
 Background and open questions: `docs/plans/dataset-contributor-access.md`.
 
+## Locked content: `is_editable`
+
+Two flags keep content that a certification or a shared module depends on, such as
+BISKO's emission factors, from being changed by the city users who otherwise edit the
+instance. Each narrows a permission that the policies above have already granted; neither
+grants anything.
+
+### Nodes: `NodeConfig.is_editable`
+
+When it is false, a user who is not a superuser cannot change the node or its inputs.
+`NodeMeta.can_edit()` (`nodes/instance_graph.py`) makes the decision, and
+`NodeConfigPermissionPolicy`, the GraphQL editability flags and the editor mutations all
+call it. Superusers bypass it. In the Wagtail admin, only a superuser sees the field.
+
+It is set in YAML in two ways:
+
+- **On a node:** `is_editable: false`.
+- **On an include:** `nodes_editable: false` applies to every node and action that the
+  included file brings in. **It replaces the value each of those nodes declares**, so
+  `nodes_editable: true` unlocks nodes that the module locked itself. Leave it out to
+  keep the module's own flags.
+
+```yaml
+include:
+- file: modules/bisko/model.yaml
+  nodes_editable: false
+```
+
+**A city's override does not inherit the module's flag.** With `allow_override: true`, the
+city's definition replaces the module's node entirely, and that includes its
+`is_editable`, which defaults to true. To keep an overridden node locked, the city sets
+`is_editable: false` on its own definition.
+
+A sync writes the flag only when the YAML gives it. Leaving it out keeps whatever the
+database holds, so a lock set in the admin survives a sync.
+
+This flag protects ordinary local nodes. Nodes that a framework member inherits from its
+template are read-only for a separate reason, because they are inherited, and that holds
+whatever the flag says (`docs/trailhead/bisko-implementation.md`, *Ownership and
+editability are relative to the active instance*).
+
+### Datasets: `DatasetSchema.is_editable`
+
+When it is false, the schema's datasets are read-only:
+
+- `DatasetSchemaPermissionPolicy` and `DatasetPermissionPolicy`
+  (`paths/dataset_permission_policy.py`) refuse `change` and `delete` to users who are not
+  superusers.
+- The data-entry view (`datasets/data_entry.py`) and `DatasetType.isEditable` check the
+  flag before any permission, so they show a locked dataset as read-only **to everyone,
+  superusers included**. A superuser who needs to change the data unlocks the schema in
+  the admin (the field is superuser-only), edits the data, and locks it again.
+- A schema shared from a framework is an exception: its flag protects the structure only,
+  and each instance can still enter its own values.
+
+It is declared in the top-level `datasets:` block of an instance or module config:
+
+```yaml
+datasets:
+- id: de/emissionsfaktoren_endenergie
+  is_editable: false
+```
+
+The flag can come from two places, and the last writer wins: `sync_instance_to_db` writes
+the config's declaration, and `load_dvc_dataset` writes the DVC metadata's `is_editable`
+attribute when that attribute is present. In both cases a missing value leaves the stored
+flag alone. Two datasets that share a schema but declare different values fail the sync.
+
+A declaration that names a dataset the instance does not have only logs a warning
+and does not fail the sync. A module declares every dataset it reads, while a city that
+overrides a node drops the datasets only that node read. A lock on a dataset that is not
+there protects nothing, so a typo in an identifier shows up only as this warning.
+
+The flag is deprecated (`FIXME` on the model field). It was a quick lock from a BISKO
+certification round, for reference tables that were copied into each instance, and it is
+to be removed once those tables come from the framework template instead.
+
 ## Field-Level Visibility
 
 `is_field_visible(instance, field_name, user)` returns `True` if:
