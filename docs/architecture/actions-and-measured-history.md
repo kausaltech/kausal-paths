@@ -257,10 +257,11 @@ recorded where a reader looks for it:
 
 **One consequence for `hold_inputs_after_maximum_historical_year`.** That feature cuts every
 dataset off at the boundary and holds its last value, except datasets that declare where their
-forecast begins. Today the declaration does two jobs: it sets the label and it exempts the data
-from the cut. A projection that must keep its future values in a holding instance therefore needs
-the exemption without the label. The two should become separate settings: the label from the
-boundary, and the exemption as a flag of its own on the dataset. To be designed with the feature.
+forecast begins. Action datasets declare a year today to escape the cut. With the feature on, an
+action's own input data is never cut instead, since it describes the future by definition; no
+new dataset setting is needed (decided 17 Dec 2026). The few other projections that a holding
+instance must keep beyond the boundary keep their declared year for now; see the implementation
+plan, step 5.
 
 ### The boundary in the model editor
 
@@ -294,11 +295,14 @@ dataset's label shifts by a year.
   `compare_draft_published`.
 - **The action's own chart.** The action's node shows its path as planned; the impact the UI
   reports is rebased. Whether the action's chart should show the rebased contribution, or both, is
-  a question for the UI.
+  a question for the UI. The implementation plan proposes the rebased contribution, because the
+  rebase happens in the action's own output.
 
 
 ## Related
 
+- [`../plans/actions-measured-history-implementation.md`](../plans/actions-measured-history-implementation.md):
+  the implementation plan for sections 4, 5 and 8.
 - [`action-hooks.md`](action-hooks.md): hooks, and *Historical impact*.
 - [`action-design.md`](action-design.md): what an action emits and where it attaches.
 - [`scenarios.md`](scenarios.md): the baseline and progress-tracking roles.
