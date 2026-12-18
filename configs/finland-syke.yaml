@@ -1180,8 +1180,10 @@ nodes:
   - id: set_forest_emission_goal
     tags: [arithmetic_inverse]
   params:
+  # The goal is a forecast; the comparison only means something from the first scenario year. Without
+  # from_year the goal's earlier years compare against nothing and the output has nulls.
   - id: formula
-    value: forests_and_wood_products >= set_forest_emission_goal
+    value: from_year(forests_and_wood_products >= set_forest_emission_goal, 2025)
 
 - id: forest_growth
   name: Metsien kasvu
