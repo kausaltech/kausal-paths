@@ -3,7 +3,7 @@ default_language: fi
 supported_languages: [en]
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 6e4f2efb9f1e4285f7b8bf9a58227c64e2048b71
+  commit: 7e77eeda7cfa6dbd633c7f5abdad96c55bb0de7b
 name: Suomen energia- ja ilmastostrategia 2025
 name_en: Finnish energy and climate strategy 2025
 owner: Kausal Oy
@@ -11,8 +11,8 @@ owner_en: Kausal Ltd
 theme_identifier: default
 emission_unit: Mt/a
 target_year: 2035
-reference_year: 2010
-minimum_historical_year: 2010
+reference_year: 1990
+minimum_historical_year: 1990
 maximum_historical_year: 2024
 model_end_year: 2055
 features:
@@ -25,6 +25,17 @@ params:
   value: true
 - id: selected_framework
   value: Kaikki ALas-päästöt
+# Which scenario of the long-term climate plan the keito_* nodes show. Each Paths scenario sets it;
+# TEM 2026:6 says the energy and climate strategy's estimate is close to the plan's policy
+# scenario, so the default is WAM.
+- id: keito_scenario
+  label: Pitkän aikavälin ilmastosuunnitelman skenaario
+  label_en: Scenario of the long-term climate plan
+  type: dimension_category
+  dimension: keito_scenario
+  value: wam
+  is_customizable: false
+  is_visible: false
 
 impact_overviews:
 
@@ -275,6 +286,89 @@ dimensions:
   - id: ccs_and_beccs
     label: Hiilidioksidin talteenotto (BECCS)
     aliases: [ccs_ja_beccs]
+
+# The scenarios of the long-term climate plan (TEM 2026:6), modelled in the KEITO project.
+- id: keito_scenario
+  label: Pitkän aikavälin ilmastosuunnitelman skenaario
+  label_en: Scenario of the long-term climate plan
+  categories:
+  - id: wem
+    label: Perusskenaario, nykytoimet (WEM)
+    label_en: Baseline, with existing measures (WEM)
+  - id: wam
+    label: Politiikkaskenaario, lisätoimet (WAM)
+    label_en: Policy scenario, with additional measures (WAM)
+  - id: fin
+    label: Suomi edellä (FIN)
+    label_en: Finland first (FIN)
+  - id: biz
+    label: Markkinat edellä (BIZ)
+    label_en: Markets first (BIZ)
+  - id: env
+    label: Ympäristö edellä (ENV)
+    label_en: Environment first (ENV)
+  - id: ppl
+    label: Yhteiskunta edellä (PPL)
+    label_en: Society first (PPL)
+
+# The sectors of the plan's four long-term scenarios (Tables 3, 5, 7 and 9).
+- id: keito_sector
+  label: Pitkän aikavälin ilmastosuunnitelman sektori
+  label_en: Sector of the long-term climate plan
+  categories:
+  - id: domestic_transport_excl_aviation
+    label: Kotimaan liikenne pl. lentoliikenne
+    label_en: Domestic transport excluding aviation
+  - id: machinery
+    label: Työkoneet
+    label_en: Machinery
+  - id: building_heating
+    label: Rakennusten lämmitys
+    label_en: Heating of buildings
+  - id: other_energy
+    label: Muut energiaperäiset
+    label_en: Other energy-related
+  - id: f_gases
+    label: F-kaasut
+    label_en: F-gases
+  - id: other_processes_and_products
+    label: Muut prosessit ja tuotteet
+    label_en: Other processes and products
+  - id: agriculture
+    label: Maatalous
+    label_en: Agriculture
+  - id: waste_treatment
+    label: Jätteiden käsittely
+    label_en: Waste treatment
+  - id: emissions_trading_sector
+    label: Päästökauppasektori
+    label_en: Emissions trading sector
+  - id: technical_sinks
+    label: Tekniset nielut
+    label_en: Technical sinks
+
+- id: land_class
+  label: Maankäyttöluokka
+  label_en: Land use class
+  categories:
+  - id: forest_land
+    label: Metsämaa
+    label_en: Forest land
+  - id: cropland
+    label: Viljelysmaa
+    label_en: Cropland
+  - id: grassland
+    label: Ruohikkoalueet
+    label_en: Grassland
+  - id: wetlands
+    label: Kosteikot
+    label_en: Wetlands
+  - id: settlements
+    label: Rakennetut alueet
+    label_en: Settlements
+  - id: harvested_wood_products
+    label: Puutuotteet
+    label_en: Harvested wood products
 
 - id: stakeholder
   label_fi: Sidosryhmä
@@ -1200,6 +1294,248 @@ nodes:
     - year: 2050
       value: 0
 
+# ///// Scenarios of the long-term climate plan (KEITO) /////
+# The plan's tables keep their own classifications: the four long-term scenarios by the plan's
+# sectors, WEM and WAM by CRF category, land use by land class. They meet only in totals per
+# scenario, so no category is mapped onto another. The keito_scenario parameter picks the
+# scenario that the selected nodes show; the *_by_scenario nodes hold all six. The selected nodes
+# show Statistics Finland's measured values up to maximum_historical_year (2024) and the
+# scenario from 2025, the first scenario year in all the plan's tables.
+
+- id: keito_measured_emissions_excl_lulucf
+  name: Tilastoidut päästöt ilman maankäyttösektoria
+  name_en: Measured emissions excluding the land use sector
+  description: Suomen kasvihuonekaasupäästöt ilman maankäyttösektoria Tilastokeskuksen
+    kasvihuonekaasuinventaarion mukaan.
+  description_en: Finland's greenhouse gas emissions excluding the land use sector, according to
+    Statistics Finland's greenhouse gas inventory.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: Mt/a
+  input_datasets:
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_excl_lulucf
+    # 2025 is preliminary, and from 2025 on the scenarios take over.
+    max_year: 2024
+
+- id: keito_measured_land_use_emissions
+  name: Maankäyttösektorin tilastoidut nettopäästöt
+  name_en: Measured net emissions of the land use sector
+  description: Maankäyttösektorin päästöt ja poistumat yhteensä Tilastokeskuksen
+    kasvihuonekaasuinventaarion mukaan. Negatiivinen arvo on nielu.
+  description_en: Emissions and removals of the land use sector together, according to Statistics
+    Finland's greenhouse gas inventory. A negative value is a sink.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  color: '#2A9D8F'
+  input_datasets:
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_incl_lulucf
+    tags: [incl_lulucf]
+    max_year: 2024
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_excl_lulucf
+    tags: [excl_lulucf]
+    max_year: 2024
+  params:
+  # The table prints totals with and without the land use sector; the sector is the difference.
+  - id: formula
+    value: incl_lulucf - excl_lulucf
+
+- id: keito_lts_emissions
+  name: Pitkän aikavälin skenaarioiden päästöt sektoreittain
+  name_en: Emissions of the long-term scenarios by sector
+  description: Kasvihuonekaasupäästöt ilman maankäyttösektoria pitkän aikavälin
+    ilmastosuunnitelman neljässä skenaariossa (FIN, BIZ, ENV, PPL). Suunnitelman taulukot
+    päättyvät vuoteen 2050; malli pitää vuoden 2050 päästöt ennallaan vuoteen 2055.
+    Vuodet 2005–2020 ovat Tilastokeskuksen inventaariota.
+  description_en: Greenhouse gas emissions excluding the land use sector in the four long-term
+    scenarios of the long-term climate plan (FIN, BIZ, ENV, PPL). The plan's tables end in 2050;
+    the model keeps the 2050 emissions unchanged until 2055. The years 2005–2020 are Statistics
+    Finland's inventory.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: Mt/a
+  input_dimensions: [keito_scenario, keito_sector]
+  output_dimensions: [keito_scenario, keito_sector]
+  input_datasets:
+  - id: vtt/keito/keito_lts_emissions
+    column: emissions
+    # Scenario results start in 2025; earlier years are inventory.
+    forecast_from: 2025
+    # The tables stop at 2050, the land use tables at 2055. Holding 2050 until 2055 is an
+    # assumption of this model, not the plan's; the description says so.
+    extend: true
+
+- id: keito_wem_wam_emissions
+  name: Perus- ja politiikkaskenaarion päästöt luokittain
+  name_en: Emissions of the baseline and policy scenarios by category
+  description: Kasvihuonekaasupäästöt ilman maankäyttösektoria pitkän aikavälin
+    ilmastosuunnitelman perusskenaariossa (WEM) ja politiikkaskenaariossa (WAM),
+    kasvihuonekaasuinventaarion luokittain. Vuodet 2010–2020 ovat Tilastokeskuksen inventaariota.
+  description_en: Greenhouse gas emissions excluding the land use sector in the baseline (WEM) and
+    policy (WAM) scenarios of the long-term climate plan, by greenhouse gas inventory category. The
+    years 2010–2020 are Statistics Finland's inventory.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: Mt/a
+  input_dimensions: [keito_scenario, kaisu3_sector]
+  output_dimensions: [keito_scenario, kaisu3_sector]
+  input_datasets:
+  - id: vtt/keito/keito_wem_wam_emissions
+    column: emissions
+    # Scenario results start in 2025; earlier years are inventory.
+    forecast_from: 2025
+
+- id: keito_land_use_emissions_by_scenario
+  name: Maankäyttösektorin nettopäästöt skenaarioittain
+  name_en: Net emissions of the land use sector by scenario
+  description: Maankäyttösektorin päästöt ja poistumat maankäyttöluokittain pitkän aikavälin
+    ilmastosuunnitelman kaikissa kuudessa skenaariossa. Negatiivinen arvo on nielu. Vuosi 2023 on
+    Tilastokeskuksen inventaariota.
+  description_en: Emissions and removals of the land use sector by land use class in all six
+    scenarios of the long-term climate plan. A negative value is a sink. The year 2023 is
+    Statistics Finland's inventory.
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: Mt/a
+  input_dimensions: [keito_scenario, land_class]
+  output_dimensions: [keito_scenario, land_class]
+  input_datasets:
+  - id: vtt/keito/keito_land_use_emissions
+    column: emissions
+    # Scenario results start in 2025; 2023 is inventory.
+    forecast_from: 2025
+
+- id: keito_emissions_excl_lulucf_by_scenario
+  name: Päästöt ilman maankäyttösektoria skenaarioittain
+  name_en: Emissions excluding the land use sector by scenario
+  description: Kasvihuonekaasupäästöt ilman maankäyttösektoria pitkän aikavälin
+    ilmastosuunnitelman kaikissa kuudessa skenaariossa.
+  description_en: Greenhouse gas emissions excluding the land use sector in all six scenarios of
+    the long-term climate plan.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  input_dimensions: [keito_scenario]
+  output_dimensions: [keito_scenario]
+  input_nodes:
+  - id: keito_lts_emissions
+    tags: [lts]
+  - id: keito_wem_wam_emissions
+    tags: [wem_wam]
+  params:
+  # The two inputs hold different scenarios, so their totals are joined, not added.
+  - id: formula
+    value: coalesce_df(sum_dim(lts, keito_sector), sum_dim(wem_wam, kaisu3_sector))
+
+- id: keito_emissions_excl_lulucf
+  name: Päästöt ilman maankäyttösektoria
+  name_en: Emissions excluding the land use sector
+  description: Kasvihuonekaasupäästöt ilman maankäyttösektoria valitussa pitkän aikavälin
+    ilmastosuunnitelman skenaariossa. Ilmastolain mukaan näiden päästöjen on vähennyttävä vuoden
+    1990 tasosta vähintään 60 % vuoteen 2030, 80 % vuoteen 2040 ja 90 % vuoteen 2050 mennessä,
+    pyrkien 95 %:iin. Vuoden 1990 päästöt olivat Tilastokeskuksen mukaan 72,0 Mt.
+  description_en: Greenhouse gas emissions excluding the land use sector in the selected scenario
+    of the long-term climate plan. Under the Climate Act these emissions must fall from their 1990
+    level by at least 60 % by 2030, 80 % by 2040 and 90 % by 2050, aiming at 95 %. According to
+    Statistics Finland, emissions in 1990 were 72.0 Mt.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  color: '#7B2CBF'
+  is_outcome: true
+  # The Climate Act's limits (section 2) from 1990 emissions without land use, 71.969 Mt
+  # (Statistics Finland table 138v, updated 2026-12-10): 40 %, 20 % and 10 % of it. The plan's
+  # totals include technical sinks, and so does this node.
+  goals:
+  - label: Ilmastolain päästövähennystavoitteet
+    label_en: Climate Act emission reduction targets
+    default: true
+    values:
+    - year: 2030
+      value: 28.79
+    - year: 2040
+      value: 14.39
+    - year: 2050
+      value: 7.2
+  input_nodes:
+  - id: keito_emissions_excl_lulucf_by_scenario
+    tags: [emissions]
+  - id: keito_measured_emissions_excl_lulucf
+    tags: [measured]
+  params:
+  # Measured years first; the scenario fills the years after them.
+  - id: formula
+    value: coalesce_df(measured, select_category(emissions, keito_scenario=keito_scenario))
+
+- id: keito_land_use_emissions
+  name: Maankäyttösektorin nettopäästöt
+  name_en: Net emissions of the land use sector
+  description: Maankäyttösektorin päästöt ja poistumat maankäyttöluokittain valitussa pitkän
+    aikavälin ilmastosuunnitelman skenaariossa vuodesta 2025 alkaen. Negatiivinen arvo on nielu.
+  description_en: Emissions and removals of the land use sector by land use class in the selected
+    scenario of the long-term climate plan, from 2025 on. A negative value is a sink.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  color: '#2A9D8F'
+  input_dimensions: [land_class]
+  output_dimensions: [land_class]
+  input_nodes:
+  - id: keito_land_use_emissions_by_scenario
+    tags: [emissions]
+  params:
+  # Up to 2024 keito_measured_land_use_emissions has the measured values, without land classes.
+  - id: formula
+    value: from_year(select_category(emissions, keito_scenario=keito_scenario), 2025)
+
+- id: keito_net_emissions
+  name: Nettopäästöt pitkän aikavälin ilmastosuunnitelmassa
+  name_en: Net emissions in the long-term climate plan
+  description: Suomen nettopäästöt, eli päästöt ja maankäyttösektorin poistumat yhteensä, valitussa
+    pitkän aikavälin ilmastosuunnitelman skenaariossa. Ilmastolain mukaan nettopäästöjen on oltava
+    enintään nolla viimeistään vuonna 2035. Korkein hallinto-oikeus kumosi suunnitelman
+    17.12.2026 (KHO:2026:104) muun muassa siksi, että vain yksi sen skenaarioista saavuttaa
+    tavoitteen.
+  description_en: Finland's net emissions, that is emissions and the removals of the land use
+    sector together, in the selected scenario of the long-term climate plan. Under the Climate Act
+    net emissions must be at most zero by 2035. The Supreme Administrative Court annulled the plan on
+    17 December 2026 (KHO:2026:104), in part because only one of its scenarios reaches that
+    target.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  is_outcome: true
+  input_nodes:
+  - id: keito_emissions_excl_lulucf
+    tags: [emissions]
+  - id: keito_land_use_emissions
+    tags: [land_use]
+  - id: keito_measured_land_use_emissions
+    tags: [measured_land_use]
+  params:
+  # The two land use inputs cover different years (measured to 2024, scenario from 2025), and
+  # every year 1990-2055 has one of them, so adding them invents no zeros.
+  - id: formula
+    value: emissions + measured_land_use + sum_dim(land_use, land_class)
+  goals:
+  - label: Ilmastolain hiilineutraaliustavoite 2035
+    label_en: Climate Act carbon neutrality target 2035
+    default: true
+    values:
+    - year: 2035
+      value: 0
+  visualizations:
+  - kind: node
+    label: Nettopäästöt pitkän aikavälin ilmastosuunnitelman skenaarioissa
+    label_en: Net emissions in the scenarios of the long-term climate plan
+    node_id: keito_net_emissions
+    desired_outcome: decreasing
+    scenarios: [baseline, kaisu_wam, keito_fin, keito_biz, keito_env, keito_ppl]
+    dimensions: []
+
 actions:
 
 - id: set_forest_emission_goal
@@ -1615,14 +1951,35 @@ pages:
   outcome_node: net_emissions
   lead_title: Suomen päästöskenaariot
   lead_title_en: Finnish emission scenarios
-  lead_paragraph: Suomen päästöskenaariot Orpon hallituksen energia- ja 
+  lead_paragraph: Suomen päästöskenaariot Orpon hallituksen energia- ja
     ilmastostrategialuonnoksen (4.7.2025) mukaan.
+
+- id: pitkan-aikavalin-ilmastosuunnitelma
+  name: Pitkän aikavälin ilmastosuunnitelma
+  name_en: Long-term climate plan
+  path: /pitkan-aikavalin-ilmastosuunnitelma
+  type: emission
+  outcome_node: keito_net_emissions
+  lead_title: Pitkän aikavälin ilmastosuunnitelman skenaariot
+  lead_title_en: Scenarios of the long-term climate plan
+  lead_paragraph: Valtioneuvoston pitkän aikavälin ilmastosuunnitelman (TEM 2026:6) kuusi
+    skenaariota ja ilmastolain tavoite nettopäästöjen nollasta vuonna 2035. Korkein
+    hallinto-oikeus kumosi suunnitelman 17.12.2026 (KHO:2026:104). Valitse skenaario
+    skenaariovalikosta.
+  lead_paragraph_en: The six scenarios of the Government's long-term climate plan (TEM 2026:6) and
+    the Climate Act's target of zero net emissions by 2035. The Supreme Administrative Court
+    annulled the plan on 17 December 2026 (KHO:2026:104). Choose a scenario from the scenario menu.
+  show_in_menus: true
+  show_in_footer: true
 
 scenarios:
 - id: baseline
   name: Kaisu3-trendi (WEM)
   name_en: Kaisu3 trend (WEM)
   all_actions_enabled: false
+  params:
+  - id: keito_scenario
+    value: wem
 
 - id: default
   default: true
@@ -1672,6 +2029,8 @@ scenarios:
   name: Kaisu3 lisätoimin (WAM)
   name_en: Kaisu3 with additional measures (WAM)
   params:
+  - id: keito_scenario
+    value: wam
   # GOVERNMENT Energy and climate strategy
   - id: negative_emission_actions.enabled
     value: false
@@ -1710,3 +2069,37 @@ scenarios:
     value: true
   - id: waste_management_emissions_wam.enabled
     value: true
+
+# The four long-term scenarios of the long-term climate plan. They differ only in the keito_*
+# nodes; the plan gives no measures, so the national model's actions stay off, as in baseline.
+- id: keito_fin
+  name: Pitkän aikavälin ilmastosuunnitelma, Suomi edellä (FIN)
+  name_en: Long-term climate plan, Finland first (FIN)
+  all_actions_enabled: false
+  params:
+  - id: keito_scenario
+    value: fin
+
+- id: keito_biz
+  name: Pitkän aikavälin ilmastosuunnitelma, Markkinat edellä (BIZ)
+  name_en: Long-term climate plan, Markets first (BIZ)
+  all_actions_enabled: false
+  params:
+  - id: keito_scenario
+    value: biz
+
+- id: keito_env
+  name: Pitkän aikavälin ilmastosuunnitelma, Ympäristö edellä (ENV)
+  name_en: Long-term climate plan, Environment first (ENV)
+  all_actions_enabled: false
+  params:
+  - id: keito_scenario
+    value: env
+
+- id: keito_ppl
+  name: Pitkän aikavälin ilmastosuunnitelma, Yhteiskunta edellä (PPL)
+  name_en: Long-term climate plan, Society first (PPL)
+  all_actions_enabled: false
+  params:
+  - id: keito_scenario
+    value: ppl
