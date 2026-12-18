@@ -13,6 +13,7 @@ from nodes.instance_graph import (
     InstanceGraph,
     build_instance_graph,
     complete_binding_dataset_catalog,
+    mark_unpersisted_datasets_external,
 )
 from nodes.instance_serialization import (
     SNAPSHOT_SCHEMA_VERSION,
@@ -167,10 +168,7 @@ def _build_graph(
     catalog_snapshot = build_instance_snapshot(config)
     mirror_datasets = tuple(catalog_snapshot.all_datasets())
     mirror_ids = {dataset.id for dataset in mirror_datasets}
-    declared = [
-        dataset if dataset.id in mirror_ids else dataset.model_copy(update={'is_external_placeholder': True})
-        for dataset in snapshot.all_datasets()
-    ]
+    declared = mark_unpersisted_datasets_external(snapshot.all_datasets(), mirror_ids)
     catalog = complete_binding_dataset_catalog(snapshot, declared or list(mirror_datasets), fallback=mirror_datasets)
     # Datasets a node owns stay on the node; the instance catalog takes the rest.
     node_owned = {dataset.id for node in snapshot.nodes for dataset in node.datasets}

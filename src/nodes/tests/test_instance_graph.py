@@ -438,6 +438,55 @@ def test_yaml_graph_completes_datasets_the_mirror_does_not_hold() -> None:
     assert {binding.external_metric_id for binding in bindings} == {'emissions', 'Value'}
 
 
+def test_yaml_loader_graph_treats_declared_datasets_as_dvc_sources(tmp_path: Path) -> None:
+    """
+    A `datasets:` entry in YAML has a parser-invented UUID, so it is no database row.
+
+    The graph the loader builds (which `test_instance` validates) must mark it external, as
+    `get_instance_graph()` does, or shape validation looks the UUID up in the database and fails.
+    """
+    from nodes.instance_loader import InstanceLoader
+
+    yaml_path = tmp_path / 'test.yaml'
+    yaml_path.write_text(
+        """
+id: declared-datasets
+default_language: en
+name: Declared datasets
+owner: Owner
+target_year: 2030
+reference_year: 2020
+minimum_historical_year: 2020
+maximum_historical_year: 2020
+dataset_repo:
+  url: https://example.invalid/repo.git
+datasets:
+- id: module/declared
+  name_en: Declared
+  is_editable: true
+  metrics:
+  - id: emissions
+    label_en: Emissions
+nodes:
+- id: reader
+  name: Reader
+  type: simple.AdditiveNode2
+  quantity: emissions
+  unit: t/a
+  input_datasets:
+  - id: module/declared
+    column: emissions
+""".lstrip()
+    )
+
+    graph = InstanceLoader.from_yaml(yaml_path).context.instance_graph
+
+    assert graph is not None
+    (dataset,) = (dataset for dataset in graph.datasets if dataset.identifier == 'module/declared')
+    assert dataset.is_external_placeholder
+    assert dataset.is_editable
+
+
 def test_graph_cache_key_changes_when_instance_becomes_template() -> None:
     config = _database_config()
     before = resolve_instance_source(config, PreferredInstanceSource.DRAFT)
