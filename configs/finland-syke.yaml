@@ -3,14 +3,14 @@ default_language: fi
 supported_languages: [en]
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 7e77eeda7cfa6dbd633c7f5abdad96c55bb0de7b
+  commit: c466a588f692187b5231ce07f30e100035815d09
 name: Suomen energia- ja ilmastostrategia 2025
 name_en: Finnish energy and climate strategy 2025
 owner: Kausal Oy
 owner_en: Kausal Ltd
 theme_identifier: default
 emission_unit: Mt/a
-target_year: 2035
+target_year: 2050
 reference_year: 1990
 minimum_historical_year: 1990
 maximum_historical_year: 2024
@@ -692,16 +692,18 @@ nodes:
 
 # WEM TREND NODES
 
-- id: electricity_trend_wem
-  name: Kulutussähkön WEM-trendi
-  name_en: Electricity consumption WEM trend
-  type: generic.DatasetReduceNode
+# KAISU3 baseline (WEM) emissions by sector. The trend nodes below use only their change relative
+# to 2024: ALas, the measured history, draws the sector boundaries differently (industry 2024: ALas
+# 5.9 Mt, KAISU3 10.8 Mt), so the KAISU3 levels would make the sectors jump in 2025 (README T9).
+- id: kaisu3_wem_electricity_and_heating
+  name: Sähkö ja lämpö KAISU3-perusskenaariossa
+  name_en: Electricity and heating in the KAISU3 baseline scenario
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt/a
-  group: wem_actions
+  # KAISU3 gives kulutussahko and lammitys identical values in every year (README F12), so one node serves both.
   input_datasets:
   - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
     column: kulutussahko
     forecast_from: 2025
     filters:
@@ -709,45 +711,15 @@ nodes:
       value: wem
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: electricity_emissions_historical
-    tags: [historical]
-  output_nodes:
-  - id: consumer_electricity_emissions
 
-- id: heating_trend_wem
-  name: Lämmityksen WEM-trendi
-  name_en: Heating WEM trend
-  type: generic.DatasetReduceNode
+- id: kaisu3_wem_industry
+  name: Teollisuus KAISU3-perusskenaariossa
+  name_en: Industry in the KAISU3 baseline scenario
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt/a
-  group: wem_actions
   input_datasets:
   - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
-    column: lammitys
-    forecast_from: 2025
-    filters:
-    - column: scenario
-      value: wem
-    - dimension: kaisu3_sector
-      flatten: true
-  input_nodes:
-  - id: heating_emissions_historical
-    tags: [historical]
-  output_nodes:
-  - id: building_heating_emissions
-
-- id: industrial_trend_wem
-  name: Teollisuuden WEM-trendi
-  name_en: Industrial WEM trend
-  type: generic.DatasetReduceNode
-  quantity: emissions
-  unit: Mt/a
-  group: wem_actions
-  input_datasets:
-  - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
     column: teollisuus
     forecast_from: 2025
     filters:
@@ -755,22 +727,15 @@ nodes:
       value: wem
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: industrial_emissions_historical
-    tags: [historical]
-  output_nodes:
-  - id: industry_emissions
 
-- id: transport_trend_wem
-  name: Liikenteen WEM-trendi
-  name_en: Transport WEM trend
-  type: generic.DatasetReduceNode
+- id: kaisu3_wem_transport
+  name: Liikenne KAISU3-perusskenaariossa
+  name_en: Transport in the KAISU3 baseline scenario
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt/a
-  group: wem_actions
   input_datasets:
   - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
     column: liikenne
     forecast_from: 2025
     filters:
@@ -778,22 +743,15 @@ nodes:
       value: wem
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: transport_emissions_historical
-    tags: [historical]
-  output_nodes:
-  - id: transport_emissions
 
-- id: f_gas_trend_wem
-  name: F-kaasujen WEM-trendi
-  name_en: F-gas WEM trend
-  type: generic.DatasetReduceNode
+- id: kaisu3_wem_f_gases
+  name: F-kaasut KAISU3-perusskenaariossa
+  name_en: F-gases in the KAISU3 baseline scenario
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt/a
-  group: wem_actions
   input_datasets:
   - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
     column: f_kaasut
     forecast_from: 2025
     filters:
@@ -801,22 +759,15 @@ nodes:
       value: wem
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: f_gas_emissions_historical
-    tags: [historical]
-  output_nodes:
-  - id: f_gases_emissions
 
-- id: agriculture_trend_wem
-  name: Maatalouden WEM-trendi
-  name_en: Agricultural WEM trend
-  type: generic.DatasetReduceNode
+- id: kaisu3_wem_agriculture
+  name: Maatalous KAISU3-perusskenaariossa
+  name_en: Agriculture in the KAISU3 baseline scenario
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt/a
-  group: wem_actions
   input_datasets:
   - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
     column: maatalous
     forecast_from: 2025
     filters:
@@ -824,22 +775,15 @@ nodes:
       value: wem
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: agriculture_emissions_historical
-    tags: [historical]
-  output_nodes:
-  - id: agriculture_emissions
 
-- id: waste_management_trend_wem
-  name: Jätteiden käsittelyn WEM-trendi
-  name_en: Waste treatment WEM trend
-  type: generic.DatasetReduceNode
+- id: kaisu3_wem_waste_treatment
+  name: Jätteiden käsittely KAISU3-perusskenaariossa
+  name_en: Waste treatment in the KAISU3 baseline scenario
+  type: simple.AdditiveNode2
   quantity: emissions
   unit: Mt/a
-  group: wem_actions
   input_datasets:
   - id: vtt/kaisu3/kaisu3_scenario_emissions
-    tags: [goal]
     column: jatteiden_kasittely
     forecast_from: 2025
     filters:
@@ -847,29 +791,177 @@ nodes:
       value: wem
     - dimension: kaisu3_sector
       flatten: true
+
+- id: electricity_trend_wem
+  name: Kulutussähkön WEM-trendi
+  name_en: Electricity consumption WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
+  input_nodes:
+  - id: electricity_emissions_historical
+    tags: [historical]
+  - id: kaisu3_wem_electricity_and_heating
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
+  output_nodes:
+  - id: consumer_electricity_emissions
+
+- id: heating_trend_wem
+  name: Lämmityksen WEM-trendi
+  name_en: Heating WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
+  input_nodes:
+  - id: heating_emissions_historical
+    tags: [historical]
+  - id: kaisu3_wem_electricity_and_heating
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
+  output_nodes:
+  - id: building_heating_emissions
+
+- id: industrial_trend_wem
+  name: Teollisuuden WEM-trendi
+  name_en: Industrial WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
+  input_nodes:
+  - id: industrial_emissions_historical
+    tags: [historical]
+  - id: kaisu3_wem_industry
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
+  output_nodes:
+  - id: industry_emissions
+
+- id: transport_trend_wem
+  name: Liikenteen WEM-trendi
+  name_en: Transport WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
+  input_nodes:
+  - id: transport_emissions_historical
+    tags: [historical]
+  - id: kaisu3_wem_transport
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
+  output_nodes:
+  - id: transport_emissions
+
+- id: f_gas_trend_wem
+  name: F-kaasujen WEM-trendi
+  name_en: F-gas WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
+  input_nodes:
+  - id: f_gas_emissions_historical
+    tags: [historical]
+  - id: kaisu3_wem_f_gases
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
+  output_nodes:
+  - id: f_gases_emissions
+
+- id: agriculture_trend_wem
+  name: Maatalouden WEM-trendi
+  name_en: Agricultural WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
+  input_nodes:
+  - id: agriculture_emissions_historical
+    tags: [historical]
+  - id: kaisu3_wem_agriculture
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
+  output_nodes:
+  - id: agriculture_emissions
+
+- id: waste_management_trend_wem
+  name: Jätteiden käsittelyn WEM-trendi
+  name_en: Waste treatment WEM trend
+  description: Kehitys mitatusta vuodesta 2024 eteenpäin samassa suhteessa kuin KAISU3-perusskenaariossa.
+  description_en: The change from the measured year 2024 onwards, in the same proportion as in the
+    KAISU3 baseline scenario.
+  type: formula.FormulaNode
+  quantity: emissions
+  unit: Mt/a
+  group: wem_actions
   input_nodes:
   - id: waste_management_emissions_historical
     tags: [historical]
+  - id: kaisu3_wem_waste_treatment
+    tags: [ratio_to_max_hist_year, kaisu3]
+  params:
+  - id: formula
+    value: historical * (kaisu3 - 1)
   output_nodes:
   - id: waste_treatment_emissions
-
-# Emissions from Fig 4 in energy and climate strategy
 
 - id: forests_and_wood_products_historical
   name: Metsämaa ja puutuotteet, historiallinen
   name_en: Forestland and wood products, historical
-  type: generic.GenericNode
+  description: Metsämaan ja puutuotteiden päästöt ja poistumat yhteensä Tilastokeskuksen
+    kasvihuonekaasuinventaarion mukaan. Negatiivinen arvo on nielu.
+  description_en: Emissions and removals of forest land and harvested wood products together,
+    according to Statistics Finland's greenhouse gas inventory. A negative value is a sink.
+  type: formula.FormulaNode
   quantity: emissions
   unit: Mt/a
+  # Measured values only: carbon_emissions_in_forest_soil uses this node for history alone.
   input_datasets:
-  - id: vtt/kaisu3/kaisu3_scenario_emissions
-    column: metsamaa_ja_puutuotteet
-    forecast_from: 2025
-    filters:
-    - column: scenario
-      value: wem
-    - dimension: kaisu3_sector
-      flatten: true
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_forest_land
+    tags: [forest_land]
+    max_year: 2024
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_harvested_wood_products
+    tags: [wood_products]
+    max_year: 2024
+  params:
+  - id: formula
+    value: forest_land + wood_products
 
 - id: forests_and_wood_products
   name: Metsämaa ja puutuotteet
@@ -901,19 +993,44 @@ nodes:
 - id: other_lulucf
   name: Muu maankäyttö (LULUCF)
   name_en: Other land use (LULUCF)
-  type: generic.GenericNode
+  description: Maankäyttösektorin päästöt ja poistumat muualla kuin metsämaalla ja puutuotteissa.
+    Vuoteen 2024 Tilastokeskuksen kasvihuonekaasuinventaario, sen jälkeen KAISU3-perusskenaario
+    (WEM).
+  description_en: Emissions and removals of the land use sector other than forest land and
+    harvested wood products. Statistics Finland's greenhouse gas inventory up to 2024, the KAISU3
+    baseline scenario (WEM) after that.
+  type: formula.FormulaNode
   quantity: emissions
   unit: Mt/a
   group: wem_actions
   input_datasets:
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_lulucf
+    tags: [lulucf]
+    max_year: 2024
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_forest_land
+    tags: [forest_land]
+    max_year: 2024
+  - id: statfi/khki/greenhouse_gas_emission_totals
+    column: emissions_harvested_wood_products
+    tags: [wood_products]
+    max_year: 2024
   - id: vtt/kaisu3/kaisu3_scenario_emissions
     column: muu_lulucf
+    tags: [kaisu3]
     forecast_from: 2025
+    # KAISU3 ends in 2040; the earlier GenericNode held 2040 until 2055, and so does this.
+    extend: true
     filters:
     - column: scenario
       value: wem
     - dimension: kaisu3_sector
       flatten: true
+  params:
+  # Measured years first; the KAISU3 projection fills the years after them.
+  - id: formula
+    value: coalesce_df(lulucf - forest_land - wood_products, kaisu3)
   output_nodes:
   - id: net_emissions
 
@@ -1034,15 +1151,18 @@ nodes:
   quantity: emissions
   unit: Mt/a
   input_nodes:
+  # The residual of the inventory: measured forest emissions minus wood use emissions and gross
+  # capture, held after the last measured year. forests_and_wood_products adds the last two back,
+  # so it equals the inventory in measured years.
   - id: forests_and_wood_products_historical
-    tags: [bring_to_maximum_historical_year, arithmetic_inverse, inventory_only]
-  - id: wood_use_emissions
     tags: [bring_to_maximum_historical_year, inventory_only]
+  - id: wood_use_emissions
+    tags: [bring_to_maximum_historical_year, arithmetic_inverse, inventory_only]
     from_dimensions:
     - id: economic_sector
       flatten: true
   - id: gross_carbon_capture_in_forest
-    tags: [bring_to_maximum_historical_year, inventory_only]
+    tags: [bring_to_maximum_historical_year, arithmetic_inverse, inventory_only]
   params:
     operations: add,extend_values
 
@@ -1577,6 +1697,8 @@ actions:
     tags: [goal]
     column: kulutussahko
     forecast_from: 2025
+    # The impact starts in the first forecast year; measured years stay as measured.
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
@@ -1598,6 +1720,7 @@ actions:
     tags: [goal]
     column: lammitys
     forecast_from: 2025
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
@@ -1619,6 +1742,7 @@ actions:
     tags: [goal]
     column: teollisuus
     forecast_from: 2025
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
@@ -1640,6 +1764,7 @@ actions:
     tags: [goal]
     column: liikenne
     forecast_from: 2025
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
@@ -1661,6 +1786,7 @@ actions:
     tags: [goal]
     column: f_kaasut
     forecast_from: 2025
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
@@ -1682,6 +1808,7 @@ actions:
     tags: [goal]
     column: maatalous
     forecast_from: 2025
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
@@ -1703,6 +1830,7 @@ actions:
     tags: [goal]
     column: jatteiden_kasittely
     forecast_from: 2025
+    min_year: 2025
     filters:
     - column: scenario
       value: wam_impakti
