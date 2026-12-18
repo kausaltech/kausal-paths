@@ -30,6 +30,7 @@ from django.db.models.functions import Cast, JSONObject
 from django.db.models.manager import Manager
 from django.http import HttpRequest
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.translation import get_language, gettext, gettext_lazy as _, override
 from modelcluster.models import ClusterableModel
 from modeltrans.fields import TranslationField
@@ -145,7 +146,7 @@ if TYPE_CHECKING:
     from nodes.node import Node
     from nodes.snapshot_base import ModelSnapshot
     from pages.config import OutcomePage as OutcomePageConfig
-    from pages.models import ActionListPage, InstanceSiteContent
+    from pages.models import ActionListPage, InstanceSiteContent, OutcomePage
     from users.models import User
 
     from .instance import Instance
@@ -2103,8 +2104,9 @@ class InstanceConfig(
                 if slug == 'home':
                     continue
 
-                page = cast('OutcomePage', home_page.get_children().filter(slug=slug).first())
-                if page is not None:
+                existing = home_page.get_children().filter(slug=slug).first()
+                if existing is not None:
+                    self._fill_page_lead_texts(cast('OutcomePage', existing.specific), page_config)
                     continue
 
                 assert page_config.outcome_node is not None
@@ -2117,10 +2119,42 @@ class InstanceConfig(
                         outcome_node=outcome_nodes[page_config.outcome_node],
                         show_in_menus=page_config.show_in_menus,
                         show_in_footer=page_config.show_in_footer,
+                        **self._page_lead_texts(page_config),
                     )
                 )
 
         return home_page
+
+    @staticmethod
+    def _page_lead_texts(page_config: OutcomePageConfig) -> dict[str, str]:
+        """Give a configured page's lead title and paragraph in the active language, as page fields."""
+        texts: dict[str, str] = {}
+        if page_config.lead_title is not None:
+            texts['lead_title'] = str(page_config.lead_title)
+        if page_config.lead_paragraph is not None:
+            texts['lead_paragraph'] = f'<p>{escape(str(page_config.lead_paragraph))}</p>'
+        return texts
+
+    def _fill_page_lead_texts(self, page: OutcomePage, page_config: OutcomePageConfig) -> None:
+        """
+        Fill an existing page's empty lead texts from its configuration.
+
+        Only empty fields are filled, so text written in the admin is kept. The change is
+        published as a revision, because the admin editor loads the latest revision and would
+        otherwise bring the empty fields back. A page with unpublished changes is left alone:
+        publishing would discard them.
+        """
+        missing = {field: text for field, text in self._page_lead_texts(page_config).items() if not getattr(page, field)}
+        if not missing:
+            return
+        if page.has_unpublished_changes:
+            self.log.warning('Page %s has unpublished changes; its lead texts were not filled from the configuration' % page.slug)
+            return
+        for field, text in missing.items():
+            setattr(page, field, text)
+        revision = page.save_revision()
+        if page.live:
+            revision.publish()
 
     def create_default_content(self):
         root_page = self._create_default_pages()
