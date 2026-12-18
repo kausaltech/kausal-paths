@@ -1246,9 +1246,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: electricity_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: consumer_electricity_emissions
 
@@ -1270,9 +1267,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: heating_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: building_heating_emissions
 
@@ -1294,9 +1288,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: industrial_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: industry_emissions
 
@@ -1318,9 +1309,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: transport_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: transport_emissions
 
@@ -1342,9 +1330,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: f_gas_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: f_gases_emissions
 
@@ -1366,9 +1351,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: agriculture_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: agriculture_emissions
 
@@ -1390,9 +1372,6 @@ actions:
       value: wam_impakti
     - dimension: kaisu3_sector
       flatten: true
-  input_nodes:
-  - id: waste_management_emissions_historical
-    tags: [historical]
   output_nodes:
   - id: waste_treatment_emissions
 
