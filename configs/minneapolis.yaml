@@ -3,7 +3,7 @@ default_language: en
 supported_languages: []
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 79fcc3d729f9481a62008c1b89aff84de64f696e
+  commit: cbba8d1e71669c4a0f56417fe802b5fd3d2c7d71
   dvc_remote: kausal-s3
 name: Minneapolis Greenhouse Gas Emissions
 owner: City of Minneapolis
@@ -133,8 +133,8 @@ nodes:
     filters:
     - column: ghg
 
-- id: electricity_emission_factors
-  name: Electricity Emission Factors
+- id: utility_electricity_emission_factors
+  name: Utility Electricity Emission Factors
   type: simple.AdditiveNode
   quantity: emission_factor
   unit: t_co2e/MWh
@@ -146,6 +146,30 @@ nodes:
     dropna: true
     filters:
     - column: sector
+
+- id: renewable_electricity_share
+  name: Renewable Electricity Share
+  type: simple.AdditiveNode
+  quantity: fraction
+  unit: '%'
+  input_dimensions: []
+  output_dimensions: []
+  historical_values: [[2006, 0], [2024, 0]]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: electricity_emission_factors
+  name: Electricity Emission Factors
+  type: simple.MultiplicativeNode
+  quantity: emission_factor
+  unit: t_co2e/MWh
+  input_dimensions: [ghg, energy_carrier]
+  output_dimensions: [ghg, energy_carrier]
+  input_nodes:
+  - id: utility_electricity_emission_factors
+    tags: [non_additive]
+  - id: renewable_electricity_share
+    tags: [non_additive, complement]
+    to_dimensions: []
 
 - id: electricity_emissions
   name: Electricity Emissions
@@ -661,27 +685,29 @@ actions:
     - column: sector
     - column: vehicle_type
   output_nodes:
-  - id: electricity_emission_factors
+  - id: utility_electricity_emission_factors
 
 - id: renewable_electricity_2030
   name: Minneapolis community-wide electricity is 100% renewable by 2030
   type: simple.AdditiveAction
   group: electricity
-  quantity: emission_factor
-  unit: t_co2e/MWh
-  input_dimensions: [ghg, energy_carrier]
-  output_dimensions: [ghg, energy_carrier]
+  quantity: fraction
+  unit: '%'
+  input_dimensions: []
+  output_dimensions: []
   input_datasets:
   - id: minneapolis/actions
-    column: emission_factor
+    column: fraction
     forecast_from: 2025
     filters:
     - column: action
       value: renewable_electricity_2030
+    - column: energy_carrier
     - column: sector
+    - column: ghg
     - column: vehicle_type
   output_nodes:
-  - id: electricity_emission_factors
+  - id: renewable_electricity_share
 
 # ----- Fossil Gas
 - id: cordia_district_energy
