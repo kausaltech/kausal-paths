@@ -686,6 +686,31 @@ class InstanceGraph(FrozenGraphModel):
         return graph
 
     @cached_property
+    def uncertain_node_ids(self) -> frozenset[UUID]:
+        """
+        Return the nodes whose output may be uncertain: those reading a metric declared uncertain, and all downstream.
+
+        Worked out from declarations, without reading data, so that a Monte Carlo run knows
+        before computing which nodes need sample columns. A node is listed even when the
+        data points it reads have no distribution yet; see `docs/plans/monte-carlo-uncertainty.md` §7.
+        Uncertain parameters are not declared yet and so do not count.
+        """
+        import networkx as nx
+
+        sources: set[UUID] = set()
+        for binding in self.bindings:
+            if not isinstance(binding, DatasetBindingDef) or binding.metric_uuid is None:
+                continue
+            node_id = binding.port_ref.node_uuid
+            metric = self.metric_by_id.get(binding.metric_uuid)
+            if node_id is not None and node_id in self.node_by_id and metric is not None and metric.uncertain:
+                sources.add(node_id)
+        reached = set(sources)
+        for node_id in sources:
+            reached |= nx.descendants(self.nx_graph, node_id)
+        return frozenset(reached)
+
+    @cached_property
     def topological_order(self) -> tuple[UUID, ...]:
         import networkx as nx
 

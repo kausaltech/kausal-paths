@@ -116,6 +116,14 @@ class DatasetMetricMeta(FrozenGraphModel):
     validation_rules: tuple[ValidationRuleMeta, ...] = ()
     quality_of: DatasetMetricRef | None = None
     """The metric whose grades this metric holds, as scores; see `frameworks.evidence.QUALITY_OF_SPEC_KEY`."""
+    # Left out when false, so content hashes from before it was recorded hold.
+    uncertain: bool = Field(default=False, exclude_if=lambda value: not value)
+    """
+    Whether the metric's data points may carry a probability distribution.
+
+    Declared, so that the graph knows which nodes are uncertain without reading data; see
+    `docs/plans/monte-carlo-uncertainty.md` §7.
+    """
     # Left out when empty, so content hashes from before it was recorded hold.
     absent_key_columns: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     """

@@ -467,6 +467,50 @@ Nothing in the runtime imports these modules. Their tests are in
 
 Open before any of this is used:
 
-- Step 2 (declared uncertainty, propagated in `InstanceGraph`) is not started. It is what
-  connects the drafts to datasets.
 - `sum_samples` treats a null row as zero but does not support a null inside a vector.
+
+### Step 2: declared uncertainty and storage (2026-12-21)
+
+- **A metric declares it may be uncertain.** `uncertain: true` on a metric of a module's
+  `datasets:` entry is parsed into `DatasetMetricMeta.uncertain` and written by
+  `sync_instance_to_db` to `DatasetMetric.spec['uncertain']` (`DatasetMetricSpec.uncertain`).
+  As for validation rules, the module is authoritative: removing the declaration removes the
+  flag, but is refused while any data point of the metric has a distribution. The catalogue
+  reads the flag back, and an export and import carries it. `DatasetMetricMeta` leaves the
+  field out of its dump when it is false, so existing content hashes hold.
+- **A data point's distribution** is a row of `DataPointDistribution` (in the Paths datasets
+  app, table `paths_datasets_datapointdistribution`), one-to-one with the data point, holding
+  the distribution as `DistributionAdapter` dumps it. It is a side table rather than a column
+  on `DataPoint` because `DataPoint` is in `kausal_common` and shared with Watch;
+  `DataPointEvidence` was placed the same way for the same reason. The point's `value` is the
+  expectation: `datasets.distributions.set_data_point_distribution` writes both together and
+  refuses a metric not declared uncertain. Removing a distribution keeps the value.
+- **Snapshots** (`DataPointSnapshot.distribution`) carry the distribution, so it is in dataset
+  revisions, exports, imports and copies. The field is left out of the dump when absent, so
+  a dataset without distributions hashes as before. An import refuses a distribution on a
+  metric that the target does not declare uncertain rather than dropping it.
+- **`InstanceGraph.uncertain_node_ids`**: the nodes bound to a declared-uncertain metric and
+  everything downstream of them, from declarations only. Uncertain parameters are not
+  declared anywhere yet and do not count.
+- `nodes.uncertainty.distributions` now imports scipy inside the three functions that need it,
+  because the model module imports it and `scipy.stats` takes about 0.9 s to import.
+
+Tests: `src/datasets/tests/test_data_point_distribution.py` (value derived from the
+distribution, refusal on an undeclared metric, catalogue, hash stability, snapshot round
+trip, the sync rule), one test each in `test_instance_parser.py` and `test_instance_graph.py`.
+
+Not done in step 2:
+
+- **The `iteration` special cases and the `'median'` category are still there.** They belong
+  to the old text sampler (`DatasetSampler`), which two YAML instances still switch on with
+  `sample_size`. Removing them now would change those instances' outputs with nothing to
+  replace the sampler, so they go when step 3's sampling replaces it.
+- **Nothing reads distributions at run time yet.** The runtime uses `value`, the expectation,
+  which is right for the deterministic mode. Sampling them is step 3.
+- **No editor or API writes them.** Only `set_data_point_distribution` and the snapshot import
+  create rows. Before an editor does, the other ways a value is written (the GraphQL editor
+  mutations, the REST API, the data-entry form) must refuse to change the value of a point
+  that has a distribution, or the value and the expectation can drift apart.
+- **DVC format.** A DVC dataset cannot carry distributions yet. The natural format is a
+  companion string column per uncertain metric, `<metric>__dist`, holding the JSON dump,
+  in the way qualifiers use `__qual`; `load_dvc_dataset` would turn it into rows.

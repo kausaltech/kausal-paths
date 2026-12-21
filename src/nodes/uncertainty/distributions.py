@@ -31,7 +31,6 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, TypeAdapter, f
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import stats
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,9 +41,32 @@ type Samples = NDArray[np.float64]
 Z_95 = 1.959963984540054
 
 
+# scipy is imported inside the three functions below, on first use, rather than at the top:
+# `scipy.stats` takes about 0.9 s to import (`scipy.special` 0.2 s), and this module is imported
+# by a Django model, so a top-level import would slow every process start.
+
+
+def _norm_ppf(u: Samples) -> Samples:
+    from scipy.special import ndtri
+
+    return np.asarray(ndtri(u), dtype=np.float64)
+
+
+def _beta_ppf(u: Samples, a: float, b: float) -> Samples:
+    from scipy.special import betaincinv
+
+    return np.asarray(betaincinv(a, b, u), dtype=np.float64)
+
+
+def _poisson_ppf(u: Samples, lam: float) -> Samples:
+    from scipy.stats import poisson
+
+    return np.asarray(poisson.ppf(u, lam), dtype=np.float64)
+
+
 def _z(level: float) -> float:
     """Return the z value of a central interval holding ``level`` of a normal distribution."""
-    return float(stats.norm.ppf((1 + level) / 2))
+    return float(_norm_ppf(np.array([(1 + level) / 2]))[0])
 
 
 class BaseDistribution(BaseModel, ABC):
@@ -98,7 +120,7 @@ class Normal(BaseDistribution):
     sd: PositiveFloat
 
     def ppf(self, u: Samples) -> Samples:
-        return self.mean + self.sd * stats.norm.ppf(u)
+        return self.mean + self.sd * _norm_ppf(u)
 
     @property
     def expectation(self) -> float:
@@ -115,7 +137,7 @@ class NormalRange(_Range):
         return (self.high - self.low) / 2 / _z(self.level)
 
     def ppf(self, u: Samples) -> Samples:
-        return self.expectation + self.sd * stats.norm.ppf(u)
+        return self.expectation + self.sd * _norm_ppf(u)
 
     @property
     def expectation(self) -> float:
@@ -135,7 +157,7 @@ class LogNormal(BaseDistribution):
 
     def ppf(self, u: Samples) -> Samples:
         mu, sigma = self._log_params()
-        return np.exp(mu + sigma * stats.norm.ppf(u))
+        return np.exp(mu + sigma * _norm_ppf(u))
 
     @property
     def expectation(self) -> float:
@@ -161,7 +183,7 @@ class LogNormalRange(_Range):
 
     def ppf(self, u: Samples) -> Samples:
         mu, sigma = self._log_params()
-        return np.exp(mu + sigma * stats.norm.ppf(u))
+        return np.exp(mu + sigma * _norm_ppf(u))
 
     @property
     def expectation(self) -> float:
@@ -239,7 +261,7 @@ class Beta(BaseDistribution):
     b: PositiveFloat
 
     def ppf(self, u: Samples) -> Samples:
-        return stats.beta.ppf(u, self.a, self.b)
+        return _beta_ppf(u, self.a, self.b)
 
     @property
     def expectation(self) -> float:
@@ -251,7 +273,7 @@ class Poisson(BaseDistribution):
     lam: PositiveFloat
 
     def ppf(self, u: Samples) -> Samples:
-        return stats.poisson.ppf(u, self.lam).astype(np.float64)
+        return _poisson_ppf(u, self.lam)
 
     @property
     def expectation(self) -> float:

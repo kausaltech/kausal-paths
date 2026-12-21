@@ -12,7 +12,7 @@ regex-based group matching, aliases, colors, help text, and the
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import Field, field_validator
 
@@ -32,6 +32,10 @@ class DatasetSpec(I18nBaseModel):
         return self.model_dump(mode='json', exclude_defaults=True)
 
 
+UNCERTAIN_SPEC_KEY: Final = 'uncertain'
+"""Key in `DatasetMetric.spec` that declares the metric uncertain; mirrors `DatasetMetricSpec.uncertain`."""
+
+
 class DatasetMetricSpec(I18nBaseModel):
     """
     KP-only payload of `DatasetMetric.spec`.
@@ -42,6 +46,8 @@ class DatasetMetricSpec(I18nBaseModel):
     """
 
     quantity: QuantityKindRef | None = None
+    uncertain: bool = False
+    """Whether the metric's data points may carry a distribution (`DataPointDistribution`)."""
 
     def to_json(self) -> dict[str, Any]:
         return self.model_dump(mode='json', exclude_defaults=True)

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from django.contrib.contenttypes.models import ContentType
 
+from datasets.defs import UNCERTAIN_SPEC_KEY
 from datasets.shape_domain import SHAPE_SPEC_KEY, CategoryDomainResolver, dataset_shape_id
 from datasets.snapshot import metric_column_id
 from datasets.validation_rules import validation_rule_adapter
@@ -46,6 +47,7 @@ def dataset_meta_from_model(
                 for rule in metric.validation_rules.all()
             ),
             quality_of=(metric.spec or {}).get(QUALITY_OF_SPEC_KEY),
+            uncertain=bool((metric.spec or {}).get(UNCERTAIN_SPEC_KEY, False)),
         )
         for metric in schema.metrics.all()
     )

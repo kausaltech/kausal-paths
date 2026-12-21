@@ -25,6 +25,7 @@ from common import polars as ppl
 from nodes.constants import YEAR_COLUMN
 from nodes.defs.graph import DatasetMeta  # noqa: TC001 - Pydantic field
 from nodes.snapshot_base import ModelSnapshot
+from nodes.uncertainty.distributions import Distribution, DistributionAdapter
 from nodes.units import unit_registry
 
 if TYPE_CHECKING:
@@ -197,6 +198,9 @@ class DataPointSnapshot(BaseModel):
     comments: list[DataPointCommentSnapshot] = Field(default_factory=list)
     evidence: DataPointEvidenceSnapshot | None = None
     sources: list[SourceReferenceSnapshot] = Field(default_factory=list)
+    # Left out when absent, so content hashes from before it was recorded hold.
+    distribution: Distribution | None = Field(default=None, exclude_if=lambda value: value is None)
+    """The value's distribution, for a metric declared uncertain; ``value`` is then its expectation."""
 
 
 type CellLabels = tuple[int, str, tuple[str, ...]]
@@ -243,6 +247,7 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
         )
 
         from datasets.catalogue import dataset_meta_from_model
+        from datasets.models import DataPointDistribution
         from frameworks.models import DataPointEvidence
 
         instance = instance_config or obj.scope_instance
@@ -292,6 +297,12 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
                     'quality_level__scheme', 'created_by', 'last_modified_by'
                 )
             }
+            distributions = {
+                point_pk: DistributionAdapter.validate_python(spec)
+                for point_pk, spec in DataPointDistribution.objects.filter(data_point__dataset=obj).values_list(
+                    'data_point_id', 'spec'
+                )
+            }
             metric_order = {metric.id: index for index, metric in enumerate(meta.metrics)}
             for pk, uuid, point_date, value, metric_uuid in DataPoint.objects.filter(dataset=obj).values_list(
                 'pk', 'uuid', 'date', 'value', 'metric__uuid'
@@ -306,6 +317,7 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
                         comments=comments.get(pk, []),
                         evidence=evidence.get(pk),
                         sources=point_sources.get(pk, []),
+                        distribution=distributions.get(pk),
                     )
                 )
             # An order that does not depend on row pks, so that the same data hashes alike in any database.

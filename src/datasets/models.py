@@ -1,6 +1,7 @@
 """Paths-specific dataset caches and advisory reference ranges."""
 
 import math
+from typing import TYPE_CHECKING, ClassVar
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
@@ -10,9 +11,15 @@ from django.db.models import Q
 from django_choices_field import TextChoicesField
 
 from kausal_common.datasets.models import DatasetSchemaDimension, DimensionCategory
+from kausal_common.models.modification_tracking import UserModifiableModel
 from kausal_common.models.uuid import UUIDIdentifiedModel
 
+from nodes.uncertainty.distributions import Distribution, DistributionAdapter
 from nodes.units import Unit, unit_registry
+
+if TYPE_CHECKING:
+    from kausal_common.datasets.models import DataPoint
+    from kausal_common.models.types import FK
 
 
 class DVCSourceManifest(models.Model):
@@ -273,3 +280,37 @@ class DatasetMetricPlausibilityRange(UUIDIdentifiedModel):
         ]
         if missing:
             raise ValidationError(f'Selected categories do not belong to their dimension: {missing}')
+
+
+class DataPointDistribution(UserModifiableModel):
+    """
+    The probability distribution of one data point's value.
+
+    Lives on the Paths side because `DataPoint` is shared with Watch, as `DataPointEvidence`
+    does. A missing row means the value is a plain number. The point's value is the
+    distribution's expectation, derived rather than entered: write through
+    `datasets.distributions.set_data_point_distribution`, which keeps the two in step and
+    refuses a metric that is not declared uncertain. See
+    `docs/plans/monte-carlo-uncertainty.md` §7.
+    """
+
+    data_point: FK[DataPoint] = models.OneToOneField('datasets.DataPoint', on_delete=models.CASCADE, related_name='distribution')
+    spec = models.JSONField()
+    """The distribution as `nodes.uncertainty.distributions.DistributionAdapter` dumps it."""
+
+    data_point_id: int
+
+    objects: ClassVar[models.Manager[DataPointDistribution]]
+
+    def __str__(self) -> str:
+        return f'Distribution of data point {self.data_point_id}: {self.spec.get("kind", "?")}'
+
+    @property
+    def distribution(self) -> Distribution:
+        return DistributionAdapter.validate_python(self.spec)
+
+    def clean(self) -> None:
+        try:
+            DistributionAdapter.validate_python(self.spec)
+        except ValueError as e:
+            raise ValidationError({'spec': str(e)}) from e

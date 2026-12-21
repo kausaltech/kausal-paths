@@ -506,6 +506,7 @@ class InstanceConfigParser:
             # The column's display label (`label_de`, `label_en`); none leaves the stored label alone.
             label=_make_trans_string(metric_config, 'label'),
             validation_rules=tuple(ValidationRuleMeta(rule=rule) for rule in rules),
+            uncertain=bool(metric_config.get('uncertain', False)),
         )
 
     def _parse_global_params(self) -> None:
