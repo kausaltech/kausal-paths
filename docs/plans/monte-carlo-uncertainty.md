@@ -4,7 +4,7 @@
 *Responsible: Jouni Tuomisto.*
 
 Status: exploration. On branch `feat/monte-carlo`, steps 1–4 are built and step 5 is
-built in its hybrid form, with three node classes vectorised; see §11. The note describes what exists, the
+built in its hybrid form, with formula nodes and additive actions vectorised; see §11. The note describes what exists, the
 problem to avoid, the main design choices, and a proposed order of work.
 
 The aim is to let a model carry uncertain inputs, push samples through the node graph, and
@@ -676,3 +676,48 @@ formula nodes account for most of the remainder.
 the dataset pipeline (`interpolate`, `fill_null`); then the remaining primitives by call count.
 Each class is marked vectorised only after the comparison with the loop passes on instances
 that use it.
+
+### Step 5, second round: formulas, actions and frame operations (2026-12-21)
+
+- **Frame operations run per sample unless checked.** `PathsExt.get_operation`, through which
+  every edge tag, binding operation and formula operation passes, applies an operation to
+  each sample on its own (`sample_frames.map_samples`) unless it is in `_VECTOR_OPERATIONS`
+  (the inverses, the complement, and filters by year or forecast flag). So a vectorised node
+  no longer fails on an unported edge tag; it just pays for a loop there.
+- **Formula nodes decide from their formula** (`FormulaNode.takes_sample_vectors`, which
+  replaces the class flag for them; `Node.takes_sample_vectors` returns the flag for other
+  classes). A formula takes vectors when it uses only arithmetic (with unary minus and powers
+  ported: Polars has neither for vectors), names, numbers, frame operations, and `sum_dim`,
+  `select_category` and `from_year`. Comparisons and the other functions are computed per
+  sample.
+- **Additive actions are vectorised**, including the action delay (`_delay_effect`).
+- **More primitives:** `coalesce_df` (and so the impute overlay) chooses per sample where a
+  vector is null in only some samples (`coalesce_samples`); `complement_index_from` (partial
+  factors) and the early-sum fill in `multiply_with_dims` and in formulas take vectors.
+
+**A Polars defect that also affected step 4.** A row made null with `when/then` keeps its
+values underneath, and `arr.get` and `Series.to_numpy` read them (Polars 1.43.2); arithmetic,
+`arr.eval`, `explode` and the aggregations respect the null. `DatasetSnapshot.to_sample_frame`
+makes an empty cell such a row, so in the reference loop an empty cell of an uncertain metric
+read as NaN instead of null. Every read of one sample now goes through
+`sample_frames.sample_element`, which checks for the null itself, and
+`test_uncertainty_runtime.py` covers the empty cell. It was found because the comparison
+failed with every action dataset uncertain, in the loop itself.
+
+**Checked against the loop** on the same three instances with one dataset uncertain, with
+every dataset an action reads uncertain, and with every database dataset uncertain (15–22
+per instance), N = 8: equal to rounding in all nine runs.
+
+**Timing**, instance A, N = 1000:
+
+| Uncertain datasets | Loop (per sample) | Hybrid, previous round | Hybrid, now |
+|---|---|---|---|
+| 1 | 228 s (228 ms) | 57 s | 10 s |
+| all 15 | about 650 s (650 ms, from N = 8) | — | 127 s |
+
+With one dataset uncertain, the hybrid is now 23 times faster than the loop. With all of them
+it is 5 times faster, and the remainder is mainly the dataset pipeline, which still runs once
+per sample for each of the 15 datasets.
+
+**Next.** The dataset pipeline (`interpolate`, `fill_null` and the temporal fills), then
+`GenericNode` (most of what still falls back in instance C) and the remaining action classes.

@@ -109,7 +109,12 @@ class PathsExt:
         self._df = df
 
     def has_operation(self, op_name: str) -> bool:
-        return op_name in self._OPERATION_METHODS
+        return self.has_operation_name(op_name)
+
+    @classmethod
+    def has_operation_name(cls, op_name: str) -> bool:
+        """Whether ``op_name`` names a data frame operation (`get_operation`); needs no frame."""
+        return op_name in cls._OPERATION_METHODS
 
     _FILL_OPERATIONS: ClassVar[frozenset[str]] = frozenset({
         'add_missing_years',
@@ -125,7 +130,29 @@ class PathsExt:
     })
     """Operations that make values up; their results mark what they made up (``qualifiers.carry_over``)."""
 
+    _VECTOR_OPERATIONS: ClassVar[frozenset[str]] = frozenset({
+        'arithmetic_inverse',
+        'complement',
+        'forecast_only',
+        'geometric_inverse',
+        'inventory_only',
+        'minus',
+        'truncate_before_start',
+        'truncate_beyond_end',
+    })
+    """
+    Operations shown to give the right result on sample vectors (`nodes.uncertainty.sample_frames`).
+
+    Any other operation is applied to each sample on its own when its input holds sample vectors.
+    """
+
     def get_operation(self, op_name: str) -> Callable[..., ppl.PathsDataFrame]:
+        operation = self._get_operation(op_name)
+        if op_name in self._VECTOR_OPERATIONS:
+            return operation
+        return lambda df, *args: sample_frames.map_samples(df, lambda sample: operation(sample, *args))
+
+    def _get_operation(self, op_name: str) -> Callable[..., ppl.PathsDataFrame]:
         method = cast('Callable[..., ppl.PathsDataFrame]', getattr(self, self._OPERATION_METHODS[op_name]))
         if op_name == 'empty_to_zero':
             return lambda df, *args: qualifiers.carry_over(df, method(df, *args), start=True)
@@ -1097,7 +1124,7 @@ class PathsExt:
         # sum can still be null, where its other factor is.
         val_col = product.metric_cols[0]
         meta = product.get_meta()
-        out = product.with_columns(pl.col(val_col).fill_null(0.0)).sort(meta.primary_keys)
+        out = product.with_columns(sample_frames.fill_null(product, val_col, 0.0)).sort(meta.primary_keys)
         return ppl.to_ppdf(out, meta=meta)
 
     def _multiply_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer']) -> ppl.PathsDataFrame:
@@ -1116,7 +1143,9 @@ class PathsExt:
         jdf = df.paths.join_over_index(odf, how=how, index_from='union')
 
         jdf = jdf.with_columns([
-            self._binary(jdf, val_col, pl.col(val_col) * pl.col(f'{val_col}_right')).alias(val_col),  # null factor must give null
+            ppl.keep_null_rows_of(jdf, pl.col(val_col) * pl.col(f'{val_col}_right'), [val_col, f'{val_col}_right']).alias(
+                val_col
+            ),  # null factor must give null
             *self._product_qualifier_exprs(df, odf, val_col),
         ])
 
@@ -1130,14 +1159,6 @@ class PathsExt:
         out = ppl.to_ppdf(jdf, meta=new_meta)
 
         return out
-
-    @staticmethod
-    def _binary(jdf: ppl.PathsDataFrame, val_col: str, result: pl.Expr) -> pl.Expr:
-        """Return ``result`` of ``val_col`` and ``<val_col>_right`` in ``jdf``, null where either is, also for sample vectors."""
-        operands = [val_col, f'{val_col}_right']
-        if any(isinstance(jdf.schema[col], pl.Array) for col in operands):
-            return ppl.keep_null_rows(result, [pl.col(col) for col in operands])
-        return result
 
     def divide_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer'] = 'inner') -> ppl.PathsDataFrame:
         """Divide two PathsDataFrames, handling dimensions and units properly."""
@@ -1155,7 +1176,9 @@ class PathsExt:
         jdf = df.paths.join_over_index(odf, how=how, index_from='union')
 
         jdf = jdf.with_columns([
-            self._binary(jdf, val_col, pl.col(val_col) / pl.col(f'{val_col}_right')).alias(val_col),
+            ppl.keep_null_rows_of(jdf, pl.col(val_col) / pl.col(f'{val_col}_right'), [val_col, f'{val_col}_right']).alias(
+                val_col
+            ),
             *self._product_qualifier_exprs(df, odf, val_col),
         ])
 
@@ -1210,7 +1233,7 @@ class PathsExt:
         if FORECAST_COLUMN in missing.columns:
             missing = missing.with_columns(pl.col(FORECAST_COLUMN).fill_null(value=False))
 
-        missing = missing.with_columns(pl.lit(fill_value).cast(df.schema[val_col]).alias(val_col))
+        missing = missing.with_columns(sample_frames.constant(fill_value, df.schema[val_col]).alias(val_col))
         # A category the factor does not speak about has no qualifier: nobody said anything about it.
         missing = missing.with_columns([pl.lit(None, dtype=df.schema[qual]).alias(qual) for qual in df.qualifier_cols.values()])
         out = pl.concat([pl.DataFrame(df), missing.select(df.columns)], how='vertical')
@@ -1225,7 +1248,7 @@ class PathsExt:
         odf = odf.ensure_unit(input_col, df.get_unit(out_col)).rename({input_col: '_Right'})
         qual_exprs = self._sum_qualifier_exprs(df, odf, out_col, '_Right', '_Right')
         df = df.paths.join_over_index(odf, how=how)
-        expr = (pl.col(out_col).fill_null(0) + pl.col('_Right').fill_null(0)).alias(out_col)
+        expr = (sample_frames.fill_null(df, out_col, 0.0) + sample_frames.fill_null(df, '_Right', 0.0)).alias(out_col)
         df = df.with_columns(expr, *qual_exprs).drop('_Right')
         return df
 
@@ -1250,7 +1273,10 @@ class PathsExt:
         if debug:
             print(f"In node {id}, column '{out_col}' is prioritised over '_Right' if available.")
             print(df)
-        exprs = [pl.coalesce([pl.col(out_col), pl.col('_Right')]).alias(out_col)]
+        if any(isinstance(df.schema[col], pl.Array) for col in (out_col, '_Right')):
+            exprs = [pl.lit(sample_frames.coalesce_samples(df, out_col, '_Right')).alias(out_col)]
+        else:
+            exprs = [pl.coalesce([pl.col(out_col), pl.col('_Right')]).alias(out_col)]
         exprs.extend(qual_exprs)
         if both_have_forecast:
             # One `with_columns`, so both expressions read the pre-join values of `out_col`:

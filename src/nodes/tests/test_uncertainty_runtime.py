@@ -26,7 +26,7 @@ from nodes.tests.factories import InstanceConfigFactory, InstanceFactory
 from nodes.uncertainty.distributions import Normal
 from nodes.uncertainty.reference import run_samples
 from nodes.uncertainty.sample_frames import unstack_samples
-from nodes.uncertainty.sampling import ActiveSample, SampleDesign, UncertainVariable, sample
+from nodes.uncertainty.sampling import ActiveSample, AllSamples, SampleDesign, UncertainVariable, sample
 from nodes.uncertainty.vectorised import run_all_samples
 from nodes.units import unit_registry
 
@@ -45,12 +45,14 @@ def _instance() -> InstanceConfig:
     )
 
 
-def _node_reading(ic: InstanceConfig, identifier: str, *, uncertain: bool) -> int | None:
+def _node_reading(ic: InstanceConfig, identifier: str, *, uncertain: bool, empty_year: int | None = None) -> int | None:
     dataset = DatasetFactory.create(identifier=f'test/{identifier}', scope=ic)
     metric = DatasetMetricFactory.create(
         schema=dataset.schema, name='value', label='Value', unit='t/a', spec={UNCERTAIN_SPEC_KEY: True} if uncertain else {}
     )
     point = DataPointFactory.create(dataset=dataset, metric=metric, date=date(2020, 1, 1), value=Decimal(4))
+    if empty_year is not None:
+        DataPointFactory.create(dataset=dataset, metric=metric, date=date(empty_year, 1, 1), value=None)
     if uncertain:
         set_data_point_distribution(point, DISTRIBUTION)
     materialize_dataset(dataset)
@@ -187,3 +189,28 @@ def test_all_samples_at_once_equals_the_reference_loop() -> None:
     assert context.active_sample is None
     with context.run():
         assert total.get_output_pl()[VALUE_COLUMN][0] == pytest.approx(14.0)
+
+
+def test_an_empty_cell_of_an_uncertain_metric_is_empty_in_every_sample() -> None:
+    """
+    The sample frame makes an empty cell a null vector that still holds values underneath.
+
+    Polars' ``arr.get`` reads those, so a sample's read must check for the null itself.
+    """
+    ic = _instance()
+    _node_reading(ic, 'uncertain', uncertain=True, empty_year=2019)
+    context = ic._create_from_config(source=PreferredInstanceSource.DRAFT).context
+    dataset = context.nodes['uncertain'].input_dataset_instances[0]
+    assert isinstance(dataset, SerializedDBDataset)
+
+    def value_2019() -> list[object]:
+        with context.run():
+            return dataset.get_copy().filter(pl.col(YEAR_COLUMN) == 2019)['value'].to_list()
+
+    assert value_2019() == [None]
+    for index in (0, 5):
+        context.set_active_sample(ActiveSample(design=DESIGN, index=index))
+        assert value_2019() == [None]
+    context.set_active_sample(AllSamples(design=DESIGN))
+    assert value_2019() == [None]
+    context.set_active_sample(None)

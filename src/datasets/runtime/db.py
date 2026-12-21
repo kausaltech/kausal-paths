@@ -22,7 +22,7 @@ from datasets.runtime.base import DatasetWithFilters
 from nodes.constants import (
     YEAR_COLUMN,
 )
-from nodes.uncertainty.sample_frames import slice_samples, stack_samples
+from nodes.uncertainty.sample_frames import sample_element, slice_samples, stack_samples
 from nodes.uncertainty.sampling import ActiveSample, AllSamples
 from nodes.units import Unit, unit_registry
 
@@ -104,7 +104,7 @@ class SerializedDBDataset(DatasetWithFilters):
             return store.get_dataframe(ref).copy()
         df = store.get_sample_frame(ref, active.design)
         meta = df.get_meta()
-        picked = df.with_columns([pl.col(column).arr.get(active.index, null_on_oob=False).alias(column) for column in columns])
+        picked = df.with_columns([sample_element(column, active.index).alias(column) for column in columns])
         return ppl.to_ppdf(picked, meta)
 
     @override

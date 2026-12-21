@@ -13,11 +13,13 @@ import polars as pl
 from pint.errors import UndefinedUnitError
 
 from common import polars as ppl, qualifiers
+from common.polars_ext import PathsExt
 from nodes.calc import convert_to_co2e, extend_last_historical_value_pl
 from nodes.chp_allocation import bisko_heat_share, chp_heat_share, exergetic_heat_share
 from nodes.constants import FORECAST_COLUMN, VALUE_COLUMN, YEAR_COLUMN
 from nodes.defs.node_defs import ActionConfig, FormulaConfig, NodeSpec
 from nodes.exceptions import NodeError
+from nodes.uncertainty import sample_frames
 from nodes.units import Quantity, QuantityType, Unit, unit_registry
 from nodes.value_validation import collect_instance_value_violations
 from params.param import BoolParameter, NumberParameter
@@ -127,10 +129,49 @@ class FormulaNode(Node):
         NumberParameter(local_id='constant', label=_('Constant value to add to the formula'), is_customizable=True),
     ]
 
+    vectorised = True
+    """Decided for each node from its formula, by `takes_sample_vectors`."""
+
+    _VECTOR_FUNCTIONS: ClassVar[frozenset[str]] = frozenset({'from_year', 'select_category', 'sum_dim'})
+    """
+    Formula functions shown to give the right result on sample vectors (`nodes.uncertainty.sample_frames`).
+
+    The data frame operations (`PathsExt.get_operation`) are applied to each sample on their own
+    where they need to be, so a formula may call any of them.
+    """
+
+    _VECTOR_OPERATORS: ClassVar[tuple[type[ast.AST], ...]] = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd)
+
     def __post_init__(self) -> None:
         if self.has_spec:
             # A formula action also needs an expression before it can enter the runtime.
             _ = self.formula
+
+    def takes_sample_vectors(self) -> bool:
+        """
+        Whether every operation of this node's formula handles sample vectors.
+
+        Arithmetic, names, numbers, data frame operations and `_VECTOR_FUNCTIONS` do;
+        comparisons and the other functions are not checked yet, so a formula using them is
+        computed once per sample.
+        """
+        if not self.vectorised:
+            # A subclass that has not declared itself vectorised may compute differently.
+            return False
+        tree = ast.parse(self.formula, '<string>', mode='eval')
+        allowed_nodes = (ast.Expression, ast.Name, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Load, *self._VECTOR_OPERATORS)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                if not isinstance(node.func, ast.Name):
+                    return False
+                func = node.func.id
+                if func not in self._VECTOR_FUNCTIONS and not PathsExt.has_operation_name(func):
+                    return False
+            elif isinstance(node, ast.keyword):
+                continue
+            elif not isinstance(node, allowed_nodes):
+                return False
+        return True
 
     @property
     def formula(self) -> str:
@@ -291,7 +332,12 @@ class FormulaNode(Node):
         exponent = right.m
         if isinstance(left, PDF):
             val_col = VALUE_COLUMN
-            df = left.with_columns((pl.col(val_col) ** pl.lit(exponent)).alias(val_col))
+            if isinstance(left.schema[val_col], pl.Array):
+                # Polars raises sample vectors to a power only element by element.
+                power = pl.col(val_col).arr.eval(pl.element().pow(exponent))
+            else:
+                power = pl.col(val_col) ** pl.lit(exponent)
+            df = left.with_columns(power.alias(val_col))
             df = df.set_unit(
                 val_col,
                 cast('Unit', left.get_unit(val_col) ** exponent),
@@ -673,7 +719,7 @@ class FormulaNode(Node):
             result = result.paths.multiply_with_dims(frame, how='inner', keep_dims=(dims - dropped) | needed_later)
         # A sum gives 0, never null; the last product may not have summed anything itself.
         meta = result.get_meta()
-        out = result.with_columns(pl.col(result.metric_cols[0]).fill_null(0.0)).sort(meta.primary_keys)
+        out = result.with_columns(sample_frames.fill_null(result, result.metric_cols[0], 0.0)).sort(meta.primary_keys)
         return ppl.to_ppdf(out, meta=meta)
 
     def _custom_prod_dim(self, _func: str, node: ast.Call, _varss: EvalVars, df: EvalOutput) -> EvalOutput:
@@ -1133,6 +1179,9 @@ class FormulaNode(Node):
         if isinstance(node.op, ast.UAdd):
             return operand
         if isinstance(operand, PDF):
+            if isinstance(operand.schema[VALUE_COLUMN], pl.Array):
+                # Polars cannot negate sample vectors, but multiplies them.
+                return operand.with_columns(pl.col(VALUE_COLUMN) * -1.0)
             return operand.with_columns(-pl.col(VALUE_COLUMN))
         return -operand
 
@@ -1216,7 +1265,8 @@ class FormulaNode(Node):
 
         df = self.eval_tree(tree, varss)
         assert isinstance(df, PDF)
-        if not df.schema[VALUE_COLUMN].is_numeric():
+        dtype = df.schema[VALUE_COLUMN]
+        if not (dtype.is_numeric() or (isinstance(dtype, pl.Array) and dtype.inner.is_float())):
             raise NodeError(self, 'A formula output must be numeric; select a qualifier leaf rather than a struct')
         df = df.ensure_unit(VALUE_COLUMN, self.get_default_output_metric().unit)
         extend = self.get_parameter_value('extend_last_historical_value', required=False)

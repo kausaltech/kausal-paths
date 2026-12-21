@@ -1599,7 +1599,12 @@ class Node:
 
     def _compute_validated(self, target_node: Node | None = None) -> ppl.PathsDataFrame:
         active = self.context.active_sample
-        if isinstance(active, AllSamples) and self.context.sample_slice is None and not self.vectorised and self._reads_samples():
+        if (
+            isinstance(active, AllSamples)
+            and self.context.sample_slice is None
+            and not self.takes_sample_vectors()
+            and self._reads_samples()
+        ):
             frames = []
             for index in range(active.design.size):
                 with self.context.slicing_samples(index):
@@ -1608,6 +1613,10 @@ class Node:
             self.validate_output(df)
             return df
         return self._compute_validated_once(target_node)
+
+    def takes_sample_vectors(self) -> bool:
+        """Whether this node computes right with sample vectors; by default, whether its class is `vectorised`."""
+        return self.vectorised
 
     def _reads_samples(self) -> bool:
         """Return whether any input of this node, in the current `AllSamples` run, holds sample vectors."""

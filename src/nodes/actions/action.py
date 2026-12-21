@@ -30,6 +30,7 @@ from nodes.defs.action_def import ImpactGraphType, ImpactOverviewSpec
 from nodes.exceptions import NodeError
 from nodes.metric import DimensionalMetric
 from nodes.node import Node
+from nodes.uncertainty.sample_frames import fill_null
 from nodes.units import Quantity, unit_registry
 from params import BoolParameter, NumberParameter
 
@@ -262,7 +263,7 @@ class ActionNode(Node):
         delta = df.select([
             pl.col(YEAR_COLUMN).alias('_source_year'),
             *dims,
-            *[(pl.col(m) - pl.col(f'{m}:off')).alias(f'{m}:delta') for m in metrics],
+            *[ppl.keep_null_rows_of(df, pl.col(m) - pl.col(f'{m}:off'), [m, f'{m}:off']).alias(f'{m}:delta') for m in metrics],
         ])
         is_forecast_year = pl.col(YEAR_COLUMN) > last_hist
         source_year = pl.max_horizontal(pl.col(YEAR_COLUMN) - delay, pl.lit(last_hist))
@@ -271,7 +272,15 @@ class ActionNode(Node):
         )
         df = df.join(delta, on=['_source_year', *dims], how='left', nulls_equal=True)
         df = df.with_columns([
-            pl.when(is_forecast_year).then(pl.col(f'{m}:off') + pl.col(f'{m}:delta').fill_null(0.0)).otherwise(pl.col(m)).alias(m)
+            pl
+            .when(is_forecast_year)
+            .then(
+                ppl.keep_null_rows_of(
+                    df, pl.col(f'{m}:off') + fill_null(df, f'{m}:delta', 0.0), [f'{m}:off'], vector_columns=[f'{m}:delta']
+                )
+            )
+            .otherwise(pl.col(m))
+            .alias(m)
             for m in metrics
         ])
         return ppl.to_ppdf(df.select(edf.columns), meta=meta)

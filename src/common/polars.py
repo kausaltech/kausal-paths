@@ -104,6 +104,24 @@ def keep_null_rows(result: pl.Expr, operands: collections.abc.Sequence[pl.Expr])
     return pl.when(pl.any_horizontal([operand.is_null() for operand in operands])).then(None).otherwise(result)
 
 
+def keep_null_rows_of(
+    df: pl.DataFrame,
+    result: pl.Expr,
+    columns: collections.abc.Sequence[str],
+    *,
+    vector_columns: collections.abc.Sequence[str] = (),
+) -> pl.Expr:
+    """
+    `keep_null_rows` with ``columns`` of ``df`` as the operands whose null makes the row null.
+
+    Applied when one of ``columns`` or ``vector_columns`` (other operands, filled where null)
+    holds sample vectors; otherwise ``result`` is already right and is returned as it is.
+    """
+    if any(isinstance(df.schema[column], pl.Array) for column in (*columns, *vector_columns)):
+        return keep_null_rows(result, [pl.col(column) for column in columns])
+    return result
+
+
 def _keep_null_rows_series(result: pl.Series, operands: collections.abc.Sequence[pl.Series]) -> pl.Series:
     if not any(isinstance(series.dtype, pl.Array) for series in (result, *operands)):
         return result

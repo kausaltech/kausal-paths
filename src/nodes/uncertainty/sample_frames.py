@@ -22,7 +22,7 @@ import polars as pl
 from common import polars as ppl
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from .distributions import Samples
 
@@ -36,6 +36,17 @@ def with_samples(df: pl.DataFrame, column: str, samples: Samples) -> pl.DataFram
     if samples.ndim != 2 or samples.shape[0] != df.height:
         raise ValueError('Samples must have one row per frame row')
     return df.with_columns(pl.Series(column, samples, dtype=sample_dtype(samples.shape[1])))
+
+
+def sample_element(column: str, index: int) -> pl.Expr:
+    """
+    Return element ``index`` of each sample vector of ``column``: the column as sample ``index`` sees it.
+
+    A null row gives null. Polars' ``arr.get`` alone does not ensure that: a row made null by
+    ``when/then`` keeps the values it had, and ``arr.get`` (like ``Series.to_numpy``) reads
+    them (Polars 1.43).
+    """
+    return pl.when(pl.col(column).is_not_null()).then(pl.col(column).arr.get(index, null_on_oob=False))
 
 
 def samples_of(df: pl.DataFrame, column: str) -> Samples:
@@ -85,7 +96,7 @@ def slice_samples(df: ppl.PathsDataFrame, index: int) -> ppl.PathsDataFrame:
     if not columns:
         return df
     meta = df.get_meta()
-    return ppl.to_ppdf(df.with_columns([pl.col(column).arr.get(index, null_on_oob=False) for column in columns]), meta)
+    return ppl.to_ppdf(df.with_columns([sample_element(column, index).alias(column) for column in columns]), meta)
 
 
 def stack_samples(frames: Sequence[ppl.PathsDataFrame]) -> ppl.PathsDataFrame:
@@ -126,6 +137,21 @@ def stack_samples(frames: Sequence[ppl.PathsDataFrame]) -> ppl.PathsDataFrame:
     return ppl.to_ppdf(rows.select(frames[0].columns), meta)
 
 
+def map_samples(df: ppl.PathsDataFrame, operation: Callable[[ppl.PathsDataFrame], ppl.PathsDataFrame]) -> ppl.PathsDataFrame:
+    """
+    Apply ``operation`` to each sample of ``df`` on its own and stack the results.
+
+    For a frame operation not shown to handle sample vectors: always right, and as slow as a
+    loop. A frame without sample vectors is passed to ``operation`` as it is.
+    """
+    columns = sample_columns(df)
+    if not columns:
+        return operation(df)
+    dtype = df.schema[columns[0]]
+    assert isinstance(dtype, pl.Array)
+    return stack_samples([operation(slice_samples(df, index)) for index in range(dtype.size)])
+
+
 def unstack_samples(df: ppl.PathsDataFrame, sample_column: str) -> ppl.PathsDataFrame:
     """Return the long frame of ``df``: one row per sample, numbered in ``sample_column``, as the reference loop gives."""
     columns = sample_columns(df)
@@ -135,6 +161,13 @@ def unstack_samples(df: ppl.PathsDataFrame, sample_column: str) -> ppl.PathsData
     frames = [slice_samples(df, i).with_columns(pl.lit(i, dtype=pl.Int64).alias(sample_column)) for i in range(size)]
     meta.primary_keys = [*meta.primary_keys, sample_column]
     return ppl.to_ppdf(pl.concat([pl.DataFrame(frame) for frame in frames], how='vertical'), meta)
+
+
+def constant(value: float, dtype: pl.DataType) -> pl.Expr:
+    """Return ``value`` as a literal of ``dtype``: the same value in every sample when ``dtype`` holds sample vectors."""
+    if isinstance(dtype, pl.Array):
+        return pl.lit(pl.Series([[value] * dtype.size], dtype=dtype))
+    return pl.lit(value).cast(dtype)
 
 
 def fill_null(df: pl.DataFrame, column: str, value: float) -> pl.Expr:
@@ -147,7 +180,52 @@ def fill_null(df: pl.DataFrame, column: str, value: float) -> pl.Expr:
     if not isinstance(dtype, pl.Array):
         return pl.col(column).fill_null(value)
     filled = pl.col(column).arr.eval(pl.element().fill_null(value))
-    return filled.fill_null(pl.lit(pl.Series([[value] * dtype.size], dtype=dtype)))
+    return filled.fill_null(constant(value, dtype))
+
+
+def has_null_samples(df: pl.DataFrame, column: str) -> bool:
+    """Return whether some vector of ``column`` is null in some samples but not all (a row some samples lack)."""
+    if not isinstance(df.schema[column], pl.Array):
+        return False
+    element_nulls = pl.col(column).arr.eval(pl.element().is_null())
+    return bool(df.select((element_nulls.arr.any() & ~element_nulls.arr.all()).any()).item())
+
+
+def as_samples(df: pl.DataFrame, column: str, size: int) -> pl.Expr:
+    """Return ``column`` as sample vectors of ``size``, repeating a plain value in every sample; a null stays a null row."""
+    if isinstance(df.schema[column], pl.Array):
+        return pl.col(column)
+    value = pl.col(column).cast(pl.Float64)
+    return pl.when(value.is_not_null()).then(value.repeat_by(size).list.to_array(size))
+
+
+def coalesce_samples(df: pl.DataFrame, left: str, right: str) -> pl.Series:
+    """
+    Return ``pl.coalesce(left, right)`` computed for each sample: ``left`` where it has a value, else ``right``.
+
+    Either column may hold plain values. Without null samples a whole row is chosen at once;
+    otherwise the vectors are taken apart and chosen element by element.
+    """
+    dtype = next(df.schema[column] for column in (left, right) if isinstance(df.schema[column], pl.Array))
+    assert isinstance(dtype, pl.Array)
+    size = dtype.size
+    sides = df.select(as_samples(df, left, size).alias('_left'), as_samples(df, right, size).alias('_right'))
+    if not (has_null_samples(sides, '_left') or has_null_samples(sides, '_right')):
+        return sides.select(pl.coalesce('_left', '_right'))['_left'].alias(left)
+    empty = pl.lit(pl.Series([[None] * size], dtype=dtype))
+    chosen = (
+        sides
+        .with_row_index('_row')
+        .with_columns(pl.col('_left').fill_null(empty), pl.col('_right').fill_null(empty))
+        .explode(['_left', '_right'])
+        .group_by('_row', maintain_order=True)
+        .agg(pl.coalesce('_left', '_right').alias('_value'))
+    )
+    value = pl.col('_value')
+    vectors = chosen.select(
+        pl.when(value.list.eval(pl.element().is_not_null()).list.any()).then(value.list.to_array(size)).alias(left)
+    )
+    return vectors[left]
 
 
 def forward_fill(df: pl.DataFrame, column: str, over: Sequence[str]) -> pl.Expr:
@@ -160,7 +238,7 @@ def forward_fill(df: pl.DataFrame, column: str, over: Sequence[str]) -> pl.Expr:
     """
     dtype = df.schema[column]
     if isinstance(dtype, pl.Array) and df.select(pl.col(column).arr.eval(pl.element().is_null()).arr.any().any()).item():
-        parts = [pl.col(column).arr.get(i).fill_null(strategy='forward') for i in range(dtype.size)]
+        parts = [sample_element(column, i).fill_null(strategy='forward') for i in range(dtype.size)]
         if over:
             parts = [part.over(list(over)) for part in parts]
         return pl.when(pl.all_horizontal([part.is_null() for part in parts])).then(None).otherwise(pl.concat_arr(parts))

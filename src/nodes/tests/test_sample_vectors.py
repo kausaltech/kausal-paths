@@ -17,8 +17,12 @@ from common.polars import DataFrameMeta, PathsDataFrame, keep_null_rows, to_ppdf
 from nodes.constants import FORECAST_COLUMN, SAMPLE_COLUMN, VALUE_COLUMN, YEAR_COLUMN
 from nodes.node import Node
 from nodes.uncertainty.sample_frames import (
+    coalesce_samples,
+    constant,
     fill_null,
     forward_fill,
+    map_samples,
+    sample_element,
     slice_samples,
     stack_samples,
     sum_sample_groups,
@@ -158,3 +162,81 @@ def test_vectorised_is_declared_per_class() -> None:
     assert Vectorised.vectorised
     assert not Child.vectorised
     assert not Node.vectorised
+
+
+def _masked_nulls() -> pl.DataFrame:
+    """Sample vectors whose null rows are made by when/then, so that values remain underneath them."""
+    hidden = pl.Series('v', np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]), dtype=VECTOR)
+    return pl.DataFrame({'d': ['a', 'a', 'a'], 'v': [1.0, None, None]}).with_columns(
+        pl.when(pl.col('v').is_not_null()).then(pl.lit(hidden)).alias('v'),
+    )
+
+
+def test_a_sample_of_a_null_row_is_null_whatever_lies_underneath() -> None:
+    df = _masked_nulls()
+
+    # Polars reads the values under a null row; sample_element does not.
+    assert df.select(pl.col('v').arr.get(1))['v'].to_list() == [2.0, 5.0, 8.0]
+    assert df.select(sample_element('v', 1))['v'].to_list() == [2.0, None, None]
+    meta = DataFrameMeta(units={'v': unit_registry.parse_units('t')}, primary_keys=['d'])
+    assert slice_samples(to_ppdf(df.with_row_index('i'), meta), 0)['v'].to_list() == [1.0, None, None]
+    assert df.select(forward_fill(df, 'v', ['d']).alias('v'))['v'].to_list() == [[1.0, 2.0, 3.0]] * 3
+
+
+def test_coalesce_takes_each_sample_from_where_it_has_a_value() -> None:
+    df = pl.DataFrame(
+        {'left': [[1.0, None, 3.0], None, [5.0, 6.0, 7.0], None], 'right': [[9.0, 9.0, 9.0], [4.0, 4.0, 4.0], None, None]},
+        schema={'left': VECTOR, 'right': VECTOR},
+    )
+    assert coalesce_samples(df, 'left', 'right').to_list() == [[1.0, 9.0, 3.0], [4.0, 4.0, 4.0], [5.0, 6.0, 7.0], None]
+    plain = pl.DataFrame(
+        {'left': [[1.0, 2.0, 3.0], None, None], 'right': [8.0, 9.0, None]}, schema={'left': VECTOR, 'right': pl.Float64}
+    )
+    assert coalesce_samples(plain, 'left', 'right').to_list() == [[1.0, 2.0, 3.0], [9.0, 9.0, 9.0], None]
+    assert coalesce_samples(
+        _masked_nulls().rename({'v': 'left'}).with_columns(pl.lit(0.0).alias('right')), 'left', 'right'
+    ).to_list() == [
+        [1.0, 2.0, 3.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0],
+    ]
+
+
+def test_an_operation_mapped_over_samples_sees_one_sample_at_a_time() -> None:
+    stacked = stack_samples(_samples())
+    seen: list[pl.DataType] = []
+
+    def operation(df: PathsDataFrame) -> PathsDataFrame:
+        seen.append(df.schema[VALUE_COLUMN])
+        return df.with_columns(pl.col(VALUE_COLUMN).cum_sum().over('sector'))
+
+    mapped = map_samples(stacked, operation)
+
+    assert seen == [pl.Float64] * 3
+    assert mapped.schema[VALUE_COLUMN] == VECTOR
+    for index, sample in enumerate(_samples()):
+        expected = sample.sort([YEAR_COLUMN, 'sector']).with_columns(pl.col(VALUE_COLUMN).cum_sum().over('sector'))
+        got = slice_samples(mapped, index).drop_nulls(VALUE_COLUMN).sort([YEAR_COLUMN, 'sector'])
+        assert got[VALUE_COLUMN].to_list() == expected.drop_nulls(VALUE_COLUMN)[VALUE_COLUMN].to_list()
+
+
+def test_an_unchecked_frame_operation_runs_once_per_sample() -> None:
+    stacked = stack_samples(_samples())
+
+    cumulative = stacked.paths.get_operation('cumulative')(stacked, None)
+
+    assert cumulative.schema[VALUE_COLUMN] == VECTOR
+    for index in range(3):
+        alone = slice_samples(stacked, index)
+        expected = alone.paths.get_operation('cumulative')(alone, None)
+        assert slice_samples(cumulative, index).sort([YEAR_COLUMN, 'sector']).equals(expected.sort([YEAR_COLUMN, 'sector']))
+
+
+def test_a_partial_factor_is_completed_with_unity_in_every_sample() -> None:
+    factor = stack_samples([_frame([2.0], ['a'], [2020]), _frame([3.0], ['a'], [2020]), _frame([4.0], ['a'], [2020])])
+    target = _frame([10.0, 20.0], ['a', 'b'], [2020, 2020])
+
+    completed = factor.paths.complement_index_from(target).sort('sector')
+
+    assert completed[VALUE_COLUMN].to_list() == [[2.0, 3.0, 4.0], [1.0, 1.0, 1.0]]
+    assert completed.select(constant(1.0, VECTOR).alias('c'))['c'].to_list() == [[1.0, 1.0, 1.0]]
