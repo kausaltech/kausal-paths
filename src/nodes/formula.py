@@ -45,6 +45,38 @@ def _ast_text(node: ast.AST) -> str:
         return type(node).__name__
 
 
+def _sum_of_product(node: ast.Call) -> tuple[list[ast.Call], ast.expr] | None:
+    """
+    Split ``sum_dim(sum_dim(a * b, x), y)`` into its ``sum_dim`` calls, outermost first, and the product.
+
+    A one-argument ``sum_dim`` ends the chain, since it leaves no dimension for an outer one.
+    Returns None when the innermost argument is not a product.
+    """
+    calls: list[ast.Call] = []
+    current: ast.expr = node
+    while (
+        isinstance(current, ast.Call)
+        and isinstance(current.func, ast.Name)
+        and current.func.id == 'sum_dim'
+        and not current.keywords
+        and (len(current.args) == 1 or (len(current.args) == 2 and isinstance(current.args[1], ast.Name)))
+    ):
+        calls.append(current)
+        current = current.args[0]
+        if len(calls[-1].args) == 1:
+            break
+    if not calls or not (isinstance(current, ast.BinOp) and isinstance(current.op, ast.Mult)):
+        return None
+    return calls, current
+
+
+def _left_spine_factors(node: ast.expr) -> list[ast.expr]:
+    """Split ``a * b * c``, which parses as ``(a * b) * c``, into ``[a, b, c]``; ``a * (b * c)`` gives ``[a, b * c]``."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+        return [*_left_spine_factors(node.left), node.right]
+    return [node]
+
+
 def spec_with_formula(spec: NodeSpec, formula: str) -> NodeSpec:
     """
     Return a copy of ``spec`` with ``formula`` as its expression.
@@ -391,6 +423,8 @@ class FormulaNode(Node):
             return self._custom_conforms_to_bisko(node, varss)
         if func == 'prefer_by_year' and len(node.args) == 3:
             return self._custom_prefer_by_year(func, node, varss, None)
+        if func == 'sum_dim' and (sum_of_product := _sum_of_product(node)) is not None:
+            return self._sum_dim_of_product(*sum_of_product, varss)
 
         # Evaluate first argument
         assert len(node.args) >= 1, f'Function {func} requires at least one argument'
@@ -595,6 +629,52 @@ class FormulaNode(Node):
         assert isinstance(dim_arg, ast.Name)
         assert isinstance(dim_arg.id, str)
         return df.paths.sum_over_dims(dim_arg.id)
+
+    def _sum_dim_of_product(self, calls: list[ast.Call], product: ast.expr, varss: EvalVars) -> EvalOutput:
+        """
+        Evaluate ``sum_dim(sum_dim(a * b * ..., x), y)`` without building the whole product first.
+
+        ``calls`` are the ``sum_dim`` calls from the outermost in, and ``product`` is the
+        product inside them. Each multiplication is told which dimensions survive it: those
+        the result keeps, and those a later factor still needs. ``multiply_with_dims`` then
+        sums a dimension only one side has before the join, and a shared one right after
+        it. The result is the literal product summed afterwards; see
+        ``docs/plans/monte-carlo-uncertainty.md`` §4.
+
+        Only the left spine of the product is split into factors, which is how ``a * b * c``
+        parses, so the order of the multiplications, and with it the unit, stays the
+        literal one. The literal route is taken when a factor is a number or carries
+        qualifiers, or when a named dimension is in no factor or named twice, which the
+        literal route reports.
+        """
+        factors = [self.eval_tree(factor, varss) for factor in _left_spine_factors(product)]
+        frames = [factor for factor in factors if isinstance(factor, PDF)]
+        dims: set[str] = set().union(*(frame.dim_ids for frame in frames))
+        named = [call.args[1].id for call in calls if len(call.args) == 2 and isinstance(call.args[1], ast.Name)]
+        sums_everything = len(calls[-1].args) == 1
+        fusable = (
+            len(frames) == len(factors)
+            and not any(frame.qualifier_cols for frame in frames)
+            and (len(calls) == 1 if sums_everything else len(set(named)) == len(named) == len(calls))
+            and set(named) <= dims
+        )
+        if not fusable:
+            value = factors[0]
+            for factor in factors[1:]:
+                value = self.apply_mul(value, factor)
+            for call in reversed(calls):
+                value = self._custom_sum_dim('sum_dim', call, varss, value)
+            return value
+
+        dropped = dims if sums_everything else set(named)
+        result = frames[0]
+        for i, frame in enumerate(frames[1:], start=1):
+            needed_later: set[str] = set().union(*(later.dim_ids for later in frames[i + 1 :]))
+            result = result.paths.multiply_with_dims(frame, how='inner', keep_dims=(dims - dropped) | needed_later)
+        # A sum gives 0, never null; the last product may not have summed anything itself.
+        meta = result.get_meta()
+        out = result.with_columns(pl.col(result.metric_cols[0]).fill_null(0.0)).sort(meta.primary_keys)
+        return ppl.to_ppdf(out, meta=meta)
 
     def _custom_prod_dim(self, _func: str, node: ast.Call, _varss: EvalVars, df: EvalOutput) -> EvalOutput:
         assert len(node.args) == 2

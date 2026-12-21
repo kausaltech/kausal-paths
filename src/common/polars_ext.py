@@ -15,7 +15,7 @@ from nodes.constants import FORECAST_COLUMN, UNCERTAINTY_COLUMN, VALUE_COLUMN, Y
 from nodes.units import unit_registry
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     import pandas as pd
     from polars import type_aliases as pl_types
@@ -1031,8 +1031,66 @@ class PathsExt:
         cols = [YEAR_COLUMN, FORECAST_COLUMN, metric, *total.dim_ids]
         return joined.select(joined.qualified([col for col in cols if col in joined.columns]))
 
-    def multiply_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer'] = 'inner') -> ppl.PathsDataFrame:
-        """Multiply two PathsDataFrames, handling dimensions and units properly."""
+    def multiply_with_dims(
+        self,
+        odf: ppl.PathsDataFrame,
+        how: Literal['left', 'inner', 'outer'] = 'inner',
+        keep_dims: Collection[str] | None = None,
+    ) -> ppl.PathsDataFrame:
+        """
+        Multiply two PathsDataFrames, handling dimensions and units properly.
+
+        With ``keep_dims``, the product is summed over every dimension not in it, and the
+        result equals ``multiply_with_dims(odf, how).paths.sum_over_dims(<the rest>)``. The
+        sum is planned rather than done last, so the full product over all dimensions is
+        never built:
+
+        - A dimension only one operand has, and ``keep_dims`` lacks, is summed out of that
+          operand before the join (Σᵤ a(u)·b = b·Σᵤ a(u)).
+        - A dimension both operands have, and ``keep_dims`` lacks, can only be summed after
+          the multiplication, since Σ a(x)·b(x) is not Σ a(x) · Σ b(x).
+
+        A unique dimension takes no part in the join, so summing it first drops the same
+        rows as summing it last, whatever ``how`` is. Frames with qualifier columns take the
+        literal route, because a qualifier summed early is not the qualifier of the sum of
+        products. See ``docs/plans/monte-carlo-uncertainty.md`` §4.
+        """
+        if keep_dims is None:
+            return self._multiply_with_dims(odf, how)
+        return self._multiply_and_sum(odf, how, set(keep_dims))
+
+    def _multiply_and_sum(
+        self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer'], keep: set[str]
+    ) -> ppl.PathsDataFrame:
+        df = self._df
+        left_dims, right_dims = set(df.dim_ids), set(odf.dim_ids)
+        dropped = (left_dims | right_dims) - keep
+        if not dropped:
+            return self._multiply_with_dims(odf, how)
+        if df.qualifier_cols or odf.qualifier_cols:
+            product = self._multiply_with_dims(odf, how)
+            return product.paths.sum_over_dims([dim for dim in product.dim_ids if dim in dropped])
+
+        left_only = sorted((left_dims - right_dims) & dropped)
+        right_only = sorted((right_dims - left_dims) & dropped)
+        if left_only:
+            df = df.paths.sum_over_dims(left_only)
+        if right_only:
+            odf = odf.paths.sum_over_dims(right_only)
+        product = df.paths._multiply_with_dims(odf, how)
+
+        contracted = [dim for dim in product.dim_ids if dim in dropped]
+        if contracted:
+            product = product.paths.sum_over_dims(contracted)
+        # A sum skips nulls and gives 0 for a group with no values, so the literal route
+        # never returns a null once anything was summed. A product computed after an early
+        # sum can still be null, where its other factor is.
+        val_col = product.metric_cols[0]
+        meta = product.get_meta()
+        out = product.with_columns(pl.col(val_col).fill_null(0.0)).sort(meta.primary_keys)
+        return ppl.to_ppdf(out, meta=meta)
+
+    def _multiply_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer']) -> ppl.PathsDataFrame:
         df = self._df
         if len(df.metric_cols) != 1 or len(odf.metric_cols) != 1:
             raise Exception('Currently multiplying only one metric column is supported.')

@@ -1,0 +1,472 @@
+# Monte Carlo uncertainty in Paths
+
+*Produced by Claude Opus 5.5 on 2026-12-19.*
+*Responsible: Jouni Tuomisto.*
+
+Status: exploration. On branch `feat/monte-carlo`, step 1 is built and steps 3–5
+have drafts that the runtime does not use; see §11. The note describes what exists, the
+problem to avoid, the main design choices, and a proposed order of work.
+
+The aim is to let a model carry uncertain inputs, push samples through the node graph, and
+report outputs and action impacts as distributions, fast enough to use, and without the
+memory blow-up that defeats naive implementations.
+
+## 1. What exists
+
+There is an experimental sampler in `DatasetSampler` (`src/datasets/runtime/base.py`).
+
+- A dataset cell may hold a string such as `12±3(log)` instead of a number. A regex table
+  (`get_sample`) turns it into N draws from the distribution: lognormal, normal, uniform,
+  loguniform, beta, Poisson, exponential or a discrete list.
+- The sampled values go into a long-format column `iteration` (`UNCERTAINTY_COLUMN` in
+  `nodes/constants.py`). It holds the categories `'median'` and `'0'` … `'N-1'` and is
+  added to the primary keys.
+- The rest of the system treats `iteration` as an exception. `node.py` skips it when
+  validating dimensions, and `ActionNode` (`actions/action.py`) filters out `'median'` and
+  reduces the iterations to an `'expectation'` row.
+
+Three properties make this hard to build on:
+
+1. **Uncertainty is found only in the data.** Whether a dataset, and so a node, carries
+   `iteration` is known only once the strings are parsed. The structural layer
+   (`InstanceGraph`, port constraints, validation) cannot know which nodes are uncertain,
+   so it has to skip the column rather than check it.
+2. **Long format multiplies every frame by N.** Every join in `multiply_with_dims` matches
+   the dimension keys N + 1 times over, and every frame is N + 1 times as tall.
+3. **`'median'` is a category among the samples.** A deterministic value and N random draws
+   share one column, so every consumer has to remember to filter it out. It is also not the
+   output's median: the median of a model output is not the model evaluated at the
+   medians of its inputs.
+
+## 2. The problem to avoid: multiply first, sum later
+
+A typical product in a city model:
+
+```
+emissions[year, sector] = Σ over building, region, fuel of
+    activity[year, sector, building, region] × emission_factor[year, building, fuel]
+```
+
+Done literally, the multiplication first builds a frame over
+`year × sector × building × region × fuel`, then sums it down to `year × sector`. The node
+output is small and the intermediate is huge. With an iteration axis of 1000 and modest
+category counts (30 years, 10 sectors, 20 building types, 50 regions, 15 fuels), the
+intermediate is 4.5 × 10⁹ numbers, or 36 GB.
+
+This is what `multiply_with_dims` followed by a sum does today. Polars executes the join in
+full before the `group_by` sees it, and has no rewrite that moves a sum below a join.
+
+## 3. Einsum
+
+Einstein summation is a notation for exactly this pattern: multiply arrays and sum over
+some of their axes. Each array is labelled with one letter per axis, and the output names
+the axes it keeps. Every letter that is missing from the output is summed over.
+
+```python
+np.einsum('ysbr,ybf->ys', activity, emission_factor)
+#          y = year, s = sector, b = building, r = region, f = fuel
+```
+
+reads as: for every `y` and `s`, sum over all `b`, `r`, `f` of
+`activity[y,s,b,r] * emission_factor[y,b,f]`. Familiar operations are special cases:
+
+| Expression | Meaning |
+|---|---|
+| `'ij,jk->ik'` | matrix product |
+| `'i,i->'` | dot product |
+| `'ij->i'` | row sums |
+| `'ij,ij->ij'` | elementwise product |
+| `'i,j->ij'` | outer product |
+
+The point of the notation is that the library sees **the whole expression at once**:
+every operand, every axis, and which axes survive. It can then choose the order of
+operations. It never needs to build the full product of all axes; it builds only what the
+chosen order requires. `np.einsum_path` shows the plan it picked, and
+[opt_einsum](https://github.com/dgasmith/opt_einsum) does the same with more search
+strategies and other backends (JAX, PyTorch, dask).
+
+Measured on 2026-12-19 with numpy 2.5 on a laptop, with the sizes from §2 and 1000
+iterations (`'iysbr,iybf->iys'`): the largest intermediate was 3 × 10⁵ numbers, against
+4.5 × 10⁹ for the literal product, and the whole contraction took 0.4 s.
+
+Polars and other dataframe engines see one join at a time, so they cannot plan this way.
+Paths knows each node's input and output dimensions, so it can supply the plan itself
+(§4).
+
+## 4. Which dimensions can be summed before multiplying
+
+In a product of operands followed by a sum down to the node's output dimensions, every
+dimension falls into one of four cases:
+
+| Case | In which operands | In output? | What can be done | Example in §2 |
+|---|---|---|---|---|
+| **Kept, shared** | two or more | yes | Elementwise: rows are matched and multiplied, nothing summed | `year`, `iteration` |
+| **Contracted** | two or more | no | Must be multiplied **before** summing; can be summed in the same pass, so the product over it is never stored | `building` |
+| **Unique, dropped** | one | no | Sum it out of that operand **before** the multiply | `region` (activity), `fuel` (factor) |
+| **Unique, kept** | one | yes | Broadcast; the output itself is as large as this implies | `sector` |
+
+The rule that matters: **a dimension that only one operand has, and the output does not,
+can be summed out of that operand first.** This is the distributive law:
+Σᵣ a(r)·b = b·Σᵣ a(r), because `b` does not depend on `r`.
+
+**A shared dimension cannot be summed first.** Σ_b a(b)·c(b) is not
+(Σ_b a(b))·(Σ_b c(b)): each pair has to be multiplied before the sum. A contracted dimension
+still costs the full multiplications. What a fused contraction saves is storage: it adds
+each product into the result as it goes, instead of storing them all first.
+
+In the §2 example, `region` is summed out of `activity` and `fuel` out of
+`emission_factor`, and only then does the product over `building` happen. The intermediate
+shrinks from `year × sector × building × region × fuel` to `year × sector × building`.
+
+### The rule works in Polars as well
+
+The early sum does not need einsum. Paths can apply it in long format: a `group_by` sum on
+each operand over its unique dropped dimensions, then the join. Measured on 2026-12-19 with
+Polars 1.43, 100 iterations, 10 years, 10 sectors, 20 building types, 20 regions and 15
+fuels (4 M and 0.3 M rows; the literal join is 60 M rows):
+
+- join, multiply, then sum: 4.0 s
+- sum unique dimensions, join, multiply, sum: 0.08 s
+- largest difference between the results: 2 × 10⁻¹³
+
+This can be done inside `multiply_with_dims` (or a planner above it) whenever the node's
+output dimensions are known, which they are.
+
+### Conditions
+
+- **Only through sums and products.** The early sum is valid for a sum of products. It is
+  not valid when the operand ends up in a denominator (Σᵣ a/b(r) ≠ a/Σᵣ b(r)), inside a
+  non-linear function, or under a `max` or `min`. A `FormulaNode`'s parsed expression tree
+  says which case applies, so the planner can apply the rule to the parts of a formula
+  where it holds and leave the rest alone.
+- **Inner-join semantics are preserved.** `multiply_with_dims` joins `inner`, and rows drop
+  only through the dimensions the operands share (see
+  [`dropped-categories.md`](dropped-categories.md)). A unique dimension takes no part in
+  the join, so summing it away first drops the same rows. The Polars measurement above
+  agrees with this.
+- **Nulls.** Polars' `sum` skips nulls, and a product with a null is null, so a null cell
+  contributes nothing either way. A dense array implementation has to keep that rule with
+  an explicit mask (§6).
+- **Three or more operands.** The order of the pairwise products then matters, as in a
+  chain of matrix products. This is the part opt_einsum's path search solves, and it pays
+  off most when several multiplicative nodes in a row are planned together.
+
+## 5. Should iterations be a dimension at all?
+
+Four ways to represent samples:
+
+**A. A dimension in long format (as now).** One mechanism for everything. But every frame
+is N times as tall, every join matches the keys N times, `iteration` is a category only in
+name (no labels, no groups, never filtered), and a dimension that appears from data is
+invisible to the structural layer.
+
+**B. Run the model N times.** An outer loop, one sample per run. Memory stays flat, the
+existing code works unchanged, and it is trivially correct. But Paths spends much of its
+time in per-node overhead (Polars calls, unit handling, frame bookkeeping), and that
+overhead is paid N times. Caching nodes that have no uncertain upstream helps, but not
+enough for 1000 runs of a full city model.
+
+**C. A sample axis inside the value.** A node's frame keeps one row per combination of its
+real dimensions, and the value column holds a vector of N samples instead of one number:
+in Polars an `Array(Float64, N)` column, in numpy the last axis of the array. Joins match
+keys once. Arithmetic broadcasts over the vector. A frame without uncertainty holds one
+number, which broadcasts against a vector of N.
+
+**D. Analytical propagation.** Means and variances (or other moments) carried through the
+graph by formula. Fast, but exact only for linear models, and it cannot handle the
+`max`/`min`/selection steps that models use for routing.
+
+**Recommendation: C, with B as the reference implementation.**
+
+Conceptually the sample index is a dimension: the output distribution is a summary over
+it (mean, quantiles). But it behaves unlike every other dimension, and the design is simpler
+when it is declared as such:
+
+- **Always a kept, shared dimension (case 1 of §4).** No node ever sums over it, filters it
+  or selects from it. So it never takes part in a contraction, and it cannot cause the §2
+  blow-up. Summaries are taken only at the end, for display.
+- **All or none, decided structurally.** A node is uncertain when any of its inputs is.
+  This is a property the `InstanceGraph` can compute without data, once datasets declare
+  which metrics are uncertain (§7). Validation then checks it instead of skipping it.
+- **Not in `output_dimensions`, never shown as a category, never in a binding.** Model
+  authors do not have to think about it.
+- **No `'median'` category.** A deterministic result is its own run with point values (see
+  *Two modes* in §7). The UI can show it beside the distribution, labelled for what it is.
+
+Option C is also the hybrid that suits §6: the data-dependent, sparse structure of a node
+stays in Polars rows, and the dense, uniform sample axis goes to numpy.
+
+Polars support checked on 2026-12-19 (1.43): elementwise arithmetic between `Array`
+columns works, after a join, but `group_by().agg(pl.col(...).sum())` on an `Array` column
+fails with `sum operation not supported for dtype array[f64, N]`. A sum over rows needs a
+numpy step (sort by the group keys, then `np.add.reduceat` over the stacked vectors) or a
+workaround. This has to be measured before choosing.
+
+Option B remains valuable as the slow, obviously correct implementation that the fast one is
+tested against: the same seeds must give the same samples of every node output.
+
+## 6. Categories come from data
+
+Every `Dimension` declares its categories (`nodes/dimensions.py`, materialised as a
+`pl.Enum`). The category **universe** is therefore known at load time. What depends on data
+is which categories and combinations each node **holds**, and the years it covers. A factor
+table covers every fuel; a city's activity data covers a few; an inner product keeps only the
+overlap.
+
+What this means for the design:
+
+- **The structure is known after datasets load and before anything is computed.** That is
+  late enough for the data to fix every node's row set and early enough to plan once and
+  reuse the plan for all N samples. The planning layer runs per instance after loading, not
+  at structure time. The structural layer can still check dimensions and uncertainty
+  without data. Rows and categories are checked after loading, as they are now.
+- **Scenarios mostly change values, not structure.** Actions scale or add to existing rows.
+  An action that adds categories or years changes the row sets, so the plan has to be keyed
+  by the scenario's structural state, or recomputed when it changes. How often this
+  happens in real models has to be measured.
+- **Dense arrays need full axes and a mask.** An einsum over numpy arrays needs each axis to
+  span the whole declared universe (or the union of what the operands hold). A cell a node
+  does not hold needs an explicit "absent" marker: a boolean mask, or NaN. An inner join
+  becomes an AND of masks, an outer add an OR with zero fill. That reproduces today's
+  semantics, but it is code that has to be right everywhere, including the
+  dropped-categories check.
+- **Sparse data makes dense arrays expensive.** A product of declared universes can be far
+  larger than the data. If 5 % of `building × region × fuel` combinations exist, a dense
+  array stores twenty times what Polars rows do, before multiplying by N. Sparse tensor
+  libraries (pydata `sparse`, which supports einsum) exist but add a second dependency and
+  are slower per element.
+- **This favours option C.** Polars rows carry the sparse, data-dependent key structure,
+  joined once. The sample axis is dense by nature, every uncertain node has all N samples,
+  and numpy handles it. The early-sum rule of §4 works on the row level in Polars.
+  Full einsum on dense arrays stays an option for subgraphs where the data is dense.
+- **Distribution parameters are data too.** Which cells are uncertain, and with what
+  distribution, is known when the dataset loads, so sampling happens at load time (as now)
+  and the number of uncertain inputs is known before computing.
+
+## 7. Requirements beyond the engine
+
+These matter as much as the choice of library.
+
+- **Distributions are objects, not text.** A distribution is a typed object with a `kind`
+  and named, validated parameters, from the moment it is entered. It is stored as such: a
+  JSON field beside the data point's value in the database, a column beside the metric in
+  DVC. Text like `12±3(log)` leaves kind and meaning implicit (is 3 a standard deviation or
+  a half-width?), cannot be checked until parsed, and gives a UI nothing to build a form
+  from. The objects' JSON schema does: the kinds to choose from and each kind's fields,
+  limits and labels. Some kinds are entry forms rather than textbook parametrisations
+  (`normal_range`, `lognormal_range`: the range a value falls in with a given probability),
+  because that is how people give an estimate, and they are stored as entered. The old text
+  grammar survives only as an import format, parsed into objects at import.
+- **Declared uncertainty.** A dataset metric declares that it may hold distributions, in
+  its schema or the module's `datasets:` entry, so that the `InstanceGraph` knows which
+  nodes are uncertain without reading data.
+- **Correlation by variable, not by cell.** Today each cell is sampled independently. If the
+  same uncertain quantity (a grid emission factor, a price) is used in several cells or
+  nodes, it must be one sampled variable referred to from all of them. Independent draws
+  understate the output variance whenever the same quantity is reused.
+- **Common random numbers across scenarios.** An action's impact is the difference between
+  two scenarios. Both must use the same sample in each iteration, so that the input noise
+  cancels in the difference. With independent samples the impact distribution is mostly
+  sampling noise. Fixed seeds per variable give this for free.
+- **Fewer samples.** Latin hypercube and Sobol sampling (`scipy.stats.qmc`, already
+  installed) usually reach the accuracy of plain Monte Carlo with far fewer samples for
+  smooth models. A few hundred samples may do where a thousand random draws would be needed.
+  This is the cheapest speed-up available.
+- **Units.** Pint units are per column, not per element, so a vector value carries one unit
+  and nothing changes.
+- **Shared variables need structure.** Correlation by variable means a cell can say "this
+  is the grid emission factor", not just carry a distribution. A reference such as
+  `{kind: ref, variable: grid_factor}` is natural for an object and impossible to express
+  cleanly in text. Not drafted yet.
+- **Summaries for the API.** What the UI shows: mean, a central interval (for example 5–95 %),
+  and possibly the probability that a goal is met. The GraphQL types need a shape for this.
+  The samples themselves stay on the server.
+
+### Two modes, and which point value the deterministic mode uses
+
+There are two modes:
+
+- **Deterministic.** Each uncertain input gives one number and the model runs once, as
+  models do today. This is what pages show unless asked otherwise.
+- **Monte Carlo.** The full sample goes through the whole model, and outputs are summarised
+  from their samples: mean, median, central interval.
+
+The deterministic mode needs a rule for its one number per input: the median or the
+expectation. Neither propagates exactly through a whole model; they propagate through
+different operations. Measured with 2 million samples on 2026-12-20 (x, y lognormal with
+median 1 and geometric standard deviation 3; a normal 10 ± 2; b uniform 0.5–1.5; all
+independent):
+
+| Output | From medians | True median | From means | True mean |
+|---|---|---|---|---|
+| x + y | 2.00 | 2.53 | 3.66 | 3.66 |
+| x · y | 1.00 | 1.00 | 3.35 | 3.36 |
+| a · b + x | 11.00 | 11.30 | 11.83 | 11.83 |
+| a / b | 10.00 | 10.00 | 10.00 | 10.99 |
+
+- **Medians** carry over through a monotonic function of a single input, and through
+  products of independent lognormals (a sum of symmetric terms on a log scale). They do not
+  carry over through sums of skewed inputs: the sum of medians is not the median of the sum.
+- **Expectations** carry over through every sum, correlated or not, and through products of
+  independent factors. They do not carry over through division, non-linear functions,
+  `max`/`min`, or products of correlated factors (a variable used twice in one product).
+
+A Paths model is mostly sums of products, emissions = Σ activity × factor, so the
+expectation is exact for more of it. It is also additive: sector values add up to the total
+and action impacts add up, so stacked charts and impact breakdowns stay consistent. Medians
+of the parts do not add up to the median of the total.
+
+**Decided (2026-12-21): the deterministic mode uses each input's expectation.** Its output is then
+the exact expectation wherever the model consists of sums and of products of independent
+factors, and an approximation elsewhere. The Monte Carlo mode shows how good the
+approximation is: the sample mean against the deterministic value. The UI should call the
+deterministic value the expected value or best estimate, never the median.
+
+**Decided (2026-12-21): where a cell has a distribution, its value is the distribution's
+expectation, derived rather than typed in**, so that the two cannot disagree. A skewed input
+then has a value above its "typical" one. A lognormal range of 2–8 at 90 % has median 4 and
+expectation 4.37, and the form should show both.
+
+**This differs from Analytica,** whose deterministic "Mid" mode replaces each distribution by
+its median ([Evaluation modes](https://docs.analytica.com/index.php/Evaluation_modes),
+[Mid](https://docs.analytica.com/index.php/Mid)). Analytica does not claim that Mid is the
+output's median: its documentation gives x = Uniform(-1, 1)² with Mid 0, median 0.25 and mean
+0.33. Plausible reasons for its choice, which its documentation does not state: every
+distribution has a median, including heavy-tailed ones without a mean; a median is a value
+the quantity can take, which matters for a yes/no or discrete uncertainty used as a switch;
+and Mid is a quick view shown beside the sampled mean, not a headline figure. In Paths the
+deterministic value is the headline figure, it must add up over sectors and actions, and the
+models are mostly sums of products, so the expectation fits better.
+
+The one lesson to keep: **where an expectation is not a valid value, use the median or the
+most likely value instead.** That applies to a yes/no or categorical uncertainty, and to a
+discrete value used as a selector rather than added up. None of the drafted kinds is such a
+case, but uncertain switches or choices, if they are added, need this rule.
+
+## 8. Tools
+
+| Tool | What it offers | Status here |
+|---|---|---|
+| numpy `einsum` / `einsum_path` | Contraction planning on dense arrays | Installed |
+| opt_einsum | Better path search for many operands; backends for JAX, dask, PyTorch | Not installed; small, pure Python |
+| Polars `Array` columns | Sample vector per row; keys joined once | Installed; no row sum over arrays (§5) |
+| xarray (+ pint-xarray) | Arrays with named dimensions, broadcasting by name; `xr.dot` uses einsum | Not installed |
+| dask (with xarray) | Splits the sample axis into chunks so memory stays bounded | Not installed; only if one sample set does not fit in memory |
+| JAX | `vmap` turns a one-sample model into a batched one; `jit` fuses operations; gradients for sensitivity analysis | Not installed; heavy, needs static shapes and float64 turned on |
+| DuckDB | Its join output streams into the aggregation, so the full join is not stored | Not installed; bounds memory, not compute, and long format still multiplies rows by N |
+| scipy `stats` and `stats.qmc` | Inverse CDFs of every distribution; Sobol and Halton sequences | Runtime dependency since `feat/monte-carlo` (it was installed only through the notebook group) |
+
+## 9. Proposed order of work
+
+1. **Early-sum rule in `multiply_with_dims`.** Sum unique, dropped dimensions before the
+   join, whenever the caller knows the output dimensions. This helps deterministic models
+   now and is a prerequisite for anything else. Verify it is value-neutral with
+   `test_instance --compare` on every instance.
+2. **Declared uncertainty.** Uncertain metrics declared in the dataset metadata, the
+   uncertainty flag propagated in `InstanceGraph`, and the special cases for `iteration`
+   in validation replaced by a check. Drop the `'median'` category.
+3. **Sampling by variable**, with seeds per variable, Latin hypercube by default, and the
+   same samples in every scenario.
+4. **Reference implementation (option B).** An outer loop over samples, with caching of
+   nodes that have no uncertain upstream. Slow, but the oracle for step 5.
+5. **Prototype option C** on one real instance and N = 1000: `Array` value columns, with a
+   numpy row sum. Compare memory and time against step 4 and the current long format, and
+   check the outputs agree with step 4 sample by sample.
+6. **Decide on wider fusion.** Only if step 5 leaves products across several nodes as the
+   bottleneck: plan whole multiplicative chains with opt_einsum, and consider JAX if
+   gradients for sensitivity analysis are wanted.
+
+## 10. Open questions
+
+
+- How often do actions change the row structure of a node rather than its values (§6)?
+  That decides whether one plan per instance is enough.
+- What N do the summaries actually need with Latin hypercube sampling? Measure on a real
+  model.
+- How should a distribution be entered in the admin and data studio, beyond the string
+  format?
+- Which summaries does the UI show for an action's impact, and how are they explained to
+  city users?
+- Is a sensitivity analysis (which input drives the output variance) wanted? It decides
+  whether JAX's gradients are worth the dependency.
+
+## 11. Built on `feat/monte-carlo` (2026-12-19)
+
+scipy is now a declared runtime dependency (`pyproject.toml`; `uv.lock` gains only the
+dependency entry, the version stays 1.18.0). Before, it was installed only through the
+notebook group, which the Docker image does not install, so the drafts would have failed to
+import in CI and in production.
+
+### Step 1: the early-sum rule
+
+- **`multiply_with_dims(odf, how, keep_dims=...)`** (`common/polars_ext.py`). Without
+  `keep_dims` nothing changes. With it, the product is summed over every dimension outside
+  `keep_dims`: unique dimensions are summed out of their operand before the join, shared ones
+  after it. The result equals `multiply_with_dims(odf, how).paths.sum_over_dims(<the rest>)`
+  for `how` in `inner`, `left` and `outer`, with sparse frames and nulls. Two details keep it
+  equal:
+  - A sum never returns null (Polars gives 0 for a group with no values), but a product
+    taken after an early sum can be null where the other factor is. Such a result is filled
+    with 0, which is what the literal route gives. Without the fill, 16 of the 91 test cases
+    differ.
+  - Frames with qualifier columns take the literal route, because the qualifier of an early
+    sum is not the qualifier of a sum of products.
+- **Formulas.** `sum_dim(a * b * ..., dim)`, nested sums such as
+  `sum_dim(sum_dim(a * b, x), y)`, and the one-argument `sum_dim(a * b)` are planned
+  together (`FormulaNode._sum_dim_of_product`). Each multiplication in the chain keeps the
+  dimensions the result keeps and those a later factor still needs. Only the left spine of
+  the product is split into factors, so the order of the multiplications, and the unit, stay
+  as written. The literal route is taken when a factor is a number or has qualifiers, or when
+  a named dimension is missing or named twice; the literal route then reports the error as
+  before.
+
+  A formula's `sum_dim` drops one dimension per call. The early sum only pays off when the
+  dropped dimension is unique to one factor, or when nested calls drop several. A sum over a
+  dimension both factors share (the common `sum_dim(ef * index, greenhouse_gases)`) is a
+  contraction, and the rule cannot avoid the join over it.
+- **Not wired:** `MultiplicativeNode2` and `multiply_operands`. Their output must have the
+  union of the factors' dimensions, so a dimension the output lacks is an error today. Using
+  `keep_dims` there would turn that error into a silent sum, which is a modelling decision,
+  not an optimisation. The pipeline executor has no sum operation to fuse with.
+
+Verification:
+
+- `src/common/tests/test_multiply_early_sum.py`: 6 layouts × 3 join types × 5 random seeds,
+  against the literal route, plus a check that the join sees the reduced frames.
+- `src/nodes/tests/test_formula_sum_of_product.py`: 6 formulas × 3 seeds against the literal
+  route, plus a check that the planned route is taken.
+- Every formula node that sums over a product in the four instances available locally (11
+  nodes) gives identical output on both routes. Their timing is unchanged, because their
+  frames are small and they mostly sum over shared dimensions.
+
+### Drafts of steps 3–5: `nodes/uncertainty/`
+
+Nothing in the runtime imports these modules. Their tests are in
+`src/nodes/tests/test_uncertainty_draft.py`.
+
+- **`distributions.py`.** Distributions as frozen Pydantic models with a `kind` tag:
+  `point`, `normal`, `normal_range`, `lognormal`, `lognormal_range`, `uniform`, `loguniform`,
+  `triangular`, `beta`, `poisson`, `exponential`, `discrete`. `Distribution` is their tagged
+  union and `DistributionAdapter` validates and dumps one; its JSON schema lists every kind
+  with its fields and limits, which is what a form would be built from. Each kind has an
+  inverse CDF (`ppf`), an exact `expectation` and a `median`. Invalid parameters are refused
+  at construction. `parse_distribution` reads the old text grammar into these objects, for
+  import only; its patterns must match the whole cell, and a decimal point is a literal point.
+- **`sampling.py`.** `SampleDesign` (size, `lhs` or `random`, seed) and `UncertainVariable`.
+  A variable's samples depend only on its id and the seed, which gives correlation by variable
+  and common random numbers across scenarios. Sobol is left out because it would tie each
+  variable's samples to the set of all variables.
+- **`sample_frames.py`.** Option C helpers: `with_samples` and `samples_of` for an
+  `Array(Float64, N)` value column, `sum_samples` (the row sum Polars lacks, via
+  `np.add.reduceat`) and `summarise` (mean and quantiles).
+- **`reference.py`.** Option B for uncertain global number parameters:
+  `run_parameter_samples` sets each parameter to its sample, computes the node in its own run
+  with only the run cache, and stacks the outputs with an `iteration` column. It restores the
+  parameters afterwards. Uncertain dataset cells are not covered, because the runtime has no
+  way to give a dataset the current iteration.
+
+Open before any of this is used:
+
+- Step 2 (declared uncertainty, propagated in `InstanceGraph`) is not started. It is what
+  connects the drafts to datasets.
+- `sum_samples` treats a null row as zero but does not support a null inside a vector.
