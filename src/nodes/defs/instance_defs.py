@@ -287,7 +287,7 @@ class InstanceModelSpec(I18nBaseModel):
     """The figures stored on a submission of this model; see `nodes.defs.indicator_defs`."""
     theme_identifier: str | None = None
     sample_size: int = 0
-    """Sample only every Nth year in computations (0 = no sampling)."""
+    """The number of samples in a Monte Carlo run of this model (0 = no Monte Carlo); see `Context.sample_design`."""
     # Raw dimension configs — will be properly modeled later
     dimensions: list[dict[str, Any]] = Field(default_factory=list)
 

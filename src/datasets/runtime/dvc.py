@@ -215,8 +215,6 @@ class DVCDataset(DatasetWithFilters):
         df, prefix_length = self._load_prepared_prefix()
         df = self._filter_and_process_df(df, prepared_prefix_length=prefix_length)
         df = self.after_transformations(df)
-        if self.context.sample_size > 0:
-            df = self.sampler.interpret(self, df)
         if self.cache_key:
             self.cache_set(df)
 
@@ -445,9 +443,6 @@ class GenericDataset(DVCDataset):
         df = self._index_data(df)
         df = self.apply_transformations(df, temporal_ops, metric_column=self.column)
 
-        # Finalize processing
-        if self.context.sample_size > 0:
-            df = self._sample(df)
         self.cache_set(df)
 
         return df

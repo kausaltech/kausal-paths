@@ -20,7 +20,7 @@ import pytest
 from kausal_common.i18n.pydantic import TranslatedString
 
 from common.polars import DataFrameMeta, PathsDataFrame, to_ppdf
-from nodes.constants import FORECAST_COLUMN, UNCERTAINTY_COLUMN, VALUE_COLUMN, YEAR_COLUMN
+from nodes.constants import FORECAST_COLUMN, SAMPLE_COLUMN, VALUE_COLUMN, YEAR_COLUMN
 from nodes.node import Node
 from nodes.tests.factories import InstanceConfigFactory, InstanceFactory
 from nodes.uncertainty.distributions import (
@@ -255,9 +255,9 @@ def test_reference_loop_gives_one_output_per_sample_and_restores_the_parameter()
 
     out = run_parameter_samples(context, node, {'factor': variable}, design)
 
-    assert UNCERTAINTY_COLUMN in out.primary_keys
+    assert SAMPLE_COLUMN in out.primary_keys
     draws = sample(variable, design)
-    first_year = out.filter(pl.col(YEAR_COLUMN) == 2020).sort(UNCERTAINTY_COLUMN)
+    first_year = out.filter(pl.col(YEAR_COLUMN) == 2020).sort(SAMPLE_COLUMN)
     assert np.allclose(first_year[VALUE_COLUMN].to_numpy(), draws)
     assert param.value == 1.0
     assert node.get_output_pl()[VALUE_COLUMN].to_list() == [1.0, 2.0]
@@ -269,4 +269,11 @@ def test_reference_loop_uses_the_same_samples_in_every_run() -> None:
     variable = UncertainVariable.from_text('factor', '1±0.1')
     first = run_parameter_samples(context, node, {'factor': variable}, design)
     second = run_parameter_samples(context, node, {'factor': variable}, design)
-    assert first.sort([UNCERTAINTY_COLUMN, YEAR_COLUMN]).equals(second.sort([UNCERTAINTY_COLUMN, YEAR_COLUMN]))
+    assert first.sort([SAMPLE_COLUMN, YEAR_COLUMN]).equals(second.sort([SAMPLE_COLUMN, YEAR_COLUMN]))
+
+
+def test_context_sample_design_follows_sample_size(context: Context) -> None:
+    context.sample_size = 0
+    assert context.sample_design is None
+    context.sample_size = 50
+    assert context.sample_design == SampleDesign(size=50, method='lhs', seed=0)

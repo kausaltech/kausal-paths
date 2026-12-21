@@ -789,7 +789,5 @@ class CityDataset(GenericDataset, ObservationDataset):
             df = df.with_columns(pl.lit(False).alias(FORECAST_COLUMN))  # noqa: FBT003
         df = self._index_data(df)
         df = self.apply_transformations(df, temporal_ops, metric_column=self.column)
-        if self.context.sample_size > 0:
-            df = self._sample(df)
         self.cache_set(df)
         return df

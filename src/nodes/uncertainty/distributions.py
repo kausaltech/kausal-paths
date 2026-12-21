@@ -17,7 +17,7 @@ onto it without the distribution knowing how they were drawn. It also exposes it
 ``expectation`` and ``median``; which of the two a deterministic run uses is discussed in
 ``docs/plans/monte-carlo-uncertainty.md`` §7.
 
-``parse_distribution`` reads the text grammar of the experimental ``DatasetSampler``
+``parse_distribution`` reads the text grammar of the retired ``DatasetSampler``
 (``12±3(log)`` and so on). It exists for importing old data and spreadsheet shorthand only:
 the text is parsed into an object at import, and the object is what gets stored.
 """
@@ -145,7 +145,7 @@ class NormalRange(_Range):
 
 
 class LogNormal(BaseDistribution):
-    """A lognormal given by its arithmetic mean and standard deviation, as ``DatasetSampler`` reads ``mean±sd(log)``."""
+    """A lognormal given by its arithmetic mean and standard deviation, as the old ``DatasetSampler`` read ``mean±sd(log)``."""
 
     kind: Literal['lognormal'] = 'lognormal'
     mean: PositiveFloat
@@ -344,7 +344,7 @@ def _normal_interval(match: re.Match[str]) -> Normal:
     return Normal(mean=mean, sd=(upper - lower) / 2 / Z_95)
 
 
-# The DatasetSampler grammar. Tried in order; the first pattern that matches the whole cell wins.
+# The retired DatasetSampler's grammar. Tried in order; the first pattern that matches the whole cell wins.
 _GRAMMAR: list[tuple[re.Pattern[str], Callable[[re.Match[str]], BaseDistribution]]] = [
     (re.compile(rf'({_NUM})-({_NUM})\(log\)'), lambda m: LogUniform(low=float(m[1]), high=float(m[2]))),
     (re.compile(rf'({_NUM})-({_NUM})'), lambda m: Uniform(low=float(m[1]), high=float(m[2]))),

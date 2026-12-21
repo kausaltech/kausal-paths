@@ -58,8 +58,13 @@ DATASET_NAME_SEPARATOR = '; '
 
 # Impact constants
 IMPACT_COLUMN = 'Impact'
-# Probability iterations for Monte Carlo
+# The id of a model dimension some instances declare ("modelling basis": median, expectation,
+# a named source), which a few code paths treat specially. It is not where Monte Carlo samples
+# go: those travel as `pl.Array` value columns (`nodes.uncertainty.sample_frames`), and a
+# stacked frame of outputs per sample uses SAMPLE_COLUMN.
 UNCERTAINTY_COLUMN = 'iteration'
+# The sample index in a frame that stacks one output per Monte Carlo sample.
+SAMPLE_COLUMN = 'sample'
 
 # Action as it is in the active scenario
 SCENARIO_ACTION_GROUP = 'Scenario'

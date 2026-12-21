@@ -1,8 +1,9 @@
 """
 Monte Carlo uncertainty: a draft of the pieces in ``docs/plans/monte-carlo-uncertainty.md``.
 
-Nothing in the runtime imports this package yet. It holds the parts the plan proposes so that
-they can be read, tested and argued about before anything is wired in:
+The data side uses ``distributions`` (a data point's distribution) and ``sampling``
+(`DatasetSnapshot.to_sample_frame`, `Context.sample_design`); node computation does not use
+any of it yet:
 
 - ``distributions``: distributions as typed objects with named parameters and an inverse CDF (§7).
 - ``sampling``: draws by variable, with a seed per variable and Latin hypercube by default, so

@@ -13,7 +13,7 @@ memory blow-up that defeats naive implementations.
 
 ## 1. What exists
 
-There is an experimental sampler in `DatasetSampler` (`src/datasets/runtime/base.py`).
+There was an experimental sampler in `DatasetSampler` (`src/datasets/runtime/base.py`, removed in step 3).
 
 - A dataset cell may hold a string such as `12±3(log)` instead of a number. A regex table
   (`get_sample`) turns it into N draws from the distribution: lognormal, normal, uniform,
@@ -501,10 +501,8 @@ trip, the sync rule), one test each in `test_instance_parser.py` and `test_insta
 
 Not done in step 2:
 
-- **The `iteration` special cases and the `'median'` category are still there.** They belong
-  to the old text sampler (`DatasetSampler`), which two YAML instances still switch on with
-  `sample_size`. Removing them now would change those instances' outputs with nothing to
-  replace the sampler, so they go when step 3's sampling replaces it.
+- **The `iteration` special cases and the `'median'` category are still there.** Step 3 found
+  that they serve a model dimension, not the sampler; see below.
 - **Nothing reads distributions at run time yet.** The runtime uses `value`, the expectation,
   which is right for the deterministic mode. Sampling them is step 3.
 - **No editor or API writes them.** Only `set_data_point_distribution` and the snapshot import
@@ -514,3 +512,44 @@ Not done in step 2:
 - **DVC format.** A DVC dataset cannot carry distributions yet. The natural format is a
   companion string column per uncertain metric, `<metric>__dist`, holding the JSON dump,
   in the way qualifiers use `__qual`; `load_dvc_dataset` would turn it into rows.
+
+### Step 3: sampling by variable (2026-12-21)
+
+- **A data point is a variable.** Its distribution is sampled as the variable
+  `datapoint:<uuid>` (`datasets.snapshot.data_point_variable_id`). The uuid survives edits and
+  revisions, so a changed distribution keeps its uniforms and its samples move smoothly; a
+  copy of a dataset rekeys its points and samples them afresh. Variables shared between cells
+  (`{kind: ref, ...}`, §7) are still not built.
+- **`Context.sample_design`** is `SampleDesign(size=sample_size)` (Latin hypercube, seed 0), or
+  None when the instance's `sample_size` is 0. The seed is fixed, so every run, scenario and
+  process draws the same samples. `sample_size` keeps its name and place in the spec; its
+  docstring, which said it sampled every Nth year, now says what it is.
+- **`DatasetSnapshot.to_sample_frame(dimensions, design)`** is `to_frame` with samples: a metric
+  declared uncertain becomes a `pl.Array(pl.Float64, N)` column whether or not any of its cells
+  has a distribution, so the column type follows from the declaration. A cell with a
+  distribution holds its samples, one without repeats its value, and a missing value stays
+  null. Other metrics stay `Float64`. A distribution on a metric not declared uncertain, or two
+  distributions for one cell, is an error. Nothing calls it from node computation yet; that
+  is steps 4 and 5.
+- **The old text sampler is gone.** `DatasetSampler` and its calls in the DVC, inline and
+  framework dataset loaders are removed. The two instances with `sample_size` (10 and 100)
+  were checked before removing it: no dataset either of them reads at its pinned commit has
+  text in a value column, so the sampler returned every frame unchanged, and removing it
+  changes no output.
+
+**`iteration` is a model dimension, not only the sampler's column.** Step 2 planned to drop
+the special cases for `iteration` and its `'median'` category. They turned out to serve a
+dimension that real models declare with the same id: the health module, several NZC
+instances, a city model and the transport module have an `iteration` dimension ("modelling basis")
+with categories such as `median`, `expectation` and named sources. The validation skips in
+`Node`, the `expectation` binding tag (`_expectation` in `common/polars_ext.py`), the `median`
+filter in `metric_gen.py` and the action's value-of-information graph all act on it. They
+stay. Monte Carlo must not use the name: samples travel in `Array` columns, and a frame that
+stacks one output per sample (the reference loop, `nodes.uncertainty.reference`) now uses
+`SAMPLE_COLUMN = 'sample'`. The modules that declare the dimension are to be rewritten without it
+(decided 2026-12-21). Until then nothing here may break them; once they are rewritten, the
+special cases and `UNCERTAINTY_COLUMN` can go.
+
+Tests: `src/datasets/tests/test_sample_frame.py` (samples per cell and their expectation,
+common random numbers across datasets, the seed, column types from the declaration,
+refusals), and a `Context.sample_design` test in `test_uncertainty_draft.py`.

@@ -35,6 +35,7 @@ from nodes.actions.action import ActionNode
 from nodes.exceptions import NodeError, ParameterError
 from nodes.node import Node
 from nodes.node_cache import NodeHasher
+from nodes.uncertainty.sampling import SampleDesign
 
 from .graph_layout import NodeGraphClassifier, NodeGraphClusterer
 from .scenario import ScenarioKind
@@ -154,6 +155,7 @@ class Context:
     """The end year for the model. This is the last year for which data is computed."""
 
     sample_size: int
+    """Samples in a Monte Carlo run, 0 for none; see `sample_design`."""
 
     unit_registry: CachingUnitRegistry
     """The pint unit registry used for unit parsing, conversion, and formatting."""
@@ -287,6 +289,18 @@ class Context:
 
     def __repr__(self) -> str:
         return self.__str__()
+
+    @property
+    def sample_design(self) -> SampleDesign | None:
+        """
+        Return how a Monte Carlo run of this model draws its samples, or None when the model has none.
+
+        The seed is fixed, so every run, scenario and process draws the same samples; that is
+        what keeps an action's impact (a difference of two scenarios) free of sampling noise.
+        """
+        if self.sample_size <= 0:
+            return None
+        return SampleDesign(size=self.sample_size)
 
     @cached_property
     def qualifiers(self) -> QualifierCatalog:

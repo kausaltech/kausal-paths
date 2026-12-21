@@ -2,28 +2,19 @@
 
 import hashlib
 import inspect
-import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import KW_ONLY, dataclass, field
-from functools import cached_property, wraps
+from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Concatenate, Literal, TypedDict
 
-import numpy as np
 import orjson
-import polars as pl
-from numpy.random import default_rng  # TODO Could call Generator to give hints about rng attributes but requires code change
-from numpy.typing import NDArray
 
 from kausal_common.deployment import get_deployment_build_id
 from kausal_common.perf.perf_context import PerfKind, estimate_size_bytes
 
 from common import polars as ppl, qualifiers
-from nodes.constants import (
-    FORECAST_COLUMN,
-    UNCERTAINTY_COLUMN,
-)
 from nodes.defs.transform_def import (
     TEMPORAL_FILL_KINDS,
     PortTransformOp,
@@ -268,14 +259,6 @@ class Dataset(ABC):
         df = self.load_internal()
         return df.copy()
 
-    @cached_property
-    def sampler(self) -> DatasetSampler:
-        return DatasetSampler()
-
-    @measure_dataset_call('dataset.sample')
-    def _sample(self, df: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
-        return self.sampler.interpret(self, df)
-
 
 class FilterDatasetKwargs(DatasetKwargs):
     column: str | None
@@ -378,144 +361,4 @@ class DatasetWithFilters(Dataset, ABC):
         df = self.before_temporal_fill(df)
         df = self.apply_transformations(df, from_temporal, metric_column=self.column)
         ppl.validate_ppdf(df)
-        return df
-
-
-type SampleRet = NDArray[np.float64]
-
-
-class DatasetSampler:
-    def __init__(self):
-        self.rng = default_rng()
-
-    def loguniform(self, match, size) -> SampleRet:
-        low = np.log(float(match.group(1)))
-        high = np.log(float(match.group(2)))
-        return np.exp(self.rng.uniform(low, high, size))
-
-    def uniform(self, match, size) -> SampleRet:
-        low = float(match.group(1))
-        high = float(match.group(2))
-        return self.rng.uniform(low, high, size)
-
-    def lognormal_plusminus(self, match, size) -> SampleRet:
-        mean_lognormal = float(match.group(1))
-        std_lognormal = float(match.group(2))
-        sigma = np.sqrt(np.log(1 + (std_lognormal**2) / (mean_lognormal**2)))
-        mu = np.log(mean_lognormal) - (sigma**2) / 2
-        return self.rng.lognormal(mu, sigma, size)
-
-    def normal_plusminus(self, match, size) -> SampleRet:
-        loc = float(match.group(1))
-        scale = float(match.group(2))
-        return self.rng.normal(loc, scale, size)
-
-    def normal_interval(self, match, size) -> SampleRet:
-        loc = float(match.group(1))
-        lower = float(match.group(2))
-        upper = float(match.group(3))
-        scale = (upper - lower) / 2 / 1.959963984540054
-        return self.rng.normal(loc, scale, size)
-
-    def beta(self, match, size) -> SampleRet:
-        a = float(match.group(1))
-        b = float(match.group(2))
-        return self.rng.beta(a, b, size)
-
-    def poisson(self, match, size) -> SampleRet:
-        lam = float(match.group(1))
-        return self.rng.poisson(lam, size)
-
-    def exponential(self, match, size) -> SampleRet:
-        mean = float(match.group(1))
-        return self.rng.exponential(scale=mean, size=size)
-
-    def problist(self, match, size) -> SampleRet:
-        s = match.group(1)
-        s = [float(x) for x in s.split(',')]
-        return self.rng.choice(s, size, replace=True)
-
-    def scalar(self, match, size) -> SampleRet:
-        value = float(match.group(1))
-        return np.repeat(value, size)
-
-    def get_sample(self, dist_string: str, size: int) -> SampleRet:
-        pos = r'(\d*.?\d+)'
-        real = r'(\-?\d*.?\d+)'
-        real2 = r'\-?\d*.?\d+'
-        expressions = {
-            'Loguniform': r'%s-%s\(log\)' % (pos, pos),  # low - high (log)
-            'Uniform': r'%s-%s' % (real, real),  # low - high
-            'Lognormal_plusminus': r'%s(?:\+-|±)%s\(log\)' % (pos, pos),  # mean +- sd (log)
-            'Normal_plusminus': r'%s(?:\+-|±)%s' % (real, pos),  # mean +- sd
-            'Normal_interval': r'%s\(%s,%s\)' % (real, real, real),  # mean (lower - upper) for 95 % CI
-            'Beta': r'(?i)beta\(%s,%s\)' % (pos, pos),  # Beta(a, b)
-            'Poisson': r'(?i)poisson\(%s\)' % pos,  # Poisson(lambda)
-            'Exponential': r'(?i)exponential\(%s\)' % pos,  # Exponential(mean)
-            'Problist': r'\[(%s(,%s)*)\]' % (real2, real2),  # [x1, x2, ... , xn]
-            'Scalar': real,  # value
-        }
-        functions = {
-            'Loguniform': self.loguniform,
-            'Uniform': self.uniform,
-            'Lognormal_plusminus': self.lognormal_plusminus,
-            'Normal_plusminus': self.normal_plusminus,
-            'Normal_interval': self.normal_interval,
-            'Beta': self.beta,
-            'Poisson': self.poisson,
-            'Exponential': self.exponential,
-            'Problist': self.problist,
-            'Scalar': self.scalar,
-        }
-
-        dist_string = dist_string.replace(' ', '')
-        for key, regex in expressions.items():  # noqa: B007
-            match = re.search(regex, dist_string)
-            if match:
-                break
-        else:
-            raise LookupError(self, f"String '{dist_string}' does not match any distribution.")
-        s = functions[key](match, size)
-        return s
-
-    def interpret(self, dataset: Dataset, df: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
-        size = dataset.context.sample_size
-        cols = []
-        for col in df.columns:
-            # FIXME Invent a generic way to ignore sampling when content is not probabilities
-            if col not in [FORECAST_COLUMN, 'Unit', 'UUID', 'muni'] + df.primary_keys and isinstance(df[col].dtype, pl.String):
-                cols += [col]
-        if size == 0 or len(cols) == 0:
-            # TODO Whether too use uncertainties depends on the node
-            # df = df.with_columns(pl.lit('median').cast(pl.Categorical).alias(UNCERTAINTY_COLUMN))
-            return df
-
-        meta = df.get_meta()
-        meta.primary_keys += [UNCERTAINTY_COLUMN]
-        df = df.with_columns(pl.arange(0, len(df)).alias('row_index'))
-
-        out = None
-        for col in cols:
-            dfc = pl.DataFrame()
-            for i in range(len(df)):
-                dist_string = df[col][i]
-                s = self.get_sample(dist_string, size)
-                median_value = np.median(s)
-                dfi = pl.DataFrame({
-                    'row_index': [i] * (size + 1),
-                    UNCERTAINTY_COLUMN: ['median'] + [str(num) for num in range(size)],
-                    col: [median_value] + list(s),
-                })
-                dfi = dfi.with_columns(pl.col('row_index').cast(pl.Int64))
-                dfc = pl.concat([dfc, dfi])
-            if out is None:
-                out = dfc
-            else:
-                out = out.join(dfc, how='inner', on=['row_index', UNCERTAINTY_COLUMN])
-
-        df = df.drop(cols)
-        df = df.join(out, how='inner', on='row_index').drop('row_index')  # type: ignore
-        df = ppl.to_ppdf(df, meta=meta)
-        df = df.with_columns(pl.col(UNCERTAINTY_COLUMN).cast(pl.Categorical))
-
         return df
