@@ -21,6 +21,9 @@ from nodes.uncertainty.sample_frames import (
     constant,
     fill_null,
     forward_fill,
+    has_nan,
+    interpolate_samples,
+    interpolate_then_backfill,
     map_samples,
     sample_element,
     slice_samples,
@@ -240,3 +243,49 @@ def test_a_partial_factor_is_completed_with_unity_in_every_sample() -> None:
 
     assert completed[VALUE_COLUMN].to_list() == [[2.0, 3.0, 4.0], [1.0, 1.0, 1.0]]
     assert completed.select(constant(1.0, VECTOR).alias('c'))['c'].to_list() == [[1.0, 1.0, 1.0]]
+
+
+def _per_sample(df: pl.DataFrame, column: str, expr: pl.Expr) -> list[list[float | None]]:
+    """Apply ``expr`` (on the column renamed ``v``) to each sample of ``column`` on its own, rows by sample."""
+    size = df.schema[column].size  # type: ignore[attr-defined]
+    columns = [df.select(sample_element(column, i).alias('v')).select(expr.alias('v'))['v'].to_list() for i in range(size)]
+    return [list(row) for row in zip(*columns, strict=True)]
+
+
+def _as_lists(series: pl.Series) -> list[list[float | None]]:
+    size = series.dtype.size  # type: ignore[attr-defined]
+    return [[None] * size if row is None else list(row) for row in series.to_list()]
+
+
+def _close(actual: list[list[float | None]], expected: list[list[float | None]]) -> bool:
+    """Whether the two agree on where values are missing and are close elsewhere."""
+    a = np.array(actual, dtype=float)
+    b = np.array(expected, dtype=float)
+    return a.shape == b.shape and np.allclose(a, b, equal_nan=True)
+
+
+GAPPY = pl.DataFrame(
+    {'v': [None, [1.0, None, 7.0], None, [3.0, 30.0, None], [5.0, 50.0, 9.0], None]},
+    schema={'v': VECTOR},
+)
+
+
+def test_interpolation_of_vectors_is_each_samples_interpolation() -> None:
+    """A value missing in one sample only is filled from that sample's neighbours; ends stay empty."""
+    assert _close(_as_lists(interpolate_samples(GAPPY, 'v')), _per_sample(GAPPY, 'v', pl.col('v').interpolate()))
+    result = interpolate_samples(GAPPY, 'v')
+    assert result[0] is None
+    assert result[-1] is None
+
+
+def test_interpolation_then_backfill_of_vectors_is_each_samples() -> None:
+    expected = _per_sample(GAPPY, 'v', pl.col('v').interpolate().fill_null(strategy='backward'))
+    assert _close(_as_lists(interpolate_then_backfill(GAPPY, 'v')), expected)
+
+
+def test_nan_is_found_in_a_single_sample() -> None:
+    assert not has_nan(GAPPY, 'v')
+    with_nan = pl.DataFrame({'v': [[1.0, float('nan'), 2.0], None]}, schema={'v': VECTOR})
+    assert has_nan(with_nan, 'v')
+    assert has_nan(pl.DataFrame({'v': [float('nan')]}), 'v')
+    assert not has_nan(pl.DataFrame({'v': ['a']}), 'v')

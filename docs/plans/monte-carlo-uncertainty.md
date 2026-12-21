@@ -721,3 +721,45 @@ per sample for each of the 15 datasets.
 
 **Next.** The dataset pipeline (`interpolate`, `fill_null` and the temporal fills), then
 `GenericNode` (most of what still falls back in instance C) and the remaining action classes.
+
+### Step 5, third round: the dataset pipeline and `GenericNode` (2026-12-21)
+
+- **A dataset is processed once, not once per sample.** `SerializedDBDataset.load_internal`
+  passes the whole sample frame through the binding's transformations. Each transformation
+  takes the vectors when it is in `transforms._VECTOR_KINDS`; any other is applied to each
+  sample on its own (`apply_operation`). Most kinds work on rows or the year column and
+  needed nothing. `interpolate` is ported (`sample_frames.interpolate_samples`, linear by
+  position in each sample, computed in numpy), and the NaN rows dropped before a flatten are
+  dropped per sample only when some sample has one (`_sum_without_nans`).
+- **The year fills of `GenericNode`'s datasets** (`add_missing_years`, `extend_values`,
+  `drop_unnecessary_levels`) take vectors.
+- **`GenericNode` decides for each operation**, as `PathsExt.get_operation` does for frame
+  operations. Node operations listed in `GenericNode._VECTOR_NODE_OPERATIONS` (dataset, add,
+  multiply, multiplier, impute, goal gap and a few others) take the vectors. Any other runs
+  once per sample through `Node.per_sample`, which slices the incoming frame and the node's
+  inputs and stacks the results. `GenericAction` and `ScenarioImpactNode` are vectorised.
+  So is `MixNode`, with a vector clip and fill.
+- **Scenario impact** with vectors: one scenario can compute vectors where the other computes
+  plain values (an uncertain action that is off in the reference), so the plain side is
+  broadcast before the blocks are stacked. The tolerance below which a difference counts as
+  none is applied element by element.
+
+**Checked against the loop** on instances A, B and C in all three modes (one dataset,
+action datasets, all database datasets uncertain), N = 8: equal to rounding in all nine runs.
+The outcome varies across samples in every instance (a spread of up to a third of its
+value), so equality is not trivial.
+
+**Timing**, N = 1000, all samples at once:
+
+| Instance | Uncertain datasets | Previous round | Now |
+|---|---|---|---|
+| A | 1 | 10 s | 5 s |
+| A | all 15 | 127 s | 6 s |
+| B | all | — | 1.3 s |
+| C | all | — | 37 s |
+
+At N = 200, instance C went from 30.5 s to 4.5 s. What remains there is five formula nodes
+that use functions not yet ported, and `add_to_existing_dims`, which runs per sample.
+
+**Next.** The formula functions instance C uses and the split operations of `GenericNode`;
+then action impacts per sample and summaries in the API.

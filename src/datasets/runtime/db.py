@@ -22,7 +22,7 @@ from datasets.runtime.base import DatasetWithFilters
 from nodes.constants import (
     YEAR_COLUMN,
 )
-from nodes.uncertainty.sample_frames import sample_element, slice_samples, stack_samples
+from nodes.uncertainty.sample_frames import sample_element
 from nodes.uncertainty.sampling import ActiveSample, AllSamples
 from nodes.units import Unit, unit_registry
 
@@ -77,10 +77,9 @@ class SerializedDBDataset(DatasetWithFilters):
         assert self.payload_store is not None
         active = self.context.active_sample
         if isinstance(active, AllSamples) and self.uncertain_columns():
-            # The pipeline (filters, interpolation, extension) has not been checked with sample
-            # vectors, so it runs once per sample and the results are stacked.
-            raw = self.payload_store.get_sample_frame(self.payload_ref, active.design)
-            df = stack_samples([self._process_payload_frame(slice_samples(raw, i)) for i in range(active.design.size)])
+            # Each transformation takes the sample vectors, or loops over samples itself where it
+            # has not been shown to handle them (`nodes.transforms.apply_operation`).
+            df = self._process_payload_frame(self.payload_store.get_sample_frame(self.payload_ref, active.design))
         else:
             df = self._process_payload_frame(self._payload_frame(self.payload_ref, self.payload_store))
         self.memoize_df(df)

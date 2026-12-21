@@ -1614,6 +1614,33 @@ class Node:
             return df
         return self._compute_validated_once(target_node)
 
+    def per_sample(
+        self, step: Callable[[ppl.PathsDataFrame | None], ppl.PathsDataFrame | None], df: ppl.PathsDataFrame | None
+    ) -> ppl.PathsDataFrame | None:
+        """
+        Apply one step of this node's computation, sample by sample in a run of every sample at once.
+
+        For a step not shown to handle sample vectors. In an `AllSamples` run where ``df`` or
+        an input of this node holds sample vectors, the step is applied once per sample to that
+        sample of ``df``, reading only that sample of every input (`Context.sample_slice`), and
+        the results are stacked. Otherwise it is applied once.
+        """
+        active = self.context.active_sample
+        if not isinstance(active, AllSamples) or self.context.sample_slice is not None:
+            return step(df)
+        if not (df is not None and sample_columns(df)) and not self._reads_samples():
+            return step(df)
+        results = []
+        for index in range(active.design.size):
+            with self.context.slicing_samples(index):
+                results.append(step(slice_samples(df, index) if df is not None else None))
+        frames = [result for result in results if result is not None]
+        if not frames:
+            return None
+        if len(frames) != len(results):
+            raise NodeError(self, 'A computation step gave a result for some samples and none for others')
+        return stack_samples(frames)
+
     def takes_sample_vectors(self) -> bool:
         """Whether this node computes right with sample vectors; by default, whether its class is `vectorised`."""
         return self.vectorised

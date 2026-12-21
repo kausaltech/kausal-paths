@@ -247,6 +247,13 @@ def compute_scenario_impact(  # Gets inspiration from ActionNode.compute_impact
         renames[m] = '%s:Reference' % m
     reference_df = reference_df.rename(renames)
     df = current_df.paths.join_over_index(reference_df)
+    # One scenario may compute sample vectors where the other computes plain values (an
+    # uncertain action that is off in the reference), and the blocks are stacked below.
+    for m in mcols:
+        pair = [m, renames[m]]
+        sizes = [dtype.size for col in pair if isinstance(dtype := df.schema[col], pl.Array)]
+        if sizes:
+            df = df.with_columns([sample_frames.as_samples(df, col, sizes[0]).alias(col) for col in pair])
 
     impact_cols = []
     impact_units = {}
@@ -254,9 +261,16 @@ def compute_scenario_impact(  # Gets inspiration from ActionNode.compute_impact
         wc = pl.col(m)
         wref = pl.col('%s:Reference' % m)
         tol = 1e-6
-        wref = pl.when((wc - wref).abs() < (tol * wref).abs()).then(wc).otherwise(wref)
         ic_name = '%s:Impact' % m
-        ic = (wc - wref).alias(ic_name)
+        if isinstance(df.schema[m], pl.Array):
+            # Element by element: |wc - wref| < tol * |wref| exactly when the ratio is below tol,
+            # and the ratio is inf or NaN where wref is zero, which keeps the difference.
+            element = pl.element()
+            keep = ((wc - wref) / wref).arr.eval(pl.when(element.abs() < tol).then(0.0).otherwise(1.0))
+            ic = ((wc - wref) * keep).alias(ic_name)
+        else:
+            wref = pl.when((wc - wref).abs() < (tol * wref).abs()).then(wc).otherwise(wref)
+            ic = (wc - wref).alias(ic_name)
         impact_cols.append(ic)
         impact_units[ic_name] = df.get_unit(m)
 

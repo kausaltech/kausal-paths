@@ -133,6 +133,9 @@ class PathsExt:
     _VECTOR_OPERATIONS: ClassVar[frozenset[str]] = frozenset({
         'arithmetic_inverse',
         'complement',
+        'add_missing_years',
+        'drop_unnecessary_levels',
+        'extend_values',
         'forecast_only',
         'geometric_inverse',
         'inventory_only',
@@ -1707,6 +1710,8 @@ class PathsExt:
         df = df.paths.to_wide()
         yearrange = range(df[YEAR_COLUMN].min(), (df[YEAR_COLUMN].max() + 1))  # type: ignore
         nullcount = df.null_count().sum_horizontal()[0]
+        if not nullcount and any(sample_frames.has_null_samples(df, col) for col in df.columns):
+            nullcount = 1
 
         unique_years = df[YEAR_COLUMN].n_unique()
         missing_years = unique_years < len(yearrange)
@@ -1724,7 +1729,12 @@ class PathsExt:
             # rebuilding the year index when only values are missing.
             value_cols = [col for col in df.columns if col not in (YEAR_COLUMN, FORECAST_COLUMN)]
             df = df.with_columns(
-                *[pl.col(col).interpolate().fill_null(strategy='backward') for col in value_cols],
+                *[
+                    pl.lit(sample_frames.interpolate_then_backfill(df, col)).alias(col)
+                    if isinstance(df.schema[col], pl.Array)
+                    else pl.col(col).interpolate().fill_null(strategy='backward')
+                    for col in value_cols
+                ],
                 pl.col(FORECAST_COLUMN).fill_null(strategy='backward'),
             )
 

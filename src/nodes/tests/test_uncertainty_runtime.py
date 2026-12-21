@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import numpy as np
@@ -29,6 +30,9 @@ from nodes.uncertainty.sample_frames import unstack_samples
 from nodes.uncertainty.sampling import ActiveSample, AllSamples, SampleDesign, UncertainVariable, sample
 from nodes.uncertainty.vectorised import run_all_samples
 from nodes.units import unit_registry
+
+if TYPE_CHECKING:
+    from common.polars import PathsDataFrame
 
 pytestmark = pytest.mark.django_db
 
@@ -214,3 +218,76 @@ def test_an_empty_cell_of_an_uncertain_metric_is_empty_in_every_sample() -> None
     context.set_active_sample(AllSamples(design=DESIGN))
     assert value_2019() == [None]
     context.set_active_sample(None)
+
+
+def _node_of_class(ic: InstanceConfig, identifier: str, node_class: str, unit: str, quantity: str, role: str | None) -> None:
+    """Add a node of ``node_class`` reading an uncertain 2020 value and a certain 2023 value, with no years between."""
+    dataset = DatasetFactory.create(identifier=f'test/{identifier}', scope=ic)
+    metric = DatasetMetricFactory.create(
+        schema=dataset.schema, name='value', label='Value', unit=unit, spec={UNCERTAIN_SPEC_KEY: True}
+    )
+    point = DataPointFactory.create(dataset=dataset, metric=metric, date=date(2020, 1, 1), value=Decimal(4))
+    DataPointFactory.create(dataset=dataset, metric=metric, date=date(2023, 1, 1), value=Decimal(8))
+    set_data_point_distribution(point, DISTRIBUTION)
+    materialize_dataset(dataset)
+    port_id = uuid4()
+    node = NodeConfig.objects.create(
+        instance=ic,
+        identifier=identifier,
+        name=identifier,
+        spec=NodeSpec(
+            type_config=SimpleConfig(node_class=node_class),
+            input_ports=[InputPortDef(id=port_id, unit=unit_registry.parse_units(unit), quantity=quantity, role=role)],
+            output_ports=[OutputPortDef(id=uuid4(), unit=unit_registry.parse_units(unit), quantity=quantity, dimensions=[])],
+        ),
+    )
+    NodeInputPortBinding.objects.create(instance=ic, node=node, port_id=port_id, dataset=dataset, metric=metric)
+
+
+@pytest.mark.parametrize(
+    ('node_class', 'unit', 'quantity', 'role'),
+    [('nodes.generic.GenericNode', 't/a', 'emissions', None), ('nodes.simple.MixNode', '%', 'mix', 'activity')],
+)
+def test_a_vectorised_node_class_equals_the_reference_loop(node_class: str, unit: str, quantity: str, role: str | None) -> None:
+    """The class takes the vectors, and the years it fills between the dataset's values are filled in each sample."""
+    ic = _instance()
+    _node_of_class(ic, 'node', node_class, unit, quantity, role)
+    context = ic._create_from_config(source=PreferredInstanceSource.DRAFT).context
+    node = context.nodes['node']
+    assert node.takes_sample_vectors()
+
+    reference = run_samples(context, node, DESIGN)
+    vectors = run_all_samples(context, node, DESIGN)
+
+    assert vectors.schema[VALUE_COLUMN] == pl.Array(pl.Float64, DESIGN.size)
+    long = unstack_samples(vectors, SAMPLE_COLUMN)
+    keys = [YEAR_COLUMN, SAMPLE_COLUMN]
+    a = long.select([*keys, VALUE_COLUMN]).sort(keys)
+    b = reference.select([*keys, VALUE_COLUMN]).sort(keys)
+    assert a[keys].equals(b[keys])
+    assert np.allclose(a[VALUE_COLUMN].to_numpy(), b[VALUE_COLUMN].to_numpy())
+    if node_class.endswith('GenericNode'):
+        # GenericNode fills the years between a dataset's values; a mix leaves them out.
+        assert set(a[YEAR_COLUMN]) >= {2021, 2022}
+
+
+def test_a_step_without_vector_support_runs_once_per_sample() -> None:
+    ic = _instance()
+    _node_reading(ic, 'uncertain', uncertain=True)
+    context = ic._create_from_config(source=PreferredInstanceSource.DRAFT).context
+    node = context.nodes['uncertain']
+    vectors = run_all_samples(context, node, DESIGN)
+
+    def square_root(df: PathsDataFrame | None) -> PathsDataFrame | None:
+        # Polars has no square root of an array column, so this works only on one sample at a time.
+        assert df is not None
+        return df.with_columns(pl.col(VALUE_COLUMN).sqrt())
+
+    context.set_active_sample(AllSamples(design=DESIGN))
+    try:
+        result = node.per_sample(square_root, vectors)
+    finally:
+        context.set_active_sample(None)
+    assert result is not None
+    expected = np.sqrt(np.array(vectors.filter(pl.col(YEAR_COLUMN) == 2020)[VALUE_COLUMN].to_list()[0]))
+    assert np.allclose(result.filter(pl.col(YEAR_COLUMN) == 2020)[VALUE_COLUMN].to_list()[0], expected)

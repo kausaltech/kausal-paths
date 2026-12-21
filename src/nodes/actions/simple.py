@@ -36,6 +36,9 @@ class GenericAction(GenericNode, ActionNode):
 
     no_effect_value = 0.0
 
+    vectorised = True
+    """`GenericNode` decides for each operation; the disabled action's constant is the same in every sample."""
+
     def compute_effect(self) -> PathsDataFrame:
         df = super().compute()
         if not self.is_enabled():

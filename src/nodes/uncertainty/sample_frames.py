@@ -14,9 +14,10 @@ A null row counts as zero in a sum, as a null does in ``pl.sum``. A null *inside
 not supported in this draft: numpy sees it as NaN, and NaN propagates.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+import numpy.typing as npt
 import polars as pl
 
 from common import polars as ppl
@@ -183,6 +184,16 @@ def fill_null(df: pl.DataFrame, column: str, value: float) -> pl.Expr:
     return filled.fill_null(constant(value, dtype))
 
 
+def has_nan(df: pl.DataFrame, column: str) -> bool:
+    """Return whether some value of ``column``, in some sample if it holds sample vectors, is NaN."""
+    dtype = df.schema[column]
+    if isinstance(dtype, pl.Array):
+        return bool(df.select(pl.col(column).arr.eval(pl.element().is_nan()).arr.any().any()).item())
+    if not dtype.is_float():
+        return False
+    return bool(df.select(pl.col(column).is_nan().any()).item())
+
+
 def has_null_samples(df: pl.DataFrame, column: str) -> bool:
     """Return whether some vector of ``column`` is null in some samples but not all (a row some samples lack)."""
     if not isinstance(df.schema[column], pl.Array):
@@ -228,22 +239,30 @@ def coalesce_samples(df: pl.DataFrame, left: str, right: str) -> pl.Series:
     return vectors[left]
 
 
-def forward_fill(df: pl.DataFrame, column: str, over: Sequence[str]) -> pl.Expr:
+def forward_fill(
+    df: pl.DataFrame, column: str, over: Sequence[str], strategy: Literal['forward', 'backward'] = 'forward'
+) -> pl.Expr:
     """
-    Return ``pl.col(column).fill_null(strategy='forward')`` (within groups of ``over``), per sample for sample vectors.
+    Return ``pl.col(column).fill_null(strategy=strategy)`` (within groups of ``over``), per sample for sample vectors.
 
     Polars fills only whole null rows of an ``Array`` column. A vector null in some samples
     only (a row some samples lack) is filled element by element, as each sample on its own
     would be.
     """
     dtype = df.schema[column]
-    if isinstance(dtype, pl.Array) and df.select(pl.col(column).arr.eval(pl.element().is_null()).arr.any().any()).item():
-        parts = [sample_element(column, i).fill_null(strategy='forward') for i in range(dtype.size)]
+    if isinstance(dtype, pl.Array) and has_null_samples(df, column):
+        parts = [sample_element(column, i).fill_null(strategy=strategy) for i in range(dtype.size)]
         if over:
             parts = [part.over(list(over)) for part in parts]
         return pl.when(pl.all_horizontal([part.is_null() for part in parts])).then(None).otherwise(pl.concat_arr(parts))
-    expr = pl.col(column).fill_null(strategy='forward')
+    expr = pl.col(column).fill_null(strategy=strategy)
     return expr.over(list(over)) if over else expr
+
+
+def interpolate_then_backfill(df: pl.DataFrame, column: str) -> pl.Series:
+    """Return ``pl.col(column).interpolate().fill_null(strategy='backward')`` computed for each sample."""
+    interpolated = pl.DataFrame([interpolate_samples(df, column)])
+    return interpolated.select(forward_fill(interpolated, column, [], strategy='backward').alias(column))[column]
 
 
 def zero_filled_samples(df: pl.DataFrame, column: str) -> Samples:
@@ -255,6 +274,58 @@ def zero_filled_samples(df: pl.DataFrame, column: str) -> Samples:
         return np.zeros((0, dtype.size))
     filled = df[column].arr.eval(pl.element().fill_null(0.0)).fill_null(pl.Series([[0.0] * dtype.size], dtype=dtype))
     return np.array(filled.to_numpy(), dtype=np.float64).reshape(df.height, dtype.size)
+
+
+def samples_with_nulls(df: pl.DataFrame, column: str) -> tuple[Samples, npt.NDArray[np.bool_]]:
+    """Return the (rows, N) values of ``column`` and where they are null, whether a whole row or one sample."""
+    dtype = df.schema[column]
+    if not isinstance(dtype, pl.Array):
+        raise TypeError('Column %r holds no samples' % column)
+    if df.height == 0:
+        return np.zeros((0, dtype.size)), np.zeros((0, dtype.size), dtype=np.bool_)
+    all_null = pl.lit(pl.Series([[True] * dtype.size], dtype=pl.Array(pl.Boolean, dtype.size)))
+    nulls = df.select(pl.col(column).arr.eval(pl.element().is_null()).fill_null(all_null))[column]
+    mask = np.array(nulls.to_numpy(), dtype=np.bool_).reshape(df.height, dtype.size)
+    return zero_filled_samples(df, column), mask
+
+
+def series_of_samples(name: str, values: Samples, nulls: npt.NDArray[np.bool_]) -> pl.Series:
+    """Return ``values`` as a sample vector column, null where ``nulls`` says, and a null row where every sample is null."""
+    rows, size = values.shape
+    flat = pl.Series(name, values.ravel(), dtype=pl.Float64)
+    missing = np.flatnonzero(nulls.ravel())
+    if len(missing):
+        flat = flat.scatter(missing, None)
+    vectors = flat.reshape((rows, size)) if rows else pl.Series(name, [], dtype=pl.Array(pl.Float64, size))
+    empty_rows = nulls.all(axis=1) if rows else np.zeros(0, dtype=np.bool_)
+    if empty_rows.any():
+        vectors = pl.select(pl.when(pl.lit(pl.Series(empty_rows))).then(None).otherwise(pl.lit(vectors))).to_series()
+    return vectors.alias(name)
+
+
+def interpolate_samples(df: pl.DataFrame, column: str) -> pl.Series:
+    """
+    Return ``pl.col(column).interpolate()`` computed for each sample: interior nulls filled linearly by position.
+
+    Leading and trailing nulls stay null, and each sample is interpolated on its own, so a
+    value null in one sample is filled from that sample's neighbours.
+    """
+    values, nulls = samples_with_nulls(df, column)
+    rows = values.shape[0]
+    if rows == 0 or not nulls.any():
+        return df[column]
+    position = np.arange(rows)[:, None]
+    previous = np.maximum.accumulate(np.where(nulls, -1, position), axis=0)
+    following = np.minimum.accumulate(np.where(nulls, rows, position)[::-1], axis=0)[::-1]
+    interior = nulls & (previous >= 0) & (following < rows)
+    low = np.clip(previous, 0, rows - 1)
+    high = np.clip(following, 0, rows - 1)
+    samples = np.arange(values.shape[1])[None, :]
+    span = np.where(interior, high - low, 1)
+    weight = np.where(interior, (position - low) / span, 0.0)
+    filled = values[low, samples] + weight * (values[high, samples] - values[low, samples])
+    out = np.where(interior, filled, values)
+    return series_of_samples(column, out, nulls & ~interior)
 
 
 def sum_sample_groups(df: pl.DataFrame, keys: Sequence[str], columns: Sequence[str]) -> pl.DataFrame:
