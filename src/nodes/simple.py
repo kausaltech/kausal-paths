@@ -309,6 +309,7 @@ Missing values are assumed to be zero.
 
 Input nodes tagged 'impute' are excluded from the addition; their values overlay the result
 afterwards instead, replacing it wherever the tagged node has a value and leaving the rest untouched.""")
+    vectorised = True
     export_additive_input_ports_as_multi: ClassVar[bool] = False
     legacy_fixed_dataset_input_role = 'additive'
     additive_multi_input_excluded_tags: ClassVar[frozenset[str]] = frozenset({'non_additive'})
@@ -1401,6 +1402,7 @@ class SubtractiveNode(Node):  # FIXME Remove, when you clean Longmont.
 
 class SectorEmissions(AdditiveNode):
     explanation = _('This is a Sector Emissions Node. It is like Additive Node but for subsector emissions')
+    vectorised = True
     export_additive_input_ports_as_multi = True
     # FIXME Is this needed?
     quantity = 'emissions'
@@ -1447,6 +1449,7 @@ class MultiplicativeNode(SimpleNode, PipelineCompatibleNode):
     Input nodes tagged 'impute' take no part in the multiplication or addition; their values
     overlay the result afterwards, replacing it wherever the tagged node has a value.
     """)
+    vectorised = True
 
     allowed_parameters = [
         *SimpleNode.allowed_parameters,

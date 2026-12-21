@@ -35,7 +35,7 @@ from nodes.actions.action import ActionNode
 from nodes.exceptions import NodeError, ParameterError
 from nodes.node import Node
 from nodes.node_cache import NodeHasher
-from nodes.uncertainty.sampling import ActiveSample, SampleDesign
+from nodes.uncertainty.sampling import SampleDesign, SampleSelection
 
 from .graph_layout import NodeGraphClassifier, NodeGraphClusterer
 from .scenario import ScenarioKind
@@ -157,8 +157,16 @@ class Context:
     sample_size: int
     """Samples in a Monte Carlo run, 0 for none; see `sample_design`."""
 
-    active_sample: ActiveSample | None = None
-    """The sample being computed in a Monte Carlo run, or None for the deterministic model; see `set_active_sample`."""
+    active_sample: SampleSelection | None = None
+    """The sample, or all samples at once, a Monte Carlo run computes; None for the deterministic model."""
+
+    sample_slice: int | None = None
+    """
+    The one sample a node that cannot take sample vectors is being computed for, in an `AllSamples` run.
+
+    While it is set, every node output and dataset a node reads is cut to that sample. See
+    `Node.vectorised`.
+    """
 
     unit_registry: CachingUnitRegistry
     """The pint unit registry used for unit parsing, conversion, and formatting."""
@@ -306,9 +314,19 @@ class Context:
             return None
         return SampleDesign(size=self.sample_size)
 
-    def set_active_sample(self, sample: ActiveSample | None) -> None:
+    @contextmanager
+    def slicing_samples(self, index: int | None) -> Generator[None]:
+        """Set `sample_slice` for the duration of the block, restoring the previous one afterwards."""
+        previous = self.sample_slice
+        self.sample_slice = index
+        try:
+            yield
+        finally:
+            self.sample_slice = previous
+
+    def set_active_sample(self, sample: SampleSelection | None) -> None:
         """
-        Compute with ``sample``, or with the deterministic values when it is None.
+        Compute with ``sample`` (one sample, or `AllSamples`), or with the deterministic values when it is None.
 
         Only datasets with uncertain metrics read the sample. Each of them drops the frame and
         hash it kept, and the nodes reading it are marked modified, which invalidates their

@@ -47,6 +47,8 @@ from nodes.metric import DimensionalMetric
 from nodes.pipeline.compare import compare_node_with_lowered_pipeline
 from nodes.runtime_input import RuntimeInputPort
 from nodes.transforms import PipelineEnv, apply_port_transformations, filter_column_criterion
+from nodes.uncertainty.sample_frames import sample_columns, slice_samples, stack_samples
+from nodes.uncertainty.sampling import AllSamples
 from params.base import ParameterWithUnit
 
 from .debug import plot_node_output, print_node_output
@@ -535,7 +537,26 @@ class Node:
     'Parameters with their values.'
 
     allowed_parameters: ClassVar[Sequence[Parameter[Any]]]
+
     'All allowed parameters for this node class.'
+
+    vectorised: ClassVar[bool] = False
+    """
+    Whether `compute()` gives the right result when its inputs hold sample vectors.
+
+    In an `AllSamples` Monte Carlo run, a node that is not vectorised but reads sample vectors
+    is computed once per sample, each time reading only that sample (`Context.sample_slice`),
+    and the results are stacked. That is always right and as slow as a loop over samples; a
+    class is marked vectorised once every operation it uses has been shown to handle vectors.
+
+    The flag is not inherited: a subclass is vectorised only if it says so itself, because it
+    may compute differently from its parent.
+    """
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if 'vectorised' not in cls.__dict__:
+            cls.vectorised = False
 
     _baseline_values: ppl.PathsDataFrame | None
     'Cached output for the node in the baseline scenario.'
@@ -1418,6 +1439,8 @@ class Node:
                 raise NodeError(self, "Expecting unit '%s' in column '%s'; got '%s'" % (metric.unit, metric.column_id, unit))
 
             dt = df.schema[metric.column_id]
+            if isinstance(dt, pl.Array) and isinstance(self.context.active_sample, AllSamples):
+                continue
             if dt not in NUMERIC_DTYPES:
                 raise NodeError(self, "Output column '%s' is of wrong type (%s)" % (metric.column_id, dt))
             continue
@@ -1575,6 +1598,26 @@ class Node:
         return df
 
     def _compute_validated(self, target_node: Node | None = None) -> ppl.PathsDataFrame:
+        active = self.context.active_sample
+        if isinstance(active, AllSamples) and self.context.sample_slice is None and not self.vectorised and self._reads_samples():
+            frames = []
+            for index in range(active.design.size):
+                with self.context.slicing_samples(index):
+                    frames.append(self._compute_validated_once(target_node))
+            df = stack_samples(frames)
+            self.validate_output(df)
+            return df
+        return self._compute_validated_once(target_node)
+
+    def _reads_samples(self) -> bool:
+        """Return whether any input of this node, in the current `AllSamples` run, holds sample vectors."""
+        if any(dataset.uncertain_columns() for dataset in self.input_dataset_instances):
+            return True
+        if any(sample_columns(node.get_output_pl()) for node in self.input_nodes):
+            return True
+        return any(sample_columns(hook.target.get_base_output_pl()) for hook in self.hook_targets if hook.reads_base)
+
+    def _compute_validated_once(self, target_node: Node | None = None) -> ppl.PathsDataFrame:
         try:
             df = self.compute_output()
         except Exception as e:
@@ -1644,6 +1687,11 @@ class Node:
         """
         if not self.hooks:
             return self.get_output_pl()
+        if (index := self.context.sample_slice) is not None:
+            # Computed for every sample, outside the slice, then cut; see `Context.sample_slice`.
+            with self.context.slicing_samples(None):
+                df = self.get_base_output_pl()
+            return slice_samples(df, index)
         if self.status is NodeStatus.FAILED:
             raise self._failed_earlier_error()
         use_cache = not (self.disable_cache or self.context.skip_cache)
@@ -1666,6 +1714,30 @@ class Node:
             # Memoized failure: a node that already failed in this run is not recomputed.
             raise self._failed_earlier_error(target_node)
 
+        if (index := self.context.sample_slice) is not None:
+            # Computed for every sample, outside the slice, then cut; see `Context.sample_slice`.
+            with self.context.slicing_samples(None):
+                df, cache_res = self._get_full_output(target_node)
+            df = slice_samples(df, index)
+        else:
+            df, cache_res = self._get_full_output(target_node)
+        return self._shape_output(df, cache_res, target_node=target_node, metric=metric, skip_dim_test=skip_dim_test)
+
+    def _apply_hooks(self, base: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
+        """Apply the actions acting on this node; in an `AllSamples` run with sample vectors, once per sample."""
+        active = self.context.active_sample
+        if not isinstance(active, AllSamples) or not (
+            sample_columns(base)
+            or any(sample_columns(hook.action.get_output_pl()) for hook in self.hooks if hook.action.is_enabled())
+        ):
+            return apply_hooks(self, base)
+        frames = []
+        for index in range(active.design.size):
+            with self.context.slicing_samples(index):
+                frames.append(apply_hooks(self, slice_samples(base, index)))
+        return stack_samples(frames)
+
+    def _get_full_output(self, target_node: Node | None) -> tuple[ppl.PathsDataFrame, CacheResult[ppl.PathsDataFrame] | None]:
         use_cache = not (self.disable_cache or self.context.skip_cache)
         cache_res = None
         if use_cache:
@@ -1673,7 +1745,7 @@ class Node:
 
         if cache_res is None or not cache_res.is_hit:
             if self.hooks:
-                df = apply_hooks(self, self.get_base_output_pl())
+                df = self._apply_hooks(self.get_base_output_pl())
             else:
                 df = self._compute_validated(target_node)
             self._note_unmatched_filters()
@@ -1690,7 +1762,18 @@ class Node:
             self.mark_status(NodeStatus.OK)
 
         assert isinstance(df, ppl.PathsDataFrame)
+        return df, cache_res
 
+    def _shape_output(
+        self,
+        df: ppl.PathsDataFrame,
+        cache_res: CacheResult[ppl.PathsDataFrame] | None,
+        *,
+        target_node: Node | None,
+        metric: str | None,
+        skip_dim_test: bool,
+    ) -> tuple[ppl.PathsDataFrame, CacheResult[ppl.PathsDataFrame] | None]:
+        """Cut the full output to what ``target_node`` or ``metric`` asks for."""
         meta = df.get_meta()
 
         if self.minimum_year is not None:

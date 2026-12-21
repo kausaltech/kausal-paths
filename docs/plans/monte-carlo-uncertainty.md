@@ -3,8 +3,8 @@
 *Produced by Claude Opus 5.5 on 2026-12-19.*
 *Responsible: Jouni Tuomisto.*
 
-Status: exploration. On branch `feat/monte-carlo`, step 1 is built and steps 3–5
-have drafts that the runtime does not use; see §11. The note describes what exists, the
+Status: exploration. On branch `feat/monte-carlo`, steps 1–4 are built and step 5 is
+built in its hybrid form, with three node classes vectorised; see §11. The note describes what exists, the
 problem to avoid, the main design choices, and a proposed order of work.
 
 The aim is to let a model carry uncertain inputs, push samples through the node graph, and
@@ -587,3 +587,92 @@ named `iteration` is an ordinary dimension of a sample frame.
 Not yet: a scenario comparison (an action's impact per sample, which needs both scenarios
 computed with the same active sample), summaries for the API, and a timing measurement on a
 real instance, which is step 5's comparison baseline.
+
+### Step 5, first measurements (2026-12-21)
+
+**What the reference loop costs.** One dataset was made uncertain in memory (the one whose
+readers have the most nodes downstream) and the instance's main outcome node computed with
+`run_samples`, N = 20, on three database instances copied from production:
+
+| Instance | Nodes | Downstream of the uncertain dataset | Deterministic run (warm) | Per sample |
+|---|---|---|---|---|
+| A | 167 | 54 | 0.42 s | 223 ms |
+| B | 119 | 27 | 0.31 s | 147 ms |
+| C | 109 | 37 | 0.18 s | 100 ms |
+
+So N = 1000 takes 2–4 minutes for one node in one scenario. An action's impact needs two
+scenarios, and an impact overview of 20 actions needs about 40: one to three hours. That is
+acceptable as a background job and far too slow for anything a page waits for. Two further
+instances failed their deterministic run on the local copy's data and were left out.
+
+**What breaks when values are vectors.** Polars already handles an `Array(Float64, N)` value
+column in the elementwise core: multiply, divide, unit conversion (`ensure_unit`,
+`multiply_quantity`), the inverses, filters, `concat_vertical`, `to_wide`/`to_narrow`, and
+`multiply_with_dims` with one or both sides vectors. It refuses `fill_null` with a scalar,
+row sums (`group_by().sum()`, `cum_sum`), `diff` and `max_horizontal`/`min_horizontal`.
+
+Running every node of instance A with every DB dataset's metrics as 8-sample vectors (and the
+output type check relaxed) failed 148 of 167 nodes, from 34 root causes; the first layer is
+`fill_null` in `extend_last_historical_value_pl` (22 roots) and formula outputs (3). Each
+layer fixed uncovers the next. Across `src/nodes`, `src/common`, the dataset runtimes and
+`src/frameworks`, the primitives that break appear about 350 times in 28 files: `interpolate`
+123, `fill_null` 96, `group_by` 45, `.sum()` 25, `fill_nan` 20, `to_pandas` 15, and fewer of
+`diff`, `max_horizontal`, `shift`, `cum_sum`, `to_numpy`. The `to_pandas` paths cannot carry
+vectors at all.
+
+### Step 5: every sample at once, hybrid (2026-12-21)
+
+Of the two ways forward, porting every primitive before anything runs, or running every node
+once per sample until it is ported, the second was built: each node is vectorised when it can
+be and looped when it cannot, so the result is always right and gets faster as classes are
+ported.
+
+- **The mode.** `AllSamples(design)` beside `ActiveSample` (`nodes/uncertainty/sampling.py`);
+  `Context.active_sample` holds either. `run_all_samples(context, node)`
+  (`nodes/uncertainty/vectorised.py`) computes a node in it and returns sample vectors
+  wherever a value differs between samples, plain values elsewhere. A dataset hashes the
+  mode as index `all`, so the deterministic, per-sample and all-samples results never share
+  a cache entry.
+- **Datasets.** `SerializedDBDataset` reads its stored sample frame and runs the dataset
+  pipeline (filters, interpolation, extension) once per sample, stacking the results: the
+  pipeline has not been checked with vectors yet.
+- **Nodes.** `Node.vectorised` says that a class's `compute()` handles vectors. It is not
+  inherited, because a subclass may compute differently (`kpr.SectorEmissions` derives from
+  `AdditiveNode` and computes in pandas). A node that is not vectorised and reads vectors is
+  computed once per sample with `Context.sample_slice` set: every node output and dataset it
+  reads is cut to that sample, while those inputs are still computed, and cached, for all
+  samples at once. Action hooks are applied in the same way when their contributions or the
+  base output hold vectors.
+- **Helpers** (`nodes/uncertainty/sample_frames.py`): `slice_samples` and `stack_samples`
+  (a row some samples lack is null there, a row null in all is a null row), `sum_sample_groups`
+  (numpy, a null counts as zero), and `fill_null` and `forward_fill`, which fill single null
+  samples as well as null rows.
+- **Primitives ported:** `sum_over_dims`, `add_with_dims`, `extend_last_historical_value_pl`,
+  and arithmetic in `multiply_cols`, `divide_cols`, `sum_cols`, `subtract_cols`,
+  `multiply_with_dims` and `divide_with_dims`. The arithmetic needed `keep_null_rows`
+  (`common/polars.py`): Polars broadcasts a null float into a vector of nulls, not a null row,
+  so `drop_nulls` kept rows a deterministic run drops. A null operand is missing in every
+  sample, so the row is.
+- **Vectorised classes:** `AdditiveNode`, `MultiplicativeNode`, `SectorEmissions`.
+
+**Checked against the loop.** `run_all_samples` equals `run_samples` sample by sample on the
+three instances of the first measurement (N = 20, largest absolute difference
+2e-10, rounding), and in `test_uncertainty_runtime.py` on a small database instance.
+
+**Timing**, per sample, N = 20 (instance A also at N = 1000):
+
+| Instance | Loop | Hybrid, nothing vectorised | Hybrid, three classes vectorised |
+|---|---|---|---|
+| A | 225 ms | 238 ms | 73 ms (N = 1000: 57 ms, against 228 ms) |
+| B | 132 ms | 152 ms | 83 ms |
+| C | 94 ms | 102 ms | 77 ms |
+
+With nothing vectorised the hybrid costs 5–15 % more than the loop (slicing and stacking).
+Instance A at N = 1000 takes 57 s instead of 228 s. What is left in it is the formula nodes and
+actions still computed per sample, and the dataset pipeline run per sample; in instance C,
+formula nodes account for most of the remainder.
+
+**Next.** `FormulaNode` (a formula's output must currently be numeric) and the action classes;
+the dataset pipeline (`interpolate`, `fill_null`); then the remaining primitives by call count.
+Each class is marked vectorised only after the comparison with the loop passes on instances
+that use it.

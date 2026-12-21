@@ -22,6 +22,8 @@ from datasets.runtime.base import DatasetWithFilters
 from nodes.constants import (
     YEAR_COLUMN,
 )
+from nodes.uncertainty.sample_frames import slice_samples, stack_samples
+from nodes.uncertainty.sampling import ActiveSample, AllSamples
 from nodes.units import Unit, unit_registry
 
 if TYPE_CHECKING:
@@ -73,21 +75,32 @@ class SerializedDBDataset(DatasetWithFilters):
             return memoized
         assert self.payload_ref is not None
         assert self.payload_store is not None
-        df = self._payload_frame(self.payload_ref, self.payload_store)
+        active = self.context.active_sample
+        if isinstance(active, AllSamples) and self.uncertain_columns():
+            # The pipeline (filters, interpolation, extension) has not been checked with sample
+            # vectors, so it runs once per sample and the results are stacked.
+            raw = self.payload_store.get_sample_frame(self.payload_ref, active.design)
+            df = stack_samples([self._process_payload_frame(slice_samples(raw, i)) for i in range(active.design.size)])
+        else:
+            df = self._process_payload_frame(self._payload_frame(self.payload_ref, self.payload_store))
+        self.memoize_df(df)
+        return df
+
+    def _process_payload_frame(self, df: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
         from frameworks.qualifiers import attach_evidence_qualifiers
 
+        assert self.payload_ref is not None
+        assert self.payload_store is not None
         grades = self.payload_store.get_cell_grades(self.payload_ref)
         df = attach_evidence_qualifiers(df, grades, self.context.qualifiers, portable=True)
         df = self._filter_and_process_df(df)
-        df = self.after_transformations(df)
-        self.memoize_df(df)
-        return df
+        return self.after_transformations(df)
 
     def _payload_frame(self, ref: DatasetPayloadRef, store: DatasetPayloadStore) -> ppl.PathsDataFrame:
         """Return the payload's frame; in a sample run, with each uncertain column at the active sample."""
         active = self.context.active_sample
         columns = self.uncertain_columns()
-        if active is None or not columns:
+        if not isinstance(active, ActiveSample) or not columns:
             return store.get_dataframe(ref).copy()
         df = store.get_sample_frame(ref, active.design)
         meta = df.get_meta()

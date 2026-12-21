@@ -14,6 +14,7 @@ from nodes.constants import (
     YEAR_COLUMN,
 )
 from nodes.exceptions import NodeError
+from nodes.uncertainty import sample_frames
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -70,11 +71,11 @@ def extend_last_historical_value_pl(  # noqa: C901, PLR0912
     if dim_ids:
         dim_df = source.select(dim_ids).unique(maintain_order=True)
         base_df = dim_df.join(years_df, how='cross')
-        fill_exprs = [pl.col(col).fill_null(strategy='forward').over(dim_ids).alias(col) for col in metric_cols]
+        fill_exprs = [sample_frames.forward_fill(df, col, dim_ids).alias(col) for col in metric_cols]
         sort_cols = [*dim_ids, YEAR_COLUMN]
     else:
         base_df = years_df
-        fill_exprs = [pl.col(col).fill_null(strategy='forward').alias(col) for col in metric_cols]
+        fill_exprs = [sample_frames.forward_fill(df, col, []).alias(col) for col in metric_cols]
         sort_cols = [YEAR_COLUMN]
 
     if len(df) == 1:
@@ -93,7 +94,7 @@ def extend_last_historical_value_pl(  # noqa: C901, PLR0912
     jdf = jdf.with_columns([fc.alias(FORECAST_COLUMN)])
     if zero_fill_missing:
         forecast_fill_exprs = [
-            pl.when(pl.col(FORECAST_COLUMN)).then(pl.col(col).fill_null(0.0)).otherwise(pl.col(col)).alias(col)
+            pl.when(pl.col(FORECAST_COLUMN)).then(sample_frames.fill_null(df, col, 0.0)).otherwise(pl.col(col)).alias(col)
             for col in metric_cols
         ]
         jdf = jdf.with_columns(forecast_fill_exprs)

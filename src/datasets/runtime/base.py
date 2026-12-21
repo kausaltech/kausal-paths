@@ -23,6 +23,8 @@ from nodes.defs.transform_def import (
     with_forecast_from,
 )
 from nodes.transforms import PipelineEnv, QualifierSource, apply_port_transformations
+from nodes.uncertainty.sample_frames import slice_samples
+from nodes.uncertainty.sampling import ActiveSample
 
 if TYPE_CHECKING:
     from rich.repr import RichReprResult
@@ -190,7 +192,8 @@ class Dataset(ABC):
         if active is None:
             return None
         design = active.design
-        return {'size': design.size, 'method': design.method, 'seed': design.seed, 'index': active.index}
+        index = active.index if isinstance(active, ActiveSample) else 'all'
+        return {'size': design.size, 'method': design.method, 'seed': design.seed, 'index': index}
 
     def forget_sample(self) -> None:
         """Drop the frame and hash kept for the previous sample; `Context.set_active_sample` calls this."""
@@ -284,6 +287,9 @@ class Dataset(ABC):
     @measure_dataset_call('dataset.get')
     def get_copy(self) -> ppl.PathsDataFrame:
         df = self.load_internal()
+        if (index := self.context.sample_slice) is not None:
+            # A node computed once per sample reads this sample only; see `Context.sample_slice`.
+            return slice_samples(df, index)
         return df.copy()
 
 

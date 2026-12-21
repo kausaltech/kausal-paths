@@ -12,6 +12,8 @@ from kausal_common.deployment import env_bool
 import common.polars as ppl
 from common import qualifiers
 from nodes.constants import FORECAST_COLUMN, UNCERTAINTY_COLUMN, VALUE_COLUMN, YEAR_COLUMN
+from nodes.uncertainty import sample_frames
+from nodes.uncertainty.sample_frames import sum_sample_groups
 from nodes.units import unit_registry
 
 if TYPE_CHECKING:
@@ -428,6 +430,9 @@ class PathsExt:
                 continue
             if dt.is_numeric():
                 sum_cols.append(col)
+        # Polars cannot sum sample vectors over rows; they are summed with numpy and joined back.
+        vector_cols = [col for col in sum_cols if isinstance(df.schema[col], pl.Array)]
+        sum_cols = [col for col in sum_cols if col not in vector_cols]
 
         zdf = (
             df
@@ -444,6 +449,11 @@ class PathsExt:
             .sort(remaining_keys)
             .collect()
         )
+        if vector_cols:
+            sums = sum_sample_groups(df, remaining_keys, vector_cols)
+            zdf = zdf.join(sums, on=remaining_keys, how='left', nulls_equal=True).select([
+                col for col in df.columns if col in zdf.columns or col in vector_cols
+            ])
         return ppl.to_ppdf(zdf, meta=meta)
 
     def sum_into_cat(
@@ -922,7 +932,7 @@ class PathsExt:
         right_col = f'{val_col}_right'
         qual_exprs = self._sum_qualifier_exprs(df, odf, val_col, val_col, right_col)
         jdf = jdf.with_columns([
-            (pl.col(val_col).fill_null(0.0) + pl.col(right_col).fill_null(0.0)).alias(val_col),
+            (sample_frames.fill_null(jdf, val_col, 0.0) + sample_frames.fill_null(jdf, right_col, 0.0)).alias(val_col),
             *qual_exprs,
         ])
 
@@ -1106,7 +1116,7 @@ class PathsExt:
         jdf = df.paths.join_over_index(odf, how=how, index_from='union')
 
         jdf = jdf.with_columns([
-            (pl.col(val_col) * pl.col(f'{val_col}_right')).alias(val_col),  # null factor must give null
+            self._binary(jdf, val_col, pl.col(val_col) * pl.col(f'{val_col}_right')).alias(val_col),  # null factor must give null
             *self._product_qualifier_exprs(df, odf, val_col),
         ])
 
@@ -1120,6 +1130,14 @@ class PathsExt:
         out = ppl.to_ppdf(jdf, meta=new_meta)
 
         return out
+
+    @staticmethod
+    def _binary(jdf: ppl.PathsDataFrame, val_col: str, result: pl.Expr) -> pl.Expr:
+        """Return ``result`` of ``val_col`` and ``<val_col>_right`` in ``jdf``, null where either is, also for sample vectors."""
+        operands = [val_col, f'{val_col}_right']
+        if any(isinstance(jdf.schema[col], pl.Array) for col in operands):
+            return ppl.keep_null_rows(result, [pl.col(col) for col in operands])
+        return result
 
     def divide_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer'] = 'inner') -> ppl.PathsDataFrame:
         """Divide two PathsDataFrames, handling dimensions and units properly."""
@@ -1137,7 +1155,7 @@ class PathsExt:
         jdf = df.paths.join_over_index(odf, how=how, index_from='union')
 
         jdf = jdf.with_columns([
-            (pl.col(val_col) / pl.col(f'{val_col}_right')).alias(val_col),
+            self._binary(jdf, val_col, pl.col(val_col) / pl.col(f'{val_col}_right')).alias(val_col),
             *self._product_qualifier_exprs(df, odf, val_col),
         ])
 

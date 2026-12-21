@@ -58,6 +58,22 @@ class ActiveSample:
             raise ValueError(f'Sample {self.index} is outside a design of {self.design.size} samples')
 
 
+@dataclass(frozen=True)
+class AllSamples:
+    """
+    A Monte Carlo run computing every sample of ``design`` at once.
+
+    Values that differ between samples travel as ``pl.Array(pl.Float64, design.size)`` columns
+    (`nodes.uncertainty.sample_frames`). A node or dataset that cannot compute with such
+    columns is computed once per sample and its results stacked; see `Node.vectorised`.
+    """
+
+    design: SampleDesign
+
+
+type SampleSelection = ActiveSample | AllSamples
+
+
 class UncertainVariable(BaseModel):
     """One uncertain quantity. Every use of it reads the same samples."""
 

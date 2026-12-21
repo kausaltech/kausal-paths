@@ -25,7 +25,9 @@ from nodes.node_cache import HashingState
 from nodes.tests.factories import InstanceConfigFactory, InstanceFactory
 from nodes.uncertainty.distributions import Normal
 from nodes.uncertainty.reference import run_samples
+from nodes.uncertainty.sample_frames import unstack_samples
 from nodes.uncertainty.sampling import ActiveSample, SampleDesign, UncertainVariable, sample
+from nodes.uncertainty.vectorised import run_all_samples
 from nodes.units import unit_registry
 
 pytestmark = pytest.mark.django_db
@@ -138,3 +140,50 @@ def test_a_dataset_read_from_its_rows_refuses_to_be_sampled() -> None:
     context.set_active_sample(ActiveSample(design=DESIGN, index=0))
     with pytest.raises(Exception, match='cannot be sampled'):
         dataset.get_copy()
+
+
+def _sum_node(ic: InstanceConfig, identifier: str, sources: list[str]) -> None:
+    """Add a node summing the nodes ``sources``, connected by edges."""
+    ports = [InputPortDef(id=uuid4(), unit=unit_registry.parse_units('t/a'), quantity='emissions') for _ in sources]
+    node = NodeConfig.objects.create(
+        instance=ic,
+        identifier=identifier,
+        name=identifier,
+        spec=NodeSpec(
+            type_config=SimpleConfig(node_class='nodes.simple.AdditiveNode'),
+            input_ports=ports,
+            output_ports=[OutputPortDef(id=uuid4(), unit=unit_registry.parse_units('t/a'), quantity='emissions', dimensions=[])],
+        ),
+    )
+    for position, (source_id, port) in enumerate(zip(sources, ports, strict=True)):
+        source = NodeConfig.objects.with_spec().get(instance=ic, identifier=source_id)
+        assert source.spec is not None
+        NodeInputPortBinding.objects.create(
+            instance=ic,
+            source_node=source,
+            node=node,
+            source_port_id=source.spec.output_ports[0].id,
+            port_id=port.id,
+            position=position,
+        )
+
+
+def test_all_samples_at_once_equals_the_reference_loop() -> None:
+    ic = _instance()
+    _node_reading(ic, 'uncertain', uncertain=True)
+    _node_reading(ic, 'certain', uncertain=False)
+    _sum_node(ic, 'total', ['uncertain', 'certain'])
+    context = ic._create_from_config(source=PreferredInstanceSource.DRAFT).context
+    total = context.nodes['total']
+
+    reference = run_samples(context, total, DESIGN)
+    vectors = run_all_samples(context, total, DESIGN)
+
+    assert vectors.schema[VALUE_COLUMN] == pl.Array(pl.Float64, DESIGN.size)
+    long = unstack_samples(vectors, SAMPLE_COLUMN)
+    keys = [YEAR_COLUMN, SAMPLE_COLUMN]
+    assert long.select([*keys, VALUE_COLUMN]).sort(keys).equals(reference.select([*keys, VALUE_COLUMN]).sort(keys))
+    # A node with only certain inputs keeps plain values, and the model is deterministic again afterwards.
+    assert context.active_sample is None
+    with context.run():
+        assert total.get_output_pl()[VALUE_COLUMN][0] == pytest.approx(14.0)
