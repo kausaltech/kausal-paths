@@ -553,3 +553,37 @@ special cases and `UNCERTAINTY_COLUMN` can go.
 Tests: `src/datasets/tests/test_sample_frame.py` (samples per cell and their expectation,
 common random numbers across datasets, the seed, column types from the declaration,
 refusals), and a `Context.sample_design` test in `test_uncertainty_draft.py`.
+
+### Step 4: the reference loop over samples (2026-12-21)
+
+- **`Context.active_sample`** (`ActiveSample`: a design and an index) says which sample the
+  model computes; None is the deterministic model. `Context.set_active_sample` switches it.
+  Only datasets with uncertain metrics (`Dataset.uncertain_columns`) read it: each drops the
+  frame and hash it kept, and the nodes reading it are marked modified, through the same
+  invalidation a parameter change uses. The active sample enters the hash of such a dataset
+  and so the hashes of the nodes downstream of it; every other node keeps its hash.
+- **The serialized DB dataset** (`SerializedDBDataset`, the path every DB dataset with a
+  materialization takes) reads sample *i* of each uncertain column from the payload's
+  `to_sample_frame`, which the payload store draws once per design. The row-backed fallback
+  (`DBDataset`) cannot build a sample frame, so in a sample run it refuses a dataset with
+  uncertain metrics instead of silently giving the expectation. DVC and framework datasets
+  carry no declaration and are always certain.
+- **`nodes.uncertainty.reference.run_samples(context, node, design=None, parameters=None)`**
+  computes a node once per sample, by default with the instance's design, and stacks the
+  outputs with a `sample` column. Dataset cells and uncertain global number parameters are
+  sampled together. All samples run in one context run with only the run cache, so a node
+  with no uncertain input is computed once and serves every sample, and neither the local
+  nor the external cache receives the sample variants. They stay in the run cache until the
+  loop ends, which bounds N by memory. It replaces the parameter-only
+  `run_parameter_samples` of the drafts.
+
+Tests: `src/nodes/tests/test_uncertainty_runtime.py` builds a database instance whose node
+reads an uncertain dataset through the serialized path, and checks the deterministic value
+(the expectation), the sample values against the variable's draws, that a node reading only
+certain data keeps its hash and value in every sample, the same samples in two separately
+loaded instances, and the refusals. `test_sample_frame.py` checks that a model dimension
+named `iteration` is an ordinary dimension of a sample frame.
+
+Not yet: a scenario comparison (an action's impact per sample, which needs both scenarios
+computed with the same active sample), summaries for the API, and a timing measurement on a
+real instance, which is step 5's comparison baseline.

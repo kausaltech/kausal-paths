@@ -46,6 +46,18 @@ class SampleDesign:
             raise ValueError('A sample design needs at least one sample')
 
 
+@dataclass(frozen=True)
+class ActiveSample:
+    """The sample a Monte Carlo run is computing: index ``index`` of ``design``."""
+
+    design: SampleDesign
+    index: int
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.index < self.design.size:
+            raise ValueError(f'Sample {self.index} is outside a design of {self.design.size} samples')
+
+
 class UncertainVariable(BaseModel):
     """One uncertain quantity. Every use of it reads the same samples."""
 

@@ -108,3 +108,30 @@ def test_a_distribution_on_an_undeclared_metric_is_refused() -> None:
     snap = snapshot(point(certain, 2020, HOMES, 3.0, distribution=Normal(mean=3, sd=1)), metrics=(certain, ENERGY, declared))
     with pytest.raises(DatasetFrameError, match='not declared uncertain'):
         snap.to_sample_frame({SECTOR.id: SECTOR}, DESIGN)
+
+
+def test_a_model_dimension_named_iteration_is_an_ordinary_dimension() -> None:
+    """Some models declare an `iteration` dimension of their own; samples never use that name."""
+    basis = DimensionMeta(
+        id=uuid4(),
+        identifier='iteration',
+        categories=(DimensionCategoryMeta(id=uuid4(), identifier='median'), DimensionCategoryMeta(id=uuid4(), identifier='thl')),
+    )
+    median, thl = basis.categories
+    points = [
+        DataPointSnapshot(
+            id=uuid4(),
+            date=date(2020, 1, 1),
+            metric=FACTOR.id,
+            categories={basis.id: category.id},
+            value=3.0,
+            distribution=Normal(mean=3, sd=1),
+        )
+        for category in (median, thl)
+    ]
+    meta = DatasetMeta(id=uuid4(), schema_id=uuid4(), metrics=(FACTOR,), declared_dimension_ids=(basis.id,))
+    df = DatasetSnapshot(meta=meta, dimension_columns={}, points=points).to_sample_frame({basis.id: basis}, DESIGN)
+
+    assert df.primary_keys == [YEAR_COLUMN, 'iteration']
+    assert sorted(df['iteration'].cast(pl.String).to_list()) == ['median', 'thl']
+    assert df.schema['factor'] == pl.Array(pl.Float64, DESIGN.size)

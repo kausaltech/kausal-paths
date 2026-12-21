@@ -40,7 +40,7 @@ from nodes.uncertainty.distributions import (
     Uniform,
     parse_distribution,
 )
-from nodes.uncertainty.reference import run_parameter_samples
+from nodes.uncertainty.reference import run_samples
 from nodes.uncertainty.sample_frames import samples_of, sum_samples, summarise, with_samples
 from nodes.uncertainty.sampling import SampleDesign, UncertainVariable, sample, sample_all, uniforms
 from nodes.units import unit_registry
@@ -253,7 +253,7 @@ def test_reference_loop_gives_one_output_per_sample_and_restores_the_parameter()
     design = SampleDesign(size=5, seed=3)
     variable = UncertainVariable.from_text('factor', '2-4')
 
-    out = run_parameter_samples(context, node, {'factor': variable}, design)
+    out = run_samples(context, node, design, {'factor': variable})
 
     assert SAMPLE_COLUMN in out.primary_keys
     draws = sample(variable, design)
@@ -267,8 +267,8 @@ def test_reference_loop_uses_the_same_samples_in_every_run() -> None:
     context, _param, node = _context_with_parameter('uncertainty-crn')
     design = SampleDesign(size=4, seed=11)
     variable = UncertainVariable.from_text('factor', '1±0.1')
-    first = run_parameter_samples(context, node, {'factor': variable}, design)
-    second = run_parameter_samples(context, node, {'factor': variable}, design)
+    first = run_samples(context, node, design, {'factor': variable})
+    second = run_samples(context, node, design, {'factor': variable})
     assert first.sort([SAMPLE_COLUMN, YEAR_COLUMN]).equals(second.sort([SAMPLE_COLUMN, YEAR_COLUMN]))
 
 

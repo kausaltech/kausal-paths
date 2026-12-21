@@ -1,14 +1,17 @@
 """
 The outer loop over samples: option B of the plan (§5), kept as the reference implementation.
 
-It runs the whole model once per sample, with each uncertain global parameter set to that
-sample's value, and stacks the outputs with a ``sample`` column. It is slow, because the
-per-node overhead is paid N times, but it needs no change to any node and is obviously right.
-A fast route (option C) is correct when it gives the same samples of every node output as this
-loop, for the same design.
+It runs the model once per sample and stacks the outputs with a ``sample`` column. In each
+sample, every dataset cell with a distribution has that sample's value (`Context.active_sample`),
+and so has every uncertain global number parameter given. It is slow, because the per-node
+overhead of an uncertain node is paid N times, but it needs no change to any node and is
+obviously right. A fast route (option C) is correct when it gives the same samples of every
+node output as this loop, for the same design.
 
-Only global number parameters are varied here. Uncertain dataset cells need a way to hand a
-dataset the current sample, which the runtime does not yet have.
+All samples are computed in one run with only the run cache, so a node with no uncertain
+input is computed once and serves every sample, and the N variants of the uncertain nodes
+fill neither the local nor the external cache. They do stay in the run cache until the loop
+ends, which bounds N by memory.
 """
 
 from typing import TYPE_CHECKING
@@ -20,7 +23,7 @@ from common.cache import CacheKind
 from nodes.constants import SAMPLE_COLUMN
 from params.param import NumberParameter
 
-from .sampling import SampleDesign, UncertainVariable, sample_all
+from .sampling import ActiveSample, SampleDesign, UncertainVariable, sample_all
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -29,38 +32,47 @@ if TYPE_CHECKING:
     from nodes.node import Node
 
 
-def run_parameter_samples(
-    context: Context, node: Node, variables: Mapping[str, UncertainVariable], design: SampleDesign
+def run_samples(
+    context: Context,
+    node: Node,
+    design: SampleDesign | None = None,
+    parameters: Mapping[str, UncertainVariable] | None = None,
 ) -> ppl.PathsDataFrame:
     """
-    Compute ``node`` once per sample, with the global parameters named by ``variables`` set to the sample's values.
+    Compute ``node`` once per sample of ``design``, by default the instance's (`Context.sample_design`).
 
-    ``variables`` maps a global parameter id to its distribution. The result is the node's
-    output for every sample, with an integer ``sample`` column (`SAMPLE_COLUMN`) added to the primary keys.
-    Within the loop only the run cache is used, so the N parameter combinations do not fill the
-    local or external cache; the parameters are restored afterwards.
+    ``parameters`` maps global number parameter ids to their distributions; a sample is in the
+    parameter's own unit. The result is the node's output for every sample, with an integer
+    ``sample`` column (`SAMPLE_COLUMN`) added to the primary keys. The active sample, the
+    parameters and the allowed cache kinds are restored afterwards.
     """
+    design = design or context.sample_design
+    if design is None:
+        raise ValueError(f'Instance {context.instance.id} has no sample design (sample_size is 0) and none was given')
+    parameters = parameters or {}
     params: dict[str, NumberParameter] = {}
-    for param_id in variables:
+    for param_id in parameters:
         param = context.get_parameter(param_id)
         if not isinstance(param, NumberParameter):
             raise TypeError('Only number parameters can be uncertain, not %s' % param_id)
         params[param_id] = param
-    samples = sample_all(variables.values(), design)
+    samples = sample_all(parameters.values(), design)
 
     previous_values = {param_id: param.value for param_id, param in params.items()}
+    previous_sample = context.active_sample
     previous_kinds = set(context.cache.allowed_kinds)
     context.cache.set_allowed_cache_kinds({CacheKind.RUN})
     frames: list[ppl.PathsDataFrame] = []
     try:
-        for i in range(design.size):
-            for param_id, param in params.items():
-                # A sample is in the parameter's own unit.
-                param.set(float(samples[variables[param_id].id][i]))
-            with context.run():
+        with context.run():
+            for i in range(design.size):
+                for param_id, param in params.items():
+                    param.set(float(samples[parameters[param_id].id][i]))
+                context.set_active_sample(ActiveSample(design=design, index=i))
                 df = node.get_output_pl()
-            frames.append(df.with_columns(pl.lit(i, dtype=pl.Int64).alias(SAMPLE_COLUMN)))
+                frames.append(df.with_columns(pl.lit(i, dtype=pl.Int64).alias(SAMPLE_COLUMN)))
     finally:
+        context.set_active_sample(previous_sample)
         context.cache.set_allowed_cache_kinds(previous_kinds)
         for param_id, param in params.items():
             param.restore_value(previous_values[param_id])

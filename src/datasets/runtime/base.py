@@ -163,6 +163,8 @@ class Dataset(ABC):
             # Transformation implementations are versioned by their operation classes.
             d['class_hash'] = class_hash.hex()
         d.update(self.hash_data())
+        if (sample := self.sample_hash_data()) is not None:
+            d['sample'] = sample
         h = hashlib.md5(orjson.dumps(d, option=orjson.OPT_SORT_KEYS), usedforsecurity=False).digest()
         # Keep the hash only while nothing in it can change. A transformation that reads a
         # parameter (a `filter_column` with `ref`) hashes the parameter's current value, and
@@ -170,6 +172,31 @@ class Dataset(ABC):
         if not self.referenced_parameters():
             self.hash = h
         return h
+
+    def uncertain_columns(self) -> frozenset[str]:
+        """
+        Return the metric columns declared uncertain, whose values change with the active sample.
+
+        Only datasets that carry the declaration (`DatasetMetricMeta.uncertain`) can name any;
+        the others are certain.
+        """
+        return frozenset()
+
+    def sample_hash_data(self) -> dict[str, Any] | None:
+        """Return the active sample, for the hash, when it changes this dataset's frame; see `Context.active_sample`."""
+        if not self.uncertain_columns():
+            return None
+        active = self.context.active_sample
+        if active is None:
+            return None
+        design = active.design
+        return {'size': design.size, 'method': design.method, 'seed': design.seed, 'index': active.index}
+
+    def forget_sample(self) -> None:
+        """Drop the frame and hash kept for the previous sample; `Context.set_active_sample` calls this."""
+        self.df = None
+        self.df_parameters = None
+        self.hash = None
 
     def referenced_parameters(self) -> list[str]:
         """Ids of the parameters this binding's transformations read."""

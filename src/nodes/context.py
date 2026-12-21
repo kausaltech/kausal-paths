@@ -35,7 +35,7 @@ from nodes.actions.action import ActionNode
 from nodes.exceptions import NodeError, ParameterError
 from nodes.node import Node
 from nodes.node_cache import NodeHasher
-from nodes.uncertainty.sampling import SampleDesign
+from nodes.uncertainty.sampling import ActiveSample, SampleDesign
 
 from .graph_layout import NodeGraphClassifier, NodeGraphClusterer
 from .scenario import ScenarioKind
@@ -157,6 +157,9 @@ class Context:
     sample_size: int
     """Samples in a Monte Carlo run, 0 for none; see `sample_design`."""
 
+    active_sample: ActiveSample | None = None
+    """The sample being computed in a Monte Carlo run, or None for the deterministic model; see `set_active_sample`."""
+
     unit_registry: CachingUnitRegistry
     """The pint unit registry used for unit parsing, conversion, and formatting."""
 
@@ -254,6 +257,7 @@ class Context:
         self.unit_registry = unit_registry
         self.dataset_repo_spec = dataset_repo_spec
         self.sample_size = sample_size
+        self.active_sample = None
         # will be set later
         self.instance = None  # type: ignore
         self.active_scenario = None  # type: ignore
@@ -301,6 +305,27 @@ class Context:
         if self.sample_size <= 0:
             return None
         return SampleDesign(size=self.sample_size)
+
+    def set_active_sample(self, sample: ActiveSample | None) -> None:
+        """
+        Compute with ``sample``, or with the deterministic values when it is None.
+
+        Only datasets with uncertain metrics read the sample. Each of them drops the frame and
+        hash it kept, and the nodes reading it are marked modified, which invalidates their
+        hashes and those of everything downstream. A node with no uncertain input keeps its
+        hash, so its result in the run cache serves every sample.
+        """
+        if sample == self.active_sample:
+            return
+        self.active_sample = sample
+        for node in self.nodes.values():
+            affected = False
+            for dataset in node.input_dataset_instances:
+                if dataset.uncertain_columns():
+                    dataset.forget_sample()
+                    affected = True
+            if affected:
+                node.hasher.mark_modified()
 
     @cached_property
     def qualifiers(self) -> QualifierCatalog:
