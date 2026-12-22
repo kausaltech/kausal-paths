@@ -763,3 +763,68 @@ that use functions not yet ported, and `add_to_existing_dims`, which runs per sa
 
 **Next.** The formula functions instance C uses and the split operations of `GenericNode`;
 then action impacts per sample and summaries in the API.
+
+### Step 5, fourth round: action impacts and summaries (2026-12-22)
+
+- **An action's impact for every sample at once** (`vectorised.run_all_action_impact`, with
+  the loop `reference.run_action_impact_samples` beside it). Actions and scenarios now share
+  one impact computation (`calc.with_impact_columns`). When one side gives sample vectors and
+  the other plain values (the action off, its uncertain input then unused), the plain side
+  is repeated in every sample, and the tolerance below which a difference is no impact is
+  applied element by element. Both sides use the same samples, so the impact varies only
+  with the uncertainty that the action itself touches.
+- **`sample_frames.summarise`** gives the mean, the standard deviation and chosen quantiles
+  (by default 5 %, 50 % and 95 %) of a column, keeping its unit. A plain value is its own
+  mean and quantiles, with no spread; a sample in which a value is missing is left out of
+  its statistics.
+
+**Checked against the loop** on instances A, B and C in all three modes, for every action's
+impact on the outcome (69 actions): equal to rounding in all nine runs, and the impact
+varies across samples for 18 of 18 actions in A and 36–38 of 41 in B.
+
+### Step 6, proposal: distributions in the API (2026-12-22)
+
+**On request only.** The model is computed with expected values as now. A sampled run
+happens only when a client asks for a distribution field, and GraphQL resolves a field only
+when the query names it, so existing clients pay nothing.
+
+**`sample_size` is the switch.** 0 (the default) means Monte Carlo is off: every
+distribution field refuses with an error, whatever the client sends, and the instance
+reports `monteCarlo: null`. Above 0, it is the number of samples, and the client cannot
+choose another. Distributions can be entered while it is off.
+
+**Fields:**
+
+| Field | Returns |
+|---|---|
+| `InstanceType.monteCarlo` | `{ sampleSize }`, or null when off, so the UI knows whether to offer distributions |
+| `NodeType.metricDistribution(goalId, quantiles)` | the node's default metric, summed over its dimensions as `metric` is, per year |
+| `NodeType.impactDistribution(targetNodeId, goalId, quantiles)` | the action's impact, with the target chosen as `impactMetric` chooses it |
+
+Each returns `{ unit, values: [{ year, forecast, mean, sd, quantiles: [{ p, value }] }] }`.
+`quantiles` defaults to 0.05, 0.5 and 0.95. Normalisation and goal filters apply as they do
+to the deterministic fields. Distributions over dimensions, and other targets such as
+impact overviews, come later.
+
+**Cost and caching.** A request holds the instance's lock for its whole duration
+(`schema_context`), so a sampled run cannot leak into another request, but it blocks every
+other request for that instance in that process while it runs: 1–6 s for instances A and B,
+about 37 s for C at N = 1000. So:
+
+1. **Cache the summary, not the samples.** The key is the deterministic hash of the node
+   (or the action and its target), which already covers the scenario, the parameters and
+   the data, together with the design and the quantiles. The summary is a few numbers a
+   year, so it can go in the shared external cache, and a repeated view costs nothing. The
+   sample frames stay in the run cache only, as now.
+2. **First version synchronous**, with the summary cache. That is adequate for A and B.
+3. **Then a background computation** for slow instances: the field returns a status
+   (pending, ready) and the summary when ready, computed by a worker with an instance of its
+   own, so it does not hold the request lock. This needs a decision on where the worker runs.
+
+**Decided (2026-12-22):**
+- **Saved scenarios only.** A custom scenario gets no distributions for now. A visitor's own
+  parameter values give a new hash, so they would either fill the cache with scenarios
+  visited once, or be recomputed again and again. A button that asks for distributions of a
+  custom scenario may come later.
+- **A management command** fills the summary cache for the saved scenarios, in place of a
+  background worker for now.

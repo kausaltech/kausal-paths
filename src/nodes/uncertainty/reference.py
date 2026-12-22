@@ -26,8 +26,9 @@ from params.param import NumberParameter
 from .sampling import ActiveSample, SampleDesign, UncertainVariable, sample_all
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
+    from nodes.actions.action import ActionNode
     from nodes.context import Context
     from nodes.node import Node
 
@@ -46,6 +47,23 @@ def run_samples(
     ``sample`` column (`SAMPLE_COLUMN`) added to the primary keys. The active sample, the
     parameters and the allowed cache kinds are restored afterwards.
     """
+    return run_samples_of(context, node.get_output_pl, design, parameters)
+
+
+def run_action_impact_samples(
+    context: Context, action: ActionNode, target: Node, design: SampleDesign | None = None
+) -> ppl.PathsDataFrame:
+    """Compute the impact of ``action`` on ``target`` once per sample (`ActionNode.compute_impact`); see `run_samples`."""
+    return run_samples_of(context, lambda: action.compute_impact(target), design)
+
+
+def run_samples_of(
+    context: Context,
+    compute: Callable[[], ppl.PathsDataFrame],
+    design: SampleDesign | None = None,
+    parameters: Mapping[str, UncertainVariable] | None = None,
+) -> ppl.PathsDataFrame:
+    """Return what ``compute`` gives in each sample, stacked with a ``sample`` column; see `run_samples`."""
     design = design or context.sample_design
     if design is None:
         raise ValueError(f'Instance {context.instance.id} has no sample design (sample_size is 0) and none was given')
@@ -69,7 +87,7 @@ def run_samples(
                 for param_id, param in params.items():
                     param.set(float(samples[parameters[param_id].id][i]))
                 context.set_active_sample(ActiveSample(design=design, index=i))
-                df = node.get_output_pl()
+                df = compute()
                 frames.append(df.with_columns(pl.lit(i, dtype=pl.Int64).alias(SAMPLE_COLUMN)))
     finally:
         context.set_active_sample(previous_sample)

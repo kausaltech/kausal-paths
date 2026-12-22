@@ -215,6 +215,46 @@ def with_impact_qualifiers(df: ppl.PathsDataFrame, mcols: list[str], other_col_p
     return df.with_columns(exprs) if exprs else df
 
 
+IMPACT_TOLERANCE = 1e-6
+"""A difference smaller than this share of the other value is no impact, so that rounding does not show as one."""
+
+
+def with_impact_columns(df: ppl.PathsDataFrame, mcols: list[str], other_col_pattern: str) -> ppl.PathsDataFrame:
+    """
+    Add ``<metric>:Impact``, each metric minus the column ``other_col_pattern % metric``, with its unit and qualifier.
+
+    A Monte Carlo run can give sample vectors on one side and plain values on the other (an
+    uncertain action that is off on the other side), so the plain side is first repeated in
+    every sample; the two sides are later stacked as blocks of one frame.
+    """
+    for m in mcols:
+        pair = [m, other_col_pattern % m]
+        sizes = [dtype.size for col in pair if isinstance(dtype := df.schema[col], pl.Array)]
+        if sizes:
+            df = df.with_columns([sample_frames.as_samples(df, col, sizes[0]).alias(col) for col in pair])
+
+    impact_cols = []
+    for m in mcols:
+        with_col = pl.col(m)
+        other = pl.col(other_col_pattern % m)
+        if isinstance(df.schema[m], pl.Array):
+            # Element by element: |with - other| < tol * |other| exactly when the ratio is below tol,
+            # and the ratio is inf or NaN where the other value is zero, which keeps the difference.
+            element = pl.element()
+            keep = ((with_col - other) / other).arr.eval(pl.when(element.abs() < IMPACT_TOLERANCE).then(0.0).otherwise(1.0))
+            impact = (with_col - other) * keep
+        else:
+            other = pl.when((with_col - other).abs() < (IMPACT_TOLERANCE * other).abs()).then(with_col).otherwise(other)
+            impact = with_col - other
+        impact_cols.append(impact.alias('%s:Impact' % m))
+
+    units = {'%s:Impact' % m: df.get_unit(m) for m in mcols}
+    df = df.with_columns(impact_cols)
+    for col, unit in units.items():
+        df = df.set_unit(col, unit)
+    return with_impact_qualifiers(df, mcols, other_col_pattern)
+
+
 def compute_scenario_impact(  # Gets inspiration from ActionNode.compute_impact
     target_node: Node,
     ref_scenario: Scenario,
@@ -246,38 +286,7 @@ def compute_scenario_impact(  # Gets inspiration from ActionNode.compute_impact
             )
         renames[m] = '%s:Reference' % m
     reference_df = reference_df.rename(renames)
-    df = current_df.paths.join_over_index(reference_df)
-    # One scenario may compute sample vectors where the other computes plain values (an
-    # uncertain action that is off in the reference), and the blocks are stacked below.
-    for m in mcols:
-        pair = [m, renames[m]]
-        sizes = [dtype.size for col in pair if isinstance(dtype := df.schema[col], pl.Array)]
-        if sizes:
-            df = df.with_columns([sample_frames.as_samples(df, col, sizes[0]).alias(col) for col in pair])
-
-    impact_cols = []
-    impact_units = {}
-    for m in mcols:
-        wc = pl.col(m)
-        wref = pl.col('%s:Reference' % m)
-        tol = 1e-6
-        ic_name = '%s:Impact' % m
-        if isinstance(df.schema[m], pl.Array):
-            # Element by element: |wc - wref| < tol * |wref| exactly when the ratio is below tol,
-            # and the ratio is inf or NaN where wref is zero, which keeps the difference.
-            element = pl.element()
-            keep = ((wc - wref) / wref).arr.eval(pl.when(element.abs() < tol).then(0.0).otherwise(1.0))
-            ic = ((wc - wref) * keep).alias(ic_name)
-        else:
-            wref = pl.when((wc - wref).abs() < (tol * wref).abs()).then(wc).otherwise(wref)
-            ic = (wc - wref).alias(ic_name)
-        impact_cols.append(ic)
-        impact_units[ic_name] = df.get_unit(m)
-
-    df = df.with_columns(impact_cols)
-    for col, unit in impact_units.items():
-        df = df.set_unit(col, unit)
-    df = with_impact_qualifiers(df, mcols, '%s:Reference')
+    df = with_impact_columns(current_df.paths.join_over_index(reference_df), mcols, '%s:Reference')
     common_cols = [YEAR_COLUMN, *df.dim_ids, FORECAST_COLUMN]
     # Long format (concat blocks) instead of pivot: IMPACT_COLUMN is a dimension, same
     # metric column names in every block, so downstream can filter e.g. IMPACT_GROUP and
