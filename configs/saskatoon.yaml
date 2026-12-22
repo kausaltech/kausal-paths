@@ -6,7 +6,7 @@ dataset_repo:
   commit: 906516c06b837ae0c73fe657779a99a8b5e1d8d1
   dvc_remote: kausal-s3
   default_path: saskatoon
-name: Saskatoon's GHG Emissions Inventories
+name: Saskatoon's GHG Emissions Inventories (2024)
 owner_en: City of Saskatoon
 theme_identifier: ca-saskatoon
 target_year: 2050

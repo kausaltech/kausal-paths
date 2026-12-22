@@ -1,0 +1,703 @@
+id: saskatoon-inventory
+default_language: en
+supported_languages: []
+dataset_repo:
+  url: https://github.com/kausaltech/dvctest.git
+  commit: ccf59f4262f63dae34dd9f4f116be5f1ef4171a9
+  dvc_remote: kausal-s3
+name: Saskatoon's GHG Emissions Inventories
+owner: City of Saskatoon
+theme_identifier: ca-saskatoon
+
+reference_year: 2014
+minimum_historical_year: 2014
+maximum_historical_year: 2025
+target_year: 2025
+model_end_year: 2025
+
+emission_unit: t_co2e/a
+features:
+  show_significant_digits: 10
+  maximum_fraction_digits: 0
+
+dimensions:
+- id: gpc_sector
+  label: GPC Sector
+  categories:
+  - id: i11
+    label: Residential Buildings, Natural Gas / Propane
+  - id: i12
+    label: Residential Buildings, Electricity
+  - id: i13
+    label: Residential Buildings, T&D Losses
+  - id: i21
+    label: Commercial & Institutional Buildings, Natural Gas / Propane
+  - id: i22
+    label: Commercial & Institutional Buildings, Electricity
+  - id: i23
+    label: Commercial & Institutional Buildings, T&D Losses
+  - id: i31
+    label: Manufacturing Industries & Construction, Natural Gas / Propane
+  - id: i32
+    label: Manufacturing Industries & Construction, Electricity
+  - id: i33
+    label: Manufacturing Industries & Construction, T&D Losses
+  - id: i44
+    label: Energy Generation Supplied to the Grid
+  - id: i62
+    label: Non-Specified Sources, Electricity
+  - id: i63
+    label: Non-Specified Sources, T&D Losses
+  - id: ii11
+    label: On-Road Transportation, Fuel Combustion
+  - id: ii13
+    label: On-Road Transportation, Outside the City
+  - id: ii21
+    label: Railways, Fuel Combustion
+  - id: ii31
+    label: Waterborne Navigation, Fuel Combustion
+  - id: ii41
+    label: Aviation, Fuel Combustion
+  - id: ii43
+    label: Aviation, Outside the City
+  - id: iii11
+    label: Solid Waste Disposal, Within the City
+  - id: iii12
+    label: Solid Waste Disposal, Outside the City
+  - id: iii21
+    label: Biological Treatment of Waste, Within the City
+  - id: iii41
+    label: Wastewater Treatment & Discharge, Within the City
+  - id: iv1
+    label: Industrial Processes
+  - id: v1
+    label: Livestock
+
+- id: pcp_sector
+  label: PCP Sector
+  categories:
+  - id: i11
+    label: Buildings, Natural Gas / Propane
+  - id: i12
+    label: Buildings, Electricity
+  - id: i13
+    label: Buildings, T&D Losses
+  - id: i21
+    label: Water & Wastewater, Natural Gas / Propane
+  - id: i22
+    label: Water & Wastewater, Electricity
+  - id: i23
+    label: Water & Wastewater, T&D Losses
+  - id: i32
+    label: Streetlighting, Electricity
+  - id: i33
+    label: Streetlighting, T&D Losses
+  - id: i42
+    label: Other Electricity Use, Electricity
+  - id: i43
+    label: Other Electricity Use, T&D Losses
+  - id: i44
+    label: Energy Generation Supplied to the Grid
+  - id: ii11_transit
+    label: Transit, Fuel Combustion
+  - id: ii11_fleet
+    label: Fleet, Fuel Combustion
+  - id: ii41
+    label: Aviation, Fuel Combustion
+  - id: iii11
+    label: Solid Waste Disposal, Within the City
+  - id: iii21
+    label: Biological Treatment of Waste, Within the City
+  - id: iii41
+    label: Wastewater Treatment & Discharge, Within the City
+  - id: v1
+    label: Livestock
+
+nodes:
+# ----- Community Emissions
+- id: community_emissions
+  name: Community GHG Emissions
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  is_outcome: true
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: community_stationary_energy_emissions
+  - id: community_transportation_emissions
+  - id: community_waste_emissions
+  - id: community_other_emissions
+
+# ---------- Stationary Energy Emissions
+- id: community_stationary_energy_emissions
+  name: Community Stationary Energy Emissions
+  short_name: Stationary Energy
+  color: '#2c3792'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: community_electricity_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_natural_gas_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+
+- id: community_electricity_emissions
+  name: Community Electricity Emissions
+  short_name: Electricity
+  color: '#65ae41'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [i12, i13, i22, i23, i32, i33, i62, i63]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_natural_gas_emissions
+  name: Community Natural Gas / Propane Emissions
+  short_name: Natural Gas / Propane
+  color: '#2c3792'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [i11, i21, i31]
+  input_dataset_processors: [LinearInterpolation]
+
+# ---------- Transportation Emissions
+- id: community_transportation_emissions
+  name: Community Transportation Emissions
+  short_name: Transportation
+  color: '#50ade5'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: community_on_road_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_aviation_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_railway_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_waterborne_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+
+- id: community_on_road_emissions
+  name: Community On-Road Emissions
+  short_name: On-Road
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [ii11, ii13]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_aviation_emissions
+  name: Community Aviation Emissions
+  short_name: Aviation
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [ii41, ii43]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_railway_emissions
+  name: Community Railway Emissions
+  short_name: Railways
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [ii21]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_waterborne_emissions
+  name: Community Waterborne Emissions
+  short_name: Waterborne
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [ii31]
+  input_dataset_processors: [LinearInterpolation]
+
+# ---------- Waste Emissions
+- id: community_waste_emissions
+  name: Community Waste Emissions
+  short_name: Waste
+  color: '#1d6434'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: community_landfilled_waste_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_wastewater_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_organics_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+
+- id: community_landfilled_waste_emissions
+  name: Community Landfilled Waste Emissions
+  short_name: Landfilled Waste
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [iii11, iii12]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_wastewater_emissions
+  name: Community Wastewater Emissions
+  short_name: Wastewater
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [iii41]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_organics_emissions
+  name: Community Organics Emissions
+  short_name: Organics
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [iii21]
+  input_dataset_processors: [LinearInterpolation]
+
+# ---------- Other Emissions
+- id: community_other_emissions
+  name: Community Other Emissions
+  short_name: Other
+  color: '#4f4c4d'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: community_ippu_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+  - id: community_afolu_emissions
+    from_dimensions:
+    - id: gpc_sector
+      flatten: true
+
+- id: community_ippu_emissions
+  name: Community Industrial Processes & Product Use Emissions
+  short_name: Industrial Processes & Product Use
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [iv1]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: community_afolu_emissions
+  name: Community Agriculture, Forestry & Other Land Use Emissions
+  short_name: Agriculture, Forestry & Other Land Use
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [gpc_sector]
+  output_dimensions: [gpc_sector]
+  input_datasets:
+  - id: saskatoon/community_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: gpc_sector
+      categories: [v1]
+  input_dataset_processors: [LinearInterpolation]
+
+# ----- Corporate Emissions
+- id: corporate_emissions
+  name: Corporate GHG Emissions
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  is_outcome: true
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: corporate_solid_waste_emissions
+  - id: corporate_buildings_other_electricity_emissions
+  - id: corporate_water_wastewater_emissions
+  - id: corporate_transportation_emissions
+
+# ---------- Solid Waste Emissions
+- id: corporate_solid_waste_emissions
+  name: Corporate Solid Waste Emissions
+  short_name: Solid Waste
+  color: '#65ae41'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: corporate_landfilled_waste_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_organics_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+
+- id: corporate_landfilled_waste_emissions
+  name: Corporate Landfilled Waste Emissions
+  short_name: Landfilled Waste
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [iii11]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_organics_emissions
+  name: Corporate Organics Emissions
+  short_name: Organics
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [iii21]
+  input_dataset_processors: [LinearInterpolation]
+
+# ---------- Buildings & Other Electricity Emissions
+- id: corporate_buildings_other_electricity_emissions
+  name: Corporate Buildings & Other Electricity Emissions
+  short_name: Buildings & Other Electricity
+  color: '#2c3792'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: corporate_buildings_electricity_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_buildings_natural_gas_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_agriculture_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+
+- id: corporate_buildings_electricity_emissions
+  name: Corporate Buildings & Other Electricity, Electricity Emissions
+  short_name: Electricity
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [i12, i13, i32, i33, i42, i43]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_buildings_natural_gas_emissions
+  name: Corporate Buildings & Other Electricity, Natural Gas / Propane Emissions
+  short_name: Natural Gas / Propane
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [i11]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_agriculture_emissions
+  name: Corporate Agriculture Emissions
+  short_name: Agriculture
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [v1]
+  input_dataset_processors: [LinearInterpolation]
+
+# ---------- Water & Wastewater Emissions
+- id: corporate_water_wastewater_emissions
+  name: Corporate Water & Wastewater Emissions
+  short_name: Water & Wastewater
+  color: '#50ade5'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: corporate_water_wastewater_electricity_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_water_wastewater_natural_gas_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_wastewater_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+
+- id: corporate_water_wastewater_electricity_emissions
+  name: Corporate Water & Wastewater, Electricity Emissions
+  short_name: Electricity
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [i22, i23]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_water_wastewater_natural_gas_emissions
+  name: Corporate Water & Wastewater, Natural Gas / Propane Emissions
+  short_name: Natural Gas / Propane
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [i21]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_wastewater_emissions
+  name: Corporate Wastewater Emissions
+  short_name: Wastewater
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [iii41]
+  input_dataset_processors: [LinearInterpolation]
+
+# ---------- Transportation Emissions
+- id: corporate_transportation_emissions
+  name: Corporate Transportation Emissions
+  short_name: Transportation
+  color: '#1d6434'
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: []
+  output_dimensions: []
+  input_nodes:
+  - id: corporate_transit_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_fleet_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+  - id: corporate_aviation_emissions
+    from_dimensions:
+    - id: pcp_sector
+      flatten: true
+
+- id: corporate_transit_emissions
+  name: Corporate Transit Emissions
+  short_name: Transit
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [ii11_transit]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_fleet_emissions
+  name: Corporate Fleet Emissions
+  short_name: Fleet
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [ii11_fleet]
+  input_dataset_processors: [LinearInterpolation]
+
+- id: corporate_aviation_emissions
+  name: Corporate Aviation Emissions
+  short_name: Aviation
+  type: simple.AdditiveNode
+  quantity: emissions
+  unit: kt_co2e/a
+  input_dimensions: [pcp_sector]
+  output_dimensions: [pcp_sector]
+  input_datasets:
+  - id: saskatoon/corporate_ghg_inventory
+    column: emissions
+    filters:
+    - dimension: pcp_sector
+      categories: [ii41]
+  input_dataset_processors: [LinearInterpolation]
+
+scenarios:
+- id: default
+  name: Inventory
+  default: true
+
+pages:
+- id: home
+  name: Community GHG Emissions
+  path: /
+  type: emission
+  outcome_node: community_emissions
+  lead_title: Saskatoon's Community GHG Emissions Inventory
+
+- id: corporate
+  name: Corporate GHG Emissions
+  path: /corporate
+  type: emission
+  outcome_node: corporate_emissions
+  lead_title: Saskatoon's Corporate GHG Emissions Inventory
