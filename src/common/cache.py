@@ -449,6 +449,7 @@ class Cache(AbstractContextManager['Cache']):
         self.ext_cache_ttl = 60 * 60
         self.ureg = ureg
         self.run = None
+        self.outer_runs: list[CacheRun | None] = []
         self.log = base_logger.bind(markup=True) if base_logger else loguru.logger.bind(markup=True)
         self.obj_id = base32_crockford.gen_obj_id(self)
         self.pc = PerfCounter(f'cache {self.obj_id}')
@@ -496,7 +497,14 @@ class Cache(AbstractContextManager['Cache']):
         self.end_run()
 
     def start_run(self):
+        """
+        Start a run, inside the current one if there is one; `end_run` returns to it.
+
+        A run inside another has a run cache of its own, so what it computes, such as the
+        variants of a Monte Carlo run, goes when it ends, and the outer run's cache is back.
+        """
         self.pc.measure()
+        self.outer_runs.append(self.run)
         self.run = CacheRun(self)
 
     def end_run(self):
@@ -504,7 +512,7 @@ class Cache(AbstractContextManager['Cache']):
             self.log.error('<{}> end_run() called while no run was active', self.obj_id)  # noqa: PLE1205
             return
         self.run.end()
-        self.run = None
+        self.run = self.outer_runs.pop() if self.outer_runs else None
 
     def is_run_cached(self, key: str) -> bool:
         if self.run is None:

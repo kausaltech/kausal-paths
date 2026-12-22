@@ -29,6 +29,7 @@ from nodes.uncertainty.sample_frames import (
     slice_samples,
     stack_samples,
     sum_sample_groups,
+    summarise,
     unstack_samples,
 )
 from nodes.units import unit_registry
@@ -289,3 +290,32 @@ def test_nan_is_found_in_a_single_sample() -> None:
     assert has_nan(with_nan, 'v')
     assert has_nan(pl.DataFrame({'v': [float('nan')]}), 'v')
     assert not has_nan(pl.DataFrame({'v': ['a']}), 'v')
+
+
+def test_a_summary_of_samples_skips_missing_ones_and_keeps_the_unit() -> None:
+    df = _frame([1.0, 2.0, 3.0], ['a', 'b', 'c'], [2020, 2020, 2020])
+    vectors = pl.Series(VALUE_COLUMN, [[1.0, 2.0, 3.0], [4.0, None, 8.0], None], dtype=VECTOR)
+    df = to_ppdf(pl.DataFrame(df).with_columns(vectors), df.get_meta())
+
+    out = summarise(df, VALUE_COLUMN, quantiles=(0.5,))
+
+    rows = {row['sector']: row for row in out.iter_rows(named=True)}
+    assert rows['a'][f'{VALUE_COLUMN}_mean'] == pytest.approx(2.0)
+    assert rows['a'][f'{VALUE_COLUMN}_sd'] == pytest.approx(1.0)
+    assert rows['a'][f'{VALUE_COLUMN}_q50'] == pytest.approx(2.0)
+    # The sample where the value is missing is left out.
+    assert rows['b'][f'{VALUE_COLUMN}_mean'] == pytest.approx(6.0)
+    # Missing in every sample: no statistics.
+    assert rows['c'][f'{VALUE_COLUMN}_mean'] is None
+    assert rows['c'][f'{VALUE_COLUMN}_sd'] is None
+    assert VALUE_COLUMN not in out.columns
+    assert out.get_unit(f'{VALUE_COLUMN}_q50') == unit_registry.parse_units('t/a')
+
+
+def test_a_summary_of_a_plain_value_is_the_value_without_spread() -> None:
+    df = _frame([1.0, None], ['a', 'b'], [2020, 2020])
+    out = summarise(df, VALUE_COLUMN, quantiles=(0.05, 0.95))
+    assert out[f'{VALUE_COLUMN}_mean'].to_list() == [1.0, None]
+    assert out[f'{VALUE_COLUMN}_sd'].to_list() == [0.0, None]
+    assert out[f'{VALUE_COLUMN}_q05'].to_list() == [1.0, None]
+    assert out[f'{VALUE_COLUMN}_q95'].to_list() == [1.0, None]

@@ -14,7 +14,7 @@ A null row counts as zero in a sum, as a null does in ``pl.sum``. A null *inside
 not supported in this draft: numpy sees it as NaN, and NaN propagates.
 """
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -77,13 +77,53 @@ def sum_samples(df: pl.DataFrame, keys: Sequence[str], column: str) -> pl.DataFr
     return with_samples(starts.drop('_row'), column, sums)
 
 
-def summarise(df: pl.DataFrame, column: str, quantiles: Sequence[float] = (0.05, 0.5, 0.95)) -> pl.DataFrame:
-    """Replace the sample vectors by their mean and the given quantiles, in columns ``<column>_mean``, ``<column>_q05`` ..."""
-    array = samples_of(df, column)
-    summary: dict[str, Samples] = {f'{column}_mean': array.mean(axis=1)}
-    for q in quantiles:
-        summary[f'{column}_q{round(q * 100):02d}'] = np.quantile(array, q, axis=1)
-    return df.drop(column).with_columns([pl.Series(name, values) for name, values in summary.items()])
+DEFAULT_QUANTILES: tuple[float, ...] = (0.05, 0.5, 0.95)
+
+
+def summary_columns(column: str, quantiles: Sequence[float] = DEFAULT_QUANTILES) -> list[str]:
+    """Return the names `summarise` gives the statistics of ``column``: mean, standard deviation, then each quantile."""
+    return [f'{column}_mean', f'{column}_sd', *(f'{column}_q{round(q * 100):02d}' for q in quantiles)]
+
+
+def summarise[F: pl.DataFrame](df: F, column: str, quantiles: Sequence[float] = DEFAULT_QUANTILES) -> F:
+    """
+    Replace ``column`` by its mean, standard deviation and ``quantiles`` over the samples (`summary_columns`).
+
+    A plain value is the same in every sample, so it is its own mean and quantiles, with no
+    spread. A sample in which the value is missing is left out of that value's statistics, and
+    a value missing in every sample has none. The standard deviation is the sample one
+    (``ddof=1``). Each statistic keeps the column's unit.
+    """
+    names = summary_columns(column, quantiles)
+    if isinstance(df.schema[column], pl.Array):
+        values, nulls = samples_with_nulls(df, column)
+        masked = np.where(nulls, np.nan, values)
+        present = (~nulls).sum(axis=1)
+        some = present > 0
+        stats: list[Samples] = [np.full(df.height, np.nan) for _ in names]
+        if some.any():
+            rows = masked[some]
+            stats[0][some] = np.nanmean(rows, axis=1)
+            spread = np.zeros(int(some.sum()))
+            several = present[some] > 1
+            if several.any():
+                spread[several] = np.nanstd(rows[several], axis=1, ddof=1)
+            stats[1][some] = spread
+            for i, q in enumerate(quantiles):
+                stats[2 + i][some] = np.nanquantile(rows, q, axis=1)
+        exprs = [pl.lit(pl.Series(name, stat)).fill_nan(None).alias(name) for name, stat in zip(names, stats, strict=True)]
+    else:
+        value = pl.col(column).cast(pl.Float64)
+        spread_expr = pl.when(value.is_not_null()).then(pl.lit(0.0))
+        exprs = [value.alias(names[0]), spread_expr.alias(names[1]), *(value.alias(name) for name in names[2:])]
+    out = df.with_columns(exprs).drop(column)
+    if isinstance(df, ppl.PathsDataFrame):
+        unit = df.get_unit(column)
+        meta = df.get_meta()
+        meta.units.pop(column, None)
+        meta.units.update(dict.fromkeys(names, unit))
+        return cast('F', ppl.to_ppdf(pl.DataFrame(out), meta=meta))
+    return cast('F', out)
 
 
 def sample_columns(df: pl.DataFrame) -> list[str]:

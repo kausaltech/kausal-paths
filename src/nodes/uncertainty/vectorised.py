@@ -9,7 +9,7 @@ reference loop's (`nodes.uncertainty.reference`) sample by sample; how much fast
 depends on how many of the uncertain nodes are vectorised.
 """
 
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import TYPE_CHECKING
 
 from common.cache import CacheKind
@@ -40,8 +40,11 @@ def computing_all_samples(context: Context, design: SampleDesign | None = None) 
     previous_sample = context.active_sample
     previous_kinds = set(context.cache.allowed_kinds)
     context.cache.set_allowed_cache_kinds({CacheKind.RUN})
+    # Inside a run already, as in a request, only the cache run is nested: the samples' frames
+    # go with it, and the request's own run cache is back afterwards.
+    run: AbstractContextManager[object] = context.run() if context.perf_run is None else context.cache
     try:
-        with context.run():
+        with run:
             context.set_active_sample(AllSamples(design=design))
             yield design
     finally:

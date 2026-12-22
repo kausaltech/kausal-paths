@@ -27,6 +27,7 @@ from .sampling import ActiveSample, SampleDesign, UncertainVariable, sample_all
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from contextlib import AbstractContextManager
 
     from nodes.actions.action import ActionNode
     from nodes.context import Context
@@ -81,8 +82,10 @@ def run_samples_of(
     previous_kinds = set(context.cache.allowed_kinds)
     context.cache.set_allowed_cache_kinds({CacheKind.RUN})
     frames: list[ppl.PathsDataFrame] = []
+    # As in `vectorised.computing_all_samples`: inside a run already, only the cache run is nested.
+    run: AbstractContextManager[object] = context.run() if context.perf_run is None else context.cache
     try:
-        with context.run():
+        with run:
             for i in range(design.size):
                 for param_id, param in params.items():
                     param.set(float(samples[parameters[param_id].id][i]))

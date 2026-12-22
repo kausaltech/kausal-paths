@@ -828,3 +828,36 @@ about 37 s for C at N = 1000. So:
   custom scenario may come later.
 - **A management command** fills the summary cache for the saved scenarios, in place of a
   background worker for now.
+
+### Step 6: distributions in the API, built (2026-12-22)
+
+As proposed above, with the decisions taken:
+
+- **`nodes.uncertainty.summaries`**: `node_distribution` and `impact_distribution` give a
+  summary per year (mean, standard deviation, quantiles) processed as the deterministic
+  `metric` and `impactMetric` are (goal filter, normalisation, sum over dimensions). They
+  refuse (`DistributionUnavailable`) when `sample_size` is 0 or the active scenario is the
+  custom one. A summary is cached for 30 days, renewed on each read, under a key made of the
+  deterministic hashes of the nodes involved, the goal, the normalisation, the design and the
+  quantiles.
+- **GraphQL**: `InstanceType.monteCarlo { sampleSize }` (null when off),
+  `NodeType.metricDistribution(goalId, quantiles)` and
+  `NodeType.impactDistribution(targetNodeId, goalId, quantiles)`, returning
+  `DistributionType { sampleSize, unit, values { year, forecast, mean, sd, quantiles { probability, value } } }`.
+  The two fields are null in a custom scenario, an error when Monte Carlo is off. The target
+  lookup of `impactMetric` is now shared with `impactDistribution`.
+- **`manage.py compute_distributions <instance>... | --all`** fills the cache for the
+  published model in each saved scenario: each outcome node, and each action's impact on each
+  outcome node it reaches. `--scenario` limits it to named scenarios; `--no-impacts` to the
+  outcome nodes.
+- **Runs nest.** A sampled computation inside a request starts a cache run of its own, and
+  the request's run cache is back when it ends (`Cache.start_run` keeps the outer run).
+  Before, an inner run silently ended the outer one. `PerfContext` does not nest, so inside a
+  run only the cache run is nested.
+
+On instance A with every dataset uncertain (set in memory), N = 1000: the outcome's
+distribution takes 7.9 s on the first request and 15 ms from the cache afterwards, and the
+request's deterministic results are unchanged after it.
+
+**Not yet:** distributions over dimensions, impact overviews, a button that asks for a custom
+scenario's distributions, and the UI.

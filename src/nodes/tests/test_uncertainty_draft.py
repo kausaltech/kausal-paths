@@ -208,7 +208,7 @@ def test_sample_vectors_multiply_elementwise_after_a_join() -> None:
 def test_summarise() -> None:
     df = with_samples(pl.DataFrame({'sector': ['a']}), 'value', np.arange(1.0, 101.0).reshape(1, 100))
     out = summarise(df, 'value')
-    assert out.columns == ['sector', 'value_mean', 'value_q05', 'value_q50', 'value_q95']
+    assert out.columns == ['sector', 'value_mean', 'value_sd', 'value_q05', 'value_q50', 'value_q95']
     assert out['value_mean'][0] == pytest.approx(50.5)
     assert out['value_q50'][0] == pytest.approx(50.5)
 
