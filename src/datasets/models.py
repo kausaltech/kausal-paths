@@ -14,7 +14,7 @@ from kausal_common.datasets.models import DatasetSchemaDimension, DimensionCateg
 from kausal_common.models.modification_tracking import UserModifiableModel
 from kausal_common.models.uuid import UUIDIdentifiedModel
 
-from nodes.uncertainty.distributions import Distribution, DistributionAdapter
+from nodes.uncertainty.variables import DataPointUncertainty, DataPointUncertaintyAdapter
 from nodes.units import Unit, unit_registry
 
 if TYPE_CHECKING:
@@ -296,7 +296,10 @@ class DataPointDistribution(UserModifiableModel):
 
     data_point: FK[DataPoint] = models.OneToOneField('datasets.DataPoint', on_delete=models.CASCADE, related_name='distribution')
     spec = models.JSONField()
-    """The distribution as `nodes.uncertainty.distributions.DistributionAdapter` dumps it."""
+    """
+    The distribution as `nodes.uncertainty.variables.DataPointUncertaintyAdapter` dumps it: one of
+    its own, or a reference to a shared uncertain variable of the instance.
+    """
 
     data_point_id: int
 
@@ -306,11 +309,11 @@ class DataPointDistribution(UserModifiableModel):
         return f'Distribution of data point {self.data_point_id}: {self.spec.get("kind", "?")}'
 
     @property
-    def distribution(self) -> Distribution:
-        return DistributionAdapter.validate_python(self.spec)
+    def distribution(self) -> DataPointUncertainty:
+        return DataPointUncertaintyAdapter.validate_python(self.spec)
 
     def clean(self) -> None:
         try:
-            DistributionAdapter.validate_python(self.spec)
+            DataPointUncertaintyAdapter.validate_python(self.spec)
         except ValueError as e:
             raise ValidationError({'spec': str(e)}) from e

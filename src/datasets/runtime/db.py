@@ -79,7 +79,9 @@ class SerializedDBDataset(DatasetWithFilters):
         if isinstance(active, AllSamples) and self.uncertain_columns():
             # Each transformation takes the sample vectors, or loops over samples itself where it
             # has not been shown to handle them (`nodes.transforms.apply_operation`).
-            df = self._process_payload_frame(self.payload_store.get_sample_frame(self.payload_ref, active.design))
+            df = self._process_payload_frame(
+                self.payload_store.get_sample_frame(self.payload_ref, active.design, self.context.uncertain_variables)
+            )
         else:
             df = self._process_payload_frame(self._payload_frame(self.payload_ref, self.payload_store))
         self.memoize_df(df)
@@ -101,7 +103,7 @@ class SerializedDBDataset(DatasetWithFilters):
         columns = self.uncertain_columns()
         if not isinstance(active, ActiveSample) or not columns:
             return store.get_dataframe(ref).copy()
-        df = store.get_sample_frame(ref, active.design)
+        df = store.get_sample_frame(ref, active.design, self.context.uncertain_variables)
         meta = df.get_meta()
         picked = df.with_columns([sample_element(column, active.index).alias(column) for column in columns])
         return ppl.to_ppdf(picked, meta)

@@ -48,6 +48,7 @@ type UuidEntity = Literal[
     'source_reference',
     'data_entry_section',
     'data_entry_table',
+    'uncertain_variable',
     'framework',
     'framework_category',
     'measure_template',

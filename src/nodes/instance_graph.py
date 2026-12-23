@@ -693,7 +693,9 @@ class InstanceGraph(FrozenGraphModel):
         Worked out from declarations, without reading data, so that a Monte Carlo run knows
         before computing which nodes need sample columns. A node is listed even when the
         data points it reads have no distribution yet; see `docs/plans/monte-carlo-uncertainty.md` §7.
-        Uncertain parameters are not declared yet and so do not count.
+        Parameters that refer to an uncertain variable do not count yet: which nodes read a
+        global parameter is known only once the runtime nodes subscribe to it. At run time,
+        `Context.uncertain_parameters` and `Parameter.is_read_by` answer that.
         """
         import networkx as nx
 

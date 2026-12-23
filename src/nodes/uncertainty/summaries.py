@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 SUMMARY_TTL = 30 * 24 * 60 * 60
 """Seconds a summary stays in the external cache, renewed on each read; its key changes with the model anyway."""
 
-_KEY_VERSION = 1
+_KEY_VERSION = 2
 
 
 class DistributionUnavailable(Exception):  # noqa: N818
@@ -192,7 +192,8 @@ def _cache_key(
     Return the cache key of a summary: what it is of, and everything the samples depend on.
 
     The nodes' deterministic hashes cover the data, the parameters and so the scenario. The
-    goal and the normalisation are applied after the node, so they are named here.
+    goal and the normalisation are applied after the node, and the shared uncertain variables
+    change the samples without changing a deterministic value, so they are named here.
 
     Not covered: an impact measured from the baseline (the global parameter
     ``action_impact_from_baseline``) also depends on the baseline scenario's settings, which
@@ -209,6 +210,7 @@ def _cache_key(
         goal.get_id() if goal is not None else '',
         normalization.normalizer_node.id if normalization is not None else '',
         f'{design.size}:{design.seed}',
+        context.uncertain_variables_hash,
         ','.join(repr(p) for p in probabilities),
     ]
     digest = hashlib.sha256('|'.join(parts).encode()).hexdigest()

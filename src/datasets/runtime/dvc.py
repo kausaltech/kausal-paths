@@ -1,7 +1,7 @@
 """Datasets read from a dvc-pandas repository."""
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Self, override
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Self, override
 
 import polars as pl
 
@@ -9,6 +9,7 @@ from kausal_common.logging.errors import capture_error
 from kausal_common.perf.perf_context import PerfKind, estimate_size_bytes
 
 from common import polars as ppl
+from datasets import dvc_distributions
 from datasets.runtime.base import DatasetWithFilters, measure_dataset_call
 from nodes.constants import (
     FORECAST_COLUMN,
@@ -23,6 +24,8 @@ from nodes.defs.transform_def import (
     PortTransformOp,
 )
 from nodes.exceptions import DatasetError
+from nodes.uncertainty.sample_frames import sample_element
+from nodes.uncertainty.sampling import ActiveSample, AllSamples, SampleDesign
 from nodes.units import Unit, unit_registry
 
 if TYPE_CHECKING:
@@ -45,6 +48,23 @@ class DVCDataset(DatasetWithFilters):
     # the dvc-pandas dataset identifier.
     input_dataset: str | None = None
     unit: Unit | None = None
+
+    samples_distributions: ClassVar[bool] = True
+    """
+    Whether this class reads the samples of the ``<metric>__dist`` columns in a Monte Carlo run.
+
+    Only the classes that say so: a subclass with a pipeline of its own has not been shown to
+    carry sample vectors through it, so `__init_subclass__` turns the flag off for every subclass
+    that does not set it itself, and such a subclass refuses an uncertain source in a sample run
+    rather than computing it from the expectations.
+    """
+    _uncertain_columns: frozenset[str] | None = field(init=False, repr=False, default=None)
+    _sample_frames: dict[tuple[SampleDesign, str], ppl.PathsDataFrame] = field(init=False, repr=False, default_factory=dict)
+
+    def __init_subclass__(cls, **kwargs: Any):
+        super().__init_subclass__(**kwargs)
+        if 'samples_distributions' not in cls.__dict__:
+            cls.samples_distributions = False
 
     def __post_init__(self):
         super().__post_init__()
@@ -118,8 +138,58 @@ class DVCDataset(DatasetWithFilters):
 
     @measure_dataset_call('dataset.dvc.convert')
     def _convert_dvc_dataset(self, dvc_ds: dvc_pandas.Dataset) -> ppl.PathsDataFrame:
-        df = ppl.from_dvc_dataset(dvc_ds)
-        return self.drop_reserved_columns(df)
+        """
+        Return the source as a frame, with its distributions resolved for the active sample.
+
+        The deterministic model reads each value as its expectation. A run of every sample reads
+        each uncertain metric as sample vectors, and a run of one sample its element of them;
+        see `datasets.dvc_distributions`.
+        """
+        df = self.drop_reserved_columns(ppl.from_dvc_dataset(dvc_ds))
+        source_id = self.dvc_source_id() or self.id
+        if not self.samples_distributions:
+            if self.context.sample_design is not None and dvc_distributions.uncertain_metrics(
+                list(df.columns), df.metric_cols, source_id
+            ):
+                # Refused in the deterministic model too: its frame could otherwise serve a sample run.
+                raise DatasetError(
+                    self,
+                    f'{type(self).__name__} cannot sample the distributions of DVC dataset {source_id}; '
+                    'read it through a plain DVC dataset binding',
+                )
+            return dvc_distributions.with_expectations(df, source_id)
+        active = self.context.active_sample
+        if active is None or not self.uncertain_columns():
+            return dvc_distributions.with_expectations(df, source_id)
+        frame = self._sample_frame(df, source_id, active.design)
+        if isinstance(active, AllSamples):
+            return frame.copy()
+        assert isinstance(active, ActiveSample)
+        meta = frame.get_meta()
+        picked = frame.with_columns([sample_element(column, active.index).alias(column) for column in self.uncertain_columns()])
+        return ppl.to_ppdf(picked, meta)
+
+    def _sample_frame(self, df: ppl.PathsDataFrame, source_id: str, design: SampleDesign) -> ppl.PathsDataFrame:
+        """Return the source's sample frame, drawn once per design and set of shared variables."""
+        key = (design, self.context.uncertain_variables_hash)
+        frame = self._sample_frames.get(key)
+        if frame is None:
+            frame = dvc_distributions.to_sample_frame(df, source_id, design, self.context.uncertain_variables)
+            self._sample_frames[key] = frame
+        return frame
+
+    @override
+    def uncertain_columns(self) -> frozenset[str]:
+        """Return the metrics with a ``<metric>__dist`` column in the source, which a Monte Carlo run samples."""
+        if not self.samples_distributions:
+            return frozenset()
+        if self._uncertain_columns is None:
+            source_id = self.dvc_source_id() or self.id
+            source = self.context.load_dvc_dataset(source_id)
+            assert source.df is not None
+            metrics = [column for column in (source.units or {}) if column in source.df.columns]
+            self._uncertain_columns = dvc_distributions.uncertain_metrics(list(source.df.columns), metrics, source_id)
+        return self._uncertain_columns
 
     @staticmethod
     def drop_reserved_columns(df: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
@@ -161,6 +231,9 @@ class DVCDataset(DatasetWithFilters):
         from datasets.prepared import PREPARATION_VERSION, PreparedRecipe
 
         if self.context.skip_cache or not self.context.use_prepared_dataset_cache:
+            return None
+        if self.context.active_sample is not None and self.uncertain_columns():
+            # The prepared frames are the deterministic model's; a sample's frame is drawn afresh.
             return None
         source_id = self.dvc_source_id()
         if source_id is None:
@@ -245,6 +318,8 @@ class DVCDataset(DatasetWithFilters):
 @dataclass
 class GenericDataset(DVCDataset):
     """Dataset that already filters for relevant columns."""
+
+    samples_distributions: ClassVar[bool] = False
 
     def prepared_recipe(self) -> PreparedRecipe | None:
         # This subclass has its own preparation pipeline. Opt in only once that

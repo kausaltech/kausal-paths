@@ -86,6 +86,7 @@ from nodes.node import Node, NodeMetric
 from nodes.scenario import Scenario, ScenarioKind, scenario_uuid
 from nodes.shapes import ShapeResolutionError, resolve_shapes
 from nodes.simple import AdditiveNode
+from nodes.uncertainty.variables import UncertainVariableSpec
 from nodes.units import Unit, unit_registry
 from nodes.value_validation import ValueContract
 from nodes.visualizations import AUTO_ID, NodeVisualizations
@@ -626,7 +627,31 @@ class InstanceConfigParser:
             ),
             theme_identifier=config.get('theme_identifier'),
             sample_size=config.get('sample_size', 0),
+            uncertain_variables=self._parse_uncertain_variables(),
         )
+
+    def _parse_uncertain_variables(self) -> list[UncertainVariableSpec]:
+        """Parse `uncertain_variables:`, and check that every global parameter's reference names one of them."""
+        variables: list[UncertainVariableSpec] = []
+        for config in self.config.get('uncertain_variables', []):
+            vc = dict(config)
+            identifier = vc.get('id')
+            if not isinstance(identifier, str):
+                raise InstanceParseError('An uncertain variable needs an `id`')
+            vc.setdefault('uuid', self._uuid_from_identifiers(['uncertain-variable', identifier]))
+            try:
+                variables.append(UncertainVariableSpec.model_validate(vc))
+            except ValueError as e:
+                raise InstanceParseError(f'Uncertain variable {identifier}: {e}') from e
+        declared = {variable.id for variable in variables}
+        for param in self.global_params.values():
+            reference = getattr(param, 'uncertainty', None)
+            if reference is not None and reference.variable not in declared:
+                raise InstanceParseError(
+                    f'Global parameter {param.local_id} refers to uncertain variable {reference.variable!r}, '
+                    'which is not declared in `uncertain_variables`'
+                )
+        return variables
 
     # -- shapes -----------------------------------------------------------------
 

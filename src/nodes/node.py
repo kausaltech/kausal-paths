@@ -47,6 +47,7 @@ from nodes.metric import DimensionalMetric
 from nodes.pipeline.compare import compare_node_with_lowered_pipeline
 from nodes.runtime_input import RuntimeInputPort
 from nodes.transforms import PipelineEnv, apply_port_transformations, filter_column_criterion
+from nodes.uncertainty.parameters import parameter_factors, sample_parameter_values, uncertain_parameters_read_by
 from nodes.uncertainty.sample_frames import sample_columns, slice_samples, stack_samples
 from nodes.uncertainty.sampling import AllSamples
 from params.base import ParameterWithUnit
@@ -1599,20 +1600,21 @@ class Node:
 
     def _compute_validated(self, target_node: Node | None = None) -> ppl.PathsDataFrame:
         active = self.context.active_sample
-        if (
-            isinstance(active, AllSamples)
-            and self.context.sample_slice is None
-            and not self.takes_sample_vectors()
-            and self._reads_samples()
-        ):
-            frames = []
-            for index in range(active.design.size):
-                with self.context.slicing_samples(index):
-                    frames.append(self._compute_validated_once(target_node))
-            df = stack_samples(frames)
-            self.validate_output(df)
-            return df
-        return self._compute_validated_once(target_node)
+        if not isinstance(active, AllSamples) or self.context.sample_slice is not None:
+            return self._compute_validated_once(target_node)
+        # A parameter is read as one number, so a node reading an uncertain one computes each
+        # sample with that sample's value; see `nodes.uncertainty.parameters`.
+        params = uncertain_parameters_read_by(self)
+        if not params and (self.takes_sample_vectors() or not self._reads_samples()):
+            return self._compute_validated_once(target_node)
+        factors = parameter_factors(self.context, params, active.design)
+        frames = []
+        for index in range(active.design.size):
+            with self.context.slicing_samples(index), sample_parameter_values(params, factors, index, notify=False):
+                frames.append(self._compute_validated_once(target_node))
+        df = stack_samples(frames)
+        self.validate_output(df)
+        return df
 
     def per_sample(
         self, step: Callable[[ppl.PathsDataFrame | None], ppl.PathsDataFrame | None], df: ppl.PathsDataFrame | None

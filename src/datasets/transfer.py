@@ -43,7 +43,7 @@ from datasets.distributions import is_uncertain_metric
 from datasets.models import DataPointDistribution
 from frameworks.evidence import QUALITY_OF_SPEC_KEY
 from nodes.snapshot_base import apply_translated
-from nodes.uncertainty.distributions import DistributionAdapter
+from nodes.uncertainty.variables import DataPointUncertaintyAdapter
 from users.models import User
 
 if TYPE_CHECKING:
@@ -237,7 +237,9 @@ def _import_dataset_distributions(
                 f'Dataset {ds_snapshot.meta.identifier or ds_snapshot.meta.id}: data point {point.id} has a distribution, '
                 f'but its metric {point.metric} is not declared uncertain here'
             )
-        rows.append(DataPointDistribution(data_point=dp, spec=DistributionAdapter.dump_python(point.distribution, mode='json')))
+        rows.append(
+            DataPointDistribution(data_point=dp, spec=DataPointUncertaintyAdapter.dump_python(point.distribution, mode='json'))
+        )
     DataPointDistribution.objects.bulk_create(rows)
 
 

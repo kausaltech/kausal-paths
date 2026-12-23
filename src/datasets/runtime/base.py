@@ -24,7 +24,8 @@ from nodes.defs.transform_def import (
 )
 from nodes.transforms import PipelineEnv, QualifierSource, apply_port_transformations
 from nodes.uncertainty.sample_frames import slice_samples
-from nodes.uncertainty.sampling import ActiveSample
+from nodes.uncertainty.sampling import ActiveSample, AllSamples
+from params.param import NumberParameter
 
 if TYPE_CHECKING:
     from rich.repr import RichReprResult
@@ -186,10 +187,8 @@ class Dataset(ABC):
 
     def sample_hash_data(self) -> dict[str, Any] | None:
         """Return the active sample, for the hash, when it changes this dataset's frame; see `Context.active_sample`."""
-        if not self.uncertain_columns():
-            return None
         active = self.context.active_sample
-        if active is None:
+        if active is None or not self.uncertain_columns():
             return None
         design = active.design
         index = active.index if isinstance(active, ActiveSample) else 'all'
@@ -281,8 +280,28 @@ class Dataset(ABC):
         metric_column: str | None = None,
     ) -> ppl.PathsDataFrame:
         """Execute a transformation list with this dataset as its source environment."""
+        self._refuse_uncertain_parameters(self.transformations if transformations is None else transformations)
         env = PipelineEnv(context=self.context, dataset=self, metric_column=metric_column)
         return apply_port_transformations(df, self.transformations if transformations is None else transformations, env)
+
+    def _refuse_uncertain_parameters(self, transformations: list[PortTransformOp]) -> None:
+        """
+        Refuse a transformation that reads an uncertain parameter in a run of every sample at once.
+
+        A dataset is processed once for all samples there, so it would read the parameter's
+        expectation in every sample without saying so. The reference loop sets the parameter
+        per sample and is right.
+        """
+        param_ids = [param_id for op in transformations for param_id in op.referenced_parameters()]
+        if not param_ids or not isinstance(self.context.active_sample, AllSamples):
+            return
+        for param_id in param_ids:
+            param = self.context.get_parameter(param_id, required=True)
+            if isinstance(param, NumberParameter) and param.uncertainty is not None:
+                raise ValueError(
+                    f'Dataset {self.id}: a transformation reads parameter {param_id}, which refers to an '
+                    'uncertain variable; that cannot be computed for every sample at once yet'
+                )
 
     @measure_dataset_call('dataset.get')
     def get_copy(self) -> ppl.PathsDataFrame:

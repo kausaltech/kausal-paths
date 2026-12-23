@@ -36,6 +36,7 @@ from nodes.exceptions import NodeError, ParameterError
 from nodes.node import Node
 from nodes.node_cache import NodeHasher
 from nodes.uncertainty.sampling import SampleDesign, SampleSelection
+from params.param import NumberParameter
 
 from .graph_layout import NodeGraphClassifier, NodeGraphClusterer
 from .scenario import ScenarioKind
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
     from nodes.defs.instance_defs import DatasetRepoSpec
     from nodes.explanations import NodeExplanationSystem
     from nodes.shapes import EffectiveShape
+    from nodes.uncertainty.variables import UncertainVariableSpec
     from params import Parameter
     from params.storage import SettingStorage
 
@@ -157,6 +159,9 @@ class Context:
     sample_size: int
     """Samples in a Monte Carlo run, 0 for none; see `sample_design`."""
 
+    uncertain_variables: dict[str, UncertainVariableSpec]
+    """The instance's shared uncertain variables by identifier; see `nodes.uncertainty.variables`."""
+
     active_sample: SampleSelection | None = None
     """The sample, or all samples at once, a Monte Carlo run computes; None for the deterministic model."""
 
@@ -248,6 +253,7 @@ class Context:
         target_year: int,
         model_end_year: int | None = None,
         sample_size: int = 0,
+        uncertain_variables: list[UncertainVariableSpec] | None = None,
     ):
         self.obj_id = base32_crockford.gen_obj_id(id(self))
         self.Action = ActionNode
@@ -265,6 +271,7 @@ class Context:
         self.unit_registry = unit_registry
         self.dataset_repo_spec = dataset_repo_spec
         self.sample_size = sample_size
+        self.uncertain_variables = {variable.id: variable for variable in uncertain_variables or []}
         self.active_sample = None
         # will be set later
         self.instance = None  # type: ignore
@@ -314,6 +321,29 @@ class Context:
             return None
         return SampleDesign(size=self.sample_size)
 
+    @property
+    def uncertain_variables_hash(self) -> str:
+        """
+        Return a digest of the uncertain variables' distributions and identities.
+
+        They change the samples without changing any deterministic value (a factor keeps the
+        expectation), so whatever is keyed by deterministic hashes, such as a cached summary,
+        names this too.
+        """
+        dumped = sorted(
+            orjson.dumps(
+                {'uuid': str(v.uuid), 'id': v.id, 'distribution': v.distribution.model_dump(mode='json')},
+                option=orjson.OPT_SORT_KEYS,
+            )
+            for v in self.uncertain_variables.values()
+        )
+        return hashlib.sha256(b'|'.join(dumped)).hexdigest()
+
+    def uncertain_parameters(self) -> list[NumberParameter]:
+        """Return the number parameters, global or a node's own, that refer to an uncertain variable."""
+        params = [*self.global_parameters.values(), *(p for node in self.nodes.values() for p in node.parameters.values())]
+        return [p for p in params if isinstance(p, NumberParameter) and p.uncertainty is not None]
+
     @contextmanager
     def slicing_samples(self, index: int | None) -> Generator[None]:
         """Set `sample_slice` for the duration of the block, restoring the previous one afterwards."""
@@ -328,14 +358,19 @@ class Context:
         """
         Compute with ``sample`` (one sample, or `AllSamples`), or with the deterministic values when it is None.
 
-        Only datasets with uncertain metrics read the sample. Each of them drops the frame and
-        hash it kept, and the nodes reading it are marked modified, which invalidates their
-        hashes and those of everything downstream. A node with no uncertain input keeps its
+        Only datasets with uncertain metrics and parameters referring to an uncertain variable
+        read the sample. Each such dataset drops the frame and hash it kept, and the nodes
+        reading it or the parameter are marked modified, which invalidates their hashes and
+        those of everything downstream. A node with no uncertain input keeps its
         hash, so its result in the run cache serves every sample.
         """
         if sample == self.active_sample:
             return
         self.active_sample = sample
+        for param in self.uncertain_parameters():
+            # Its hash names the sample mode (`NumberParameter.calculate_hash`), so its readers'
+            # hashes must be worked out again.
+            param.notify_change()
         for node in self.nodes.values():
             affected = False
             for dataset in node.input_dataset_instances:

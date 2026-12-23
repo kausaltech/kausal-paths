@@ -2,11 +2,11 @@
 The outer loop over samples: option B of the plan (§5), kept as the reference implementation.
 
 It runs the model once per sample and stacks the outputs with a ``sample`` column. In each
-sample, every dataset cell with a distribution has that sample's value (`Context.active_sample`),
-and so has every uncertain global number parameter given. It is slow, because the per-node
-overhead of an uncertain node is paid N times, but it needs no change to any node and is
-obviously right. A fast route (option C) is correct when it gives the same samples of every
-node output as this loop, for the same design.
+sample, every dataset cell with a distribution or a shared variable has that sample's value
+(`Context.active_sample`), and so has every number parameter that refers to a variable or is
+given a distribution. It is slow, because the per-node overhead of an uncertain node is paid N
+times, but it needs no change to any node and is obviously right. A fast route (option C) is
+correct when it gives the same samples of every node output as this loop, for the same design.
 
 All samples are computed in one run with only the run cache, so a node with no uncertain
 input is computed once and serves every sample, and the N variants of the uncertain nodes
@@ -23,6 +23,7 @@ from common.cache import CacheKind
 from nodes.constants import SAMPLE_COLUMN
 from params.param import NumberParameter
 
+from .parameters import parameter_factors, sample_parameter_values
 from .sampling import ActiveSample, SampleDesign, UncertainVariable, sample_all
 
 if TYPE_CHECKING:
@@ -43,8 +44,10 @@ def run_samples(
     """
     Compute ``node`` once per sample of ``design``, by default the instance's (`Context.sample_design`).
 
-    ``parameters`` maps global number parameter ids to their distributions; a sample is in the
-    parameter's own unit. The result is the node's output for every sample, with an integer
+    Every number parameter that refers to an uncertain variable (`NumberParameter.uncertainty`)
+    is multiplied by the variable's factor in each sample. ``parameters`` additionally maps
+    global number parameter ids to distributions of their own, whose samples are the values, in
+    the parameter's own unit. The result is the node's output for every sample, with an integer
     ``sample`` column (`SAMPLE_COLUMN`) added to the primary keys. The active sample, the
     parameters and the allowed cache kinds are restored afterwards.
     """
@@ -76,6 +79,8 @@ def run_samples_of(
             raise TypeError('Only number parameters can be uncertain, not %s' % param_id)
         params[param_id] = param
     samples = sample_all(parameters.values(), design)
+    shared = [param for param in context.uncertain_parameters() if param.global_id not in params]
+    factors = parameter_factors(context, shared, design)
 
     previous_values = {param_id: param.value for param_id, param in params.items()}
     previous_sample = context.active_sample
@@ -90,7 +95,8 @@ def run_samples_of(
                 for param_id, param in params.items():
                     param.set(float(samples[parameters[param_id].id][i]))
                 context.set_active_sample(ActiveSample(design=design, index=i))
-                df = compute()
+                with sample_parameter_values(shared, factors, i, notify=True):
+                    df = compute()
                 frames.append(df.with_columns(pl.lit(i, dtype=pl.Int64).alias(SAMPLE_COLUMN)))
     finally:
         context.set_active_sample(previous_sample)

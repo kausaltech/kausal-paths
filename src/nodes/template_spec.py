@@ -28,6 +28,7 @@ DECLARATION_KEYS = {
     'normalizations': 'normalizer_node_id',
     'action_groups': 'uuid',
     'shapes': 'uuid',
+    'uncertain_variables': 'uuid',
 }
 DECLARATION_LISTS = tuple(DECLARATION_KEYS)
 

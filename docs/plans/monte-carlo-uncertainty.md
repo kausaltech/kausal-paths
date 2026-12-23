@@ -1,10 +1,12 @@
 # Monte Carlo uncertainty in Paths
 
 *Produced by Claude Opus 5.5 on 2026-12-19.*
+*Revised by Claude Opus 5.5 on 2026-12-23.*
 *Responsible: Jouni Tuomisto.*
 
-Status: exploration. On branch `feat/monte-carlo`, steps 1–4 are built and step 5 is
-built in its hybrid form, with formula nodes and additive actions vectorised; see §11. The note describes what exists, the
+Status: exploration. On branch `feat/monte-carlo`, steps 1–6 are built (step 5 in its hybrid
+form), and so are the first two of the next steps: shared uncertain variables (A) and the DVC
+format for distributions (B1); see §11. The note describes what exists, the
 problem to avoid, the main design choices, and a proposed order of work.
 
 The aim is to let a model carry uncertain inputs, push samples through the node graph, and
@@ -884,7 +886,7 @@ carry distributions, and their runtime must sample them. Converting finland-syke
 database-sourced instance would avoid that, but it would also move it away from its
 producer scripts, so it is not the plan.
 
-#### A. Shared uncertain variables (next)
+#### A. Shared uncertain variables (built 2026-12-23, below)
 
 Today every data point with a distribution is a variable of its own, drawn independently.
 Real uncertainty is usually shared (one emission factor for every year and region, one
@@ -913,13 +915,85 @@ error gives 10 %. Without sharing, totals look more certain than they are.
 5. **Tests.** The spread of a sum with shared against independent cells; the same samples in
    every scenario; a parameter variable against the loop.
 
+#### A, built (2026-12-23)
+
+As planned, with three choices the plan left open:
+
+- **Variables live in the instance spec**, not in a table of their own:
+  `InstanceModelSpec.uncertain_variables`, a list of `UncertainVariableSpec` (`nodes.uncertainty.variables`:
+  uuid, id, name, description, distribution, sources). A YAML instance declares them under
+  `uncertain_variables:`, a module declares them for every city that includes it (merged as global
+  parameters are: the city's fields win, two includes declaring one id is an error), a template
+  gives them to its members (composed by uuid, like shapes), and a database instance stores them
+  with its spec. One path serves the yaml-sourced pilot and database instances alike. A YAML
+  variable's uuid is minted from the instance and the identifier unless given.
+- **The role is on the reference, and only `factor` exists.** A reference is
+  `{kind: variable, variable: <id>, role: factor}` (`VariableReference`). As a factor, the variable's
+  draws are divided by its expectation (`factor_samples`), so the value it multiplies stays the
+  expectation exactly. A range form rarely has an expectation of 1 (a lognormal range of 0.85–1.15
+  has 1.0016), so normalising is better than requiring it. The draws need not be continuous: a Poisson count
+  of 2 gives factors 0, 0.5, 1, ..., which turn a cell holding two plants' expected total into the
+  total of 0, 1, 2, ... plants. Only an expectation of zero is refused, because no factor of it
+  keeps a nonzero value as the expectation.
+  The *value* role is left out: a data point's value would then be derived from the variable, and
+  every referring point would have to be rewritten whenever the variable changes, which needs the
+  write path of B2. `role` is a field, so adding it changes no stored reference.
+- **A reference names the variable by identifier**, resolved against the instance that reads the
+  data. A framework's or a module's dataset can then refer to `fuel_factor` and each instance
+  supplies its own. The draws are keyed by the variable's uuid (`variable:<uuid>`), so they survive
+  a rename of the variable, though the references must then be renamed too.
+
+What reads them:
+
+- **Data points.** `DataPointDistribution.spec` and `DataPointSnapshot.distribution` hold a
+  `DataPointUncertainty`: a distribution of its own or a reference (the field keeps its name, so
+  snapshots and hashes from before are unchanged). `set_data_point_distribution` accepts a
+  reference and leaves the value as entered. `DatasetSnapshot.to_sample_frame(dimensions, design,
+  variables)` gives a referring cell its value times the factor; the payload store passes the
+  context's variables and keys its sample frames by them. An unknown variable is an error when the
+  dataset is sampled (`UnknownVariableError`), not when the reference is written, because the
+  dataset may be read by several instances.
+- **Parameters.** `NumberParameter.uncertainty` holds a reference (left out of the dump when
+  absent). The parameter's value, whichever scenario or visitor set it, is the expectation, and
+  sample *i* multiplies it by factor *i* (`nodes.uncertainty.parameters`). The reference loop sets
+  it per sample and notifies, as any parameter change does. In a run of every sample at once, a
+  node that reads one (`Parameter.is_read_by`: its own, or a global one it subscribes to) is
+  computed once per sample with the sample's value set, whether or not its class is vectorised,
+  and its output is then a sample vector like any other. The parameter's hash names the sample
+  mode rather than the value of the sample being computed, so a hash worked out inside that loop
+  is the all-samples hash. The YAML parser refuses a global parameter that refers to an undeclared
+  variable.
+- **Summaries.** A factor changes the samples without changing any deterministic value, so the
+  summary cache key now includes `Context.uncertain_variables_hash` (key version 2).
+
+**Not covered yet:**
+
+- A dataset transformation (in a binding) that reads an uncertain parameter is refused in a run
+  of every sample at once, because the dataset is processed once for all samples there and would
+  read the expectation. The reference loop handles it. An edge transformation that reads one is
+  not detected.
+- A node class that reads a global parameter without declaring it in `global_parameters` is not
+  found by `is_read_by`, so in a run of every sample at once it would read the expectation.
+- `InstanceGraph.uncertain_node_ids` does not count nodes that read uncertain parameters: which
+  nodes read a global parameter is known only from the runtime subscriptions.
+- No GraphQL type or mutation exposes variables yet (B2). DVC datasets refer to them since B1.
+
+Tests: `src/nodes/tests/test_uncertain_variables.py`. A sum of ten cells sharing a variable keeps
+the variable's relative spread, where ten independent cells give about a third of it. A factor
+keeps each value as its expectation, and the cells referring to it move together. The YAML
+declares variables, mints stable uuids, and refuses a reference to an undeclared one. A module's
+variable merges into the city's. A parameter referring to a variable gives the same samples in
+the loop and in a run of every sample at once, keeps its draws when a scenario changes its value,
+and leaves the deterministic value and hash as they were. A database instance samples two
+datasets referring to one variable with the same draws. The summary key changes with a variable.
+
 #### B. Entering distributions: two routes
 
 Both routes use one canonical form: the typed distribution (`nodes.uncertainty.distributions`,
 a `kind` with named parameters) serialised as JSON, and the variable entity of A. Validation
 lives in one place, so a distribution entered by either route is the same object.
 
-**B1. DVC format** (needed for the pilot)
+**B1. DVC format** (needed for the pilot; built 2026-12-23, see *B1, built* below)
 
 - **Shape.** For each uncertain metric, a companion column `<metric>__dist` holding the
   distribution as JSON, or a reference `{"variable": "<id>", "role": "factor"}`; null where
@@ -937,6 +1011,75 @@ lives in one place, so a distribution entered by either route is the same object
   `dataset_status` learn the companion columns.
 - **For:** bulk, reproducible, reviewed in git, fits the producer scripts of the pilot.
   **Against:** a second runtime path beside the database one, and a file format to version.
+
+**B1, built (2026-12-23).** `datasets/dvc_distributions.py` defines the format; the runtime,
+the import and the upload use it.
+
+- **Format.** A string column `<metric>__dist` beside a metric holds, per row, the JSON of one
+  of the forms `DataPointDistribution` stores (`DataPointUncertaintyAdapter`): a distribution
+  of the cell's own, or a reference `{"kind": "variable", "variable": "<id>"}` (`role` defaults
+  to `factor`). The reference needs `kind`, unlike the sketch above, so that both forms are
+  one discriminated type on every route. A null is a certain cell.
+- **The companion column is the declaration on the DVC side.** A metric with one is sampled in
+  a Monte Carlo run, whether or not any of its cells has a distribution, as a metric declared
+  uncertain is on the database side. A companion column of no metric is an error.
+- **Variables are the instance's**, not declared in the dataset's metadata as sketched above:
+  A resolves references against the reading instance, so a YAML instance (or a module it
+  includes) declares them in `uncertain_variables:`. A dataset can then be shared by several
+  instances, each with its own variables.
+- **The value is the expectation.** Beside a distribution of the cell's own, the value may be
+  left empty, and is then filled with the expectation; a value that is given must agree with
+  it within a relative 1e-6, or loading refuses it. Beside a reference, the value is the one
+  the variable multiplies.
+- **Draws by cell.** A cell's own distribution is sampled as
+  `dvc:<dataset>:<metric>:<index column=value|...>` (`cell_variable_id`), so every binding of
+  the dataset, every scenario and every row order reads the same draws. A dataset without
+  index columns cannot carry one, and two rows giving a distribution for one cell are an error.
+- **Runtime** (`DVCDataset._convert_dvc_dataset`). The deterministic model reads the values
+  with the companion columns dropped. A run of every sample reads each uncertain metric as
+  sample vectors, and a run of one sample its element of them, drawn once per design and set
+  of variables. The prepared-dataset cache is skipped in a sample run. Both stores build
+  their sample columns with `nodes.uncertainty.cells`, which `DatasetSnapshot.to_sample_frame`
+  now uses too, so the database and DVC routes cannot come to sample differently. Only
+  `DVCDataset` itself samples: a subclass with a pipeline of its own (`GenericDataset`, the
+  framework datasets) has not been shown to carry vectors, so it refuses a source with
+  companion columns in an instance that samples at all, rather than computing from
+  expectations (`samples_distributions`, off for each subclass that does not set it). The
+  source shape (`dvc_shapes`) leaves the companion columns out.
+- **Import.** `load_dvc_dataset` writes each cell's distribution to `DataPointDistribution`,
+  with the value as the expectation. The DVC data is the dataset's data: a data point without
+  a distribution in it loses the one it had, because a distribution left behind would
+  disagree with the value the import wrote. A distribution for a metric that the dataset does
+  not declare uncertain is refused, with the instruction to declare it in the module and
+  sync first; the module's declaration decides, as on every route.
+- **Upload.** `upload_new_dataset` takes an optional `Distribution` column in the long format
+  (one row per cell, with a `Year` column; refused in the wide format, where a row holds a cell
+  per year). It pivots the column into `<metric>__dist` beside the values, keeps it out of the
+  index and of snake-casing, checks it and fills the empty values with expectations before the
+  push.
+
+Not done in B1:
+
+- `dataset_status` and `dataset_inventory` do not compare distributions between the database
+  and DVC: they count cells, and a change of distribution alone shows as `current`.
+- `InstanceGraph.uncertain_node_ids` still reads declarations only, so a DVC dataset whose
+  metric has a companion column but no `uncertain: true` in the module is sampled at run
+  time without the graph knowing. Recording the uncertain metrics in the source shape would
+  let the graph know without loading.
+- The other subclasses of `DVCDataset` cannot sample; each needs its pipeline checked with
+  vectors, as `DVCDataset`'s was in step 5.
+- A database-sourced instance that imports the dataset samples its cells as data points
+  (`datapoint:<uuid>`), so its draws differ from the DVC route's, as a copy's do.
+
+Tests: `src/datasets/tests/test_dvc_distributions.py`. The deterministic frame holds the
+expectations; a value disagreeing with its expectation, unreadable JSON and a companion column
+of no metric are refused with the cell named. The sample frame draws own distributions by cell
+(the same whatever the row order) and references as the variable's factor, keeps an empty cell
+empty, and refuses an undeclared variable and a cell given twice. A node reading a DVC dataset
+gives the expected samples in the loop and in a run of every sample at once, and the
+deterministic value afterwards; `GenericDataset` refuses. `load_dvc_dataset` writes and removes
+distributions and refuses an undeclared metric. The upload pivots the column and refuses a
+wrong value.
 
 **B2. GraphQL mutation** (for city users and the data studio)
 
