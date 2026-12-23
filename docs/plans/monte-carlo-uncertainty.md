@@ -859,5 +859,112 @@ On instance A with every dataset uncertain (set in memory), N = 1000: the outcom
 distribution takes 7.9 s on the first request and 15 ms from the cache afterwards, and the
 request's deterministic results are unchanged after it.
 
+**A known gap in the cache key.** An impact measured from the baseline
+(`action_impact_from_baseline`) also depends on the baseline scenario's settings, which the
+key does not cover. The setting is rare and normally chosen once, during setup, so it is left
+out: after changing it or the baseline scenario, run `compute_distributions --refresh`, or
+impact summaries can stay stale for up to 30 days.
+
 **Not yet:** distributions over dimensions, impact overviews, a button that asks for a custom
 scenario's distributions, and the UI.
+
+### Next steps (planned 2026-12-22)
+
+Decided by Jouni: shared uncertain variables come next; entry by GraphQL mutation and by a
+DVC format are planned side by side; the pilot is **finland-syke**, the national emissions
+model with the national action plans, where the need for probabilities arose. Not
+arlandria and no other NZP city.
+
+**What the pilot implies.** finland-syke is a yaml-sourced instance. It reads every dataset
+from DVC, produced by the extract scripts in `paths-data/models/finland/scripts/`
+(`extract_kaisu3.py`, `extract_measures.py`, `extract_statfin.py`, `extract_finland.py`),
+and holds no dataset rows in the database. Everything built so far samples only database
+datasets (`SerializedDBDataset`), so the pilot needs the DVC route at least: DVC datasets must
+carry distributions, and their runtime must sample them. Converting finland-syke to a
+database-sourced instance would avoid that, but it would also move it away from its
+producer scripts, so it is not the plan.
+
+#### A. Shared uncertain variables (next)
+
+Today every data point with a distribution is a variable of its own, drawn independently.
+Real uncertainty is usually shared (one emission factor for every year and region, one
+assumption about an action's effectiveness for a whole series), and independent cells cancel
+in sums: ten cells with independent 10 % errors give about 3 % on their total where a shared
+error gives 10 %. Without sharing, totals look more certain than they are.
+
+1. **The entity.** An uncertain variable belongs to an instance (later also to a framework or
+   a module, so that cities or regions can share national factors). It has an id, a UUID, a
+   name, a description, its sources and a typed distribution. Two roles:
+   - a *factor*, a distribution with mean 1 (for example log-normal), which multiplies the
+     cell's expected value: "the emission factors of heating fuels are uncertain by ±15 %";
+   - a *value*, whose expectation is the cell's value; used where one number appears in
+     several places.
+2. **The reference.** A data point either has a distribution of its own (as now) or refers
+   to a variable with a role. Variable ids become `variable:<uuid>` beside `datapoint:<uuid>`,
+   so the sampler draws each variable once per sample and every cell that refers to it uses
+   that draw. The seeds keep working as now, so every scenario still sees the same samples.
+3. **Uncertain global parameters.** The national action plans are largely assumptions
+   (effectiveness, uptake, timing) held in parameters rather than data. `run_samples` already
+   takes parameter distributions; the vector path does not. Plan: a number parameter may
+   refer to a variable, and in an `AllSamples` run its value is a sample vector. Nodes that
+   read parameters as scalars run per sample until they are ported, by the existing fallback.
+4. **Correlation between different variables** (a rank correlation) is left for later.
+   Sharing covers the common case, perfect correlation.
+5. **Tests.** The spread of a sum with shared against independent cells; the same samples in
+   every scenario; a parameter variable against the loop.
+
+#### B. Entering distributions: two routes
+
+Both routes use one canonical form: the typed distribution (`nodes.uncertainty.distributions`,
+a `kind` with named parameters) serialised as JSON, and the variable entity of A. Validation
+lives in one place, so a distribution entered by either route is the same object.
+
+**B1. DVC format** (needed for the pilot)
+
+- **Shape.** For each uncertain metric, a companion column `<metric>__dist` holding the
+  distribution as JSON, or a reference `{"variable": "<id>", "role": "factor"}`; null where
+  a cell is certain. Variables are declared in the dataset's metadata (`variables:` beside
+  `metrics:`), or, when several datasets share them, in a dataset of their own that the
+  others refer to. The metric's metadata says `uncertain: true`, as the database side does.
+- **Producers.** The extract scripts write the companion columns, for example from the
+  ranges SYKE publishes or from documented expert judgement, with sources in the metadata as
+  for any value.
+- **Runtime.** The DVC dataset runtime builds a sample frame from the companion column, as
+  `DatasetSnapshot.to_sample_frame` does for database rows, so a yaml-sourced instance samples
+  without a database.
+- **Import.** `load_dvc_dataset` carries the distributions into `DataPointDistribution`, so a
+  database-sourced instance that imports the dataset keeps them. `upload_new_dataset` and
+  `dataset_status` learn the companion columns.
+- **For:** bulk, reproducible, reviewed in git, fits the producer scripts of the pilot.
+  **Against:** a second runtime path beside the database one, and a file format to version.
+
+**B2. GraphQL mutation** (for city users and the data studio)
+
+- `setDataPointDistribution(dataPoint, distribution | variable reference)` and its clearing;
+  create, edit and delete for variables; `uncertain` on a metric; a query that describes the
+  distribution kinds and their fields, so that the entry form is built from the schema.
+- **The value follows the distribution.** With a distribution, a data point's value is its
+  expectation. Editing the value of such a cell is refused, or clears the distribution after
+  confirmation, so that the two never disagree (the editor guard on the later list).
+- **Audit.** The distribution is part of the dataset snapshot, so its changes are recorded in
+  revisions like the value's.
+- **For:** database-sourced instances, city users, immediate validation, audit.
+  **Against:** UI work in the data studio (another repository); not for bulk entry.
+
+**Order.** The canonical form and A first; then B1, because the pilot needs it; then B2,
+when a database-sourced instance or city users need to enter distributions. B2's backend is
+small once the canonical form exists, and can be built earlier if the data studio is ready.
+
+#### C. The finland-syke pilot
+
+1. Choose the uncertain quantities with the SYKE material: emission factors, activity
+   projections, the effects of the action plan's measures. Each becomes a variable (A) with a
+   source, documented in `paths-data/models/finland/`.
+2. Extend the extract scripts to write them (B1); upload; bump the pin.
+3. Set `sample_size` for finland-syke (1000 to start); check the run against the loop in all
+   modes as for instances A–C; measure the time and port whatever falls back to per-sample.
+4. `compute_distributions finland-syke` after each deploy; a first view in paths-ui: a band
+   on the outcome and an impact range for each measure.
+5. Questions that the pilot should answer: which uncertainties dominate the national total
+   (a first step toward value of information, which is a discussion of its own), and how
+   likely the national targets are met.

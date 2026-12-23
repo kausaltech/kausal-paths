@@ -83,7 +83,11 @@ def has_distributions(context: Context) -> bool:
 
 
 def node_distribution(
-    node: Node, goal: NodeGoalsEntry | None = None, probabilities: Sequence[float] = DEFAULT_QUANTILES
+    node: Node,
+    goal: NodeGoalsEntry | None = None,
+    probabilities: Sequence[float] = DEFAULT_QUANTILES,
+    *,
+    refresh: bool = False,
 ) -> DistributionSummary | None:
     """
     Return the distribution of ``node``'s default metric per year, summed over its dimensions as `Metric.from_node` does.
@@ -97,11 +101,16 @@ def node_distribution(
     def compute() -> ppl.PathsDataFrame | None:
         return _metric_frame(node, node.get_output_pl(), goal)
 
-    return _cached_summary(context, key, design, probabilities, compute)
+    return _cached_summary(context, key, design, probabilities, compute, refresh=refresh)
 
 
 def impact_distribution(
-    action: ActionNode, target: Node, goal: NodeGoalsEntry | None = None, probabilities: Sequence[float] = DEFAULT_QUANTILES
+    action: ActionNode,
+    target: Node,
+    goal: NodeGoalsEntry | None = None,
+    probabilities: Sequence[float] = DEFAULT_QUANTILES,
+    *,
+    refresh: bool = False,
 ) -> DistributionSummary | None:
     """Return the distribution of ``action``'s impact on ``target`` per year, as `get_impact_metric` gives its value."""
     context = action.context
@@ -113,7 +122,7 @@ def impact_distribution(
         df = df.filter(pl.col(IMPACT_COLUMN).eq(IMPACT_GROUP)).drop(IMPACT_COLUMN)
         return _metric_frame(target, df, goal)
 
-    return _cached_summary(context, key, design, probabilities, compute)
+    return _cached_summary(context, key, design, probabilities, compute, refresh=refresh)
 
 
 def _metric_frame(node: Node, df: ppl.PathsDataFrame, goal: NodeGoalsEntry | None) -> ppl.PathsDataFrame | None:
@@ -138,11 +147,14 @@ def _cached_summary(
     design: SampleDesign,
     probabilities: Sequence[float],
     compute: Callable[[], ppl.PathsDataFrame | None],
+    *,
+    refresh: bool = False,
 ) -> DistributionSummary | None:
-    """Return the summary cached under ``key``, or compute it from every sample at once and cache it."""
-    cached = context.cache.get(key, expiry=SUMMARY_TTL)
-    if cached.is_hit and isinstance(cached.obj, DistributionSummary):
-        return cached.obj
+    """Return the summary cached under ``key``, or compute it from every sample at once and cache it; ``refresh`` recomputes."""
+    if not refresh:
+        cached = context.cache.get(key, expiry=SUMMARY_TTL)
+        if cached.is_hit and isinstance(cached.obj, DistributionSummary):
+            return cached.obj
     with computing_all_samples(context, design):
         df = compute()
         summary = _summary_of(df, design, probabilities) if df is not None else None
@@ -181,6 +193,12 @@ def _cache_key(
 
     The nodes' deterministic hashes cover the data, the parameters and so the scenario. The
     goal and the normalisation are applied after the node, so they are named here.
+
+    Not covered: an impact measured from the baseline (the global parameter
+    ``action_impact_from_baseline``) also depends on the baseline scenario's settings, which
+    no hash here sees. The parameter is normally set once, while an instance is set up, so a
+    change to it or to the baseline can leave impact summaries stale until they expire
+    (`SUMMARY_TTL`). Run ``compute_distributions --refresh`` after such a change.
     """
     if context.active_sample is not None:
         raise RuntimeError('A summary key is made from the deterministic model, not inside a sample run')

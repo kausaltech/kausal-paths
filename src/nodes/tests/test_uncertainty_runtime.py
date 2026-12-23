@@ -394,6 +394,9 @@ def test_a_node_distribution_summarises_every_sample_and_is_cached(monkeypatch: 
 
     monkeypatch.setattr(summaries, 'computing_all_samples', no_sampling)
     assert summaries.node_distribution(total) == distribution
+    # A refresh samples again, for a change the cache key does not see.
+    with pytest.raises(AssertionError, match='from the cache'):
+        summaries.node_distribution(total, refresh=True)
 
 
 def test_an_impact_distribution_summarises_the_impact_in_every_sample() -> None:
