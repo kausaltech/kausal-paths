@@ -7,15 +7,19 @@ null as a missing row, filling handles nulls of whole rows and of single samples
 with a null operand gives a null row, and the vectorised flag is not inherited.
 """
 
-from typing import Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import polars as pl
 import pytest
 
+from common import qualifiers
 from common.polars import DataFrameMeta, PathsDataFrame, keep_null_rows, to_ppdf
 from nodes.constants import FORECAST_COLUMN, SAMPLE_COLUMN, VALUE_COLUMN, YEAR_COLUMN
+from nodes.defs.transform_def import ExtendFutureOp
 from nodes.node import Node
+from nodes.transforms import PipelineEnv, apply_operation
 from nodes.uncertainty.sample_frames import (
     coalesce_samples,
     constant,
@@ -33,6 +37,9 @@ from nodes.uncertainty.sample_frames import (
     unstack_samples,
 )
 from nodes.units import unit_registry
+
+if TYPE_CHECKING:
+    from nodes.context import Context
 
 # The autouse instance_config fixture in conftest.py writes to the database.
 pytestmark = pytest.mark.django_db
@@ -234,6 +241,54 @@ def test_an_unchecked_frame_operation_runs_once_per_sample() -> None:
         alone = slice_samples(stacked, index)
         expected = alone.paths.get_operation('cumulative')(alone, None)
         assert slice_samples(cumulative, index).sort([YEAR_COLUMN, 'sector']).equals(expected.sort([YEAR_COLUMN, 'sector']))
+
+
+def _extend_env() -> PipelineEnv:
+    instance = SimpleNamespace(maximum_historical_year=2021, model_end_year=2024)
+    return PipelineEnv(context=cast('Context', SimpleNamespace(instance=instance, qualifiers=qualifiers.BUILTIN_QUALIFIERS)))
+
+
+@pytest.mark.parametrize(
+    'samples',
+    [
+        pytest.param(
+            [
+                _frame([1.0, 2.0, None], ['a', 'b', 'b'], [2020, 2020, 2021]),
+                _frame([3.0, 4.0, None], ['a', 'b', 'b'], [2020, 2020, 2021]),
+                _frame([5.0, 6.0, None], ['a', 'b', 'b'], [2020, 2020, 2021]),
+            ],
+            id='whole-row nulls',
+        ),
+        pytest.param(
+            [
+                _frame([1.0, 2.0, 7.0], ['a', 'b', 'b'], [2020, 2020, 2021]),
+                _frame([3.0, 4.0, None], ['a', 'b', 'b'], [2020, 2020, 2021]),
+                _frame([5.0, 6.0, 8.0], ['a', 'b', 'b'], [2020, 2020, 2021]),
+            ],
+            id='a value null in one sample',
+        ),
+    ],
+)
+def test_extending_into_the_forecast_is_each_samples_extension(samples: list[PathsDataFrame]) -> None:
+    """
+    Carried at once while whole rows are null; sample by sample where a vector is null in some samples only.
+
+    The difference shows with a reported qualifier: a series is carried from its last reported
+    row, and a row null in one sample is not reported in that sample.
+    """
+    env = _extend_env()
+    op = ExtendFutureOp()
+    stacked = stack_samples(samples)
+    stacked = qualifiers.carry_over(stacked, stacked, start=True)
+    extended = apply_operation(stacked, op, env)
+
+    keys = [YEAR_COLUMN, 'sector']
+    assert extended.schema[VALUE_COLUMN] == VECTOR
+    for index in range(len(samples)):
+        columns = [*keys, VALUE_COLUMN, FORECAST_COLUMN]
+        expected = pl.DataFrame(apply_operation(slice_samples(stacked, index), op, env)).sort(keys).select(columns)
+        got = pl.DataFrame(slice_samples(extended, index)).sort(keys).select(columns)
+        assert got.equals(expected)
 
 
 def test_a_partial_factor_is_completed_with_unity_in_every_sample() -> None:

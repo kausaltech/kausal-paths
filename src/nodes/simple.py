@@ -654,6 +654,8 @@ counts as zero.
 
 Inputs tagged 'impute' are excluded from the addition; their values overlay the result
 afterwards instead, replacing it wherever the tagged input has a value.""")
+    # Its operations, `add_with_dims`, `coalesce_df` and unit conversion, all take sample vectors.
+    vectorised = True
 
     allowed_parameters: ClassVar[Sequence[Parameter[Any]]] = [
         BoolParameter(

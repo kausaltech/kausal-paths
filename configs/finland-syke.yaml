@@ -3,7 +3,7 @@ default_language: fi
 supported_languages: [en]
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: d218f5d792a83b7b4d082349ac0ef9294c5cb52e
+  commit: d431c263ac8c6d40adb2e23d0adf4cca90eeb374
 name: Suomen energia- ja ilmastostrategia 2025
 name_en: Finnish energy and climate strategy 2025
 owner: Kausal Oy
@@ -48,6 +48,42 @@ params:
   value: wem
   is_customizable: false
   is_visible: false
+
+# Monte Carlo uncertainty (docs/plans/monte-carlo-uncertainty.md, pilot C). Only the ranges the
+# mid-term plan prints for the government programme's transport measures (YM 2025:33 Table 4) are
+# uncertain so far. Each range is one variable, the measure's effect as a factor on its midpoint,
+# so all the measure's years move together; ym/kaisu/kaisu_measures stores the midpoints and refers
+# to the variables in its emission_change__dist column. Generated with the dataset by
+# paths-data models/finland/scripts/extract_measures.py (datasets/kaisu_uncertain_variables.yaml);
+# keep the two the same. The measures are independent of each other: the plan says nothing of
+# how their effects depend on each other. sample_size turns distributions on in the API; the
+# deterministic model uses each variable's expectation, the midpoint.
+sample_size: 1000
+uncertain_variables:
+- id: distribution_obligation_flexibility_effect
+  name: 'Jakeluvelvoitteen joustomekanismi: vaikutuksen vaihteluväli'
+  name_en: 'Flexibility mechanism of the distribution obligation: range of the effect'
+  distribution: {kind: uniform, low: 0, high: 2}
+  sources:
+  - 'Keskipitkän aikavälin ilmastosuunnitelma (YM 2025:33), Taulukko 4, PDF page 56: the printed range as a factor on its midpoint'
+- id: distribution_obligation_penalty_reduction_effect
+  name: 'Jakeluvelvoitteen seuraamusmaksutasojen keventäminen: vaikutuksen vaihteluväli'
+  name_en: 'Lower penalty fees of the distribution obligation: range of the effect'
+  distribution: {kind: uniform, low: 0, high: 2}
+  sources:
+  - 'Keskipitkän aikavälin ilmastosuunnitelma (YM 2025:33), Taulukko 4, PDF page 56: the printed range as a factor on its midpoint'
+- id: fuel_tax_reduction_effect
+  name: 'Polttoaineveron keventäminen: vaikutuksen vaihteluväli'
+  name_en: 'Lowering the fuel tax: range of the effect'
+  distribution: {kind: uniform, low: 0.6, high: 1.4}
+  sources:
+  - 'Keskipitkän aikavälin ilmastosuunnitelma (YM 2025:33), Taulukko 4, PDF page 56: the printed range as a factor on its midpoint'
+- id: public_transport_climate_grant_removal_effect
+  name: 'Joukkoliikenteen ilmastoperusteisen valtionavustuksen poistaminen: vaikutuksen vaihteluväli'
+  name_en: 'Ending the climate-based state grant for public transport: range of the effect'
+  distribution: {kind: uniform, low: 0, high: 2}
+  sources:
+  - 'Keskipitkän aikavälin ilmastosuunnitelma (YM 2025:33), Taulukko 4, PDF page 56: the printed range as a factor on its midpoint'
 
 impact_overviews:
 
@@ -451,6 +487,15 @@ dimensions:
   - id: fuel_tax_reduction
     label: Polttoaineveron keventäminen
     label_en: Lowering the fuel tax
+  - id: distribution_obligation_flexibility
+    label: Jakeluvelvoitteen joustomekanismi
+    label_en: Flexibility mechanism of the distribution obligation
+  - id: distribution_obligation_penalty_reduction
+    label: Jakeluvelvoitteen seuraamusmaksutasojen keventäminen
+    label_en: Lower penalty fees of the distribution obligation
+  - id: public_transport_climate_grant_removal
+    label: Joukkoliikenteen ilmastoperusteisen valtionavustuksen poistaminen
+    label_en: Ending the climate-based state grant for public transport
 
 - id: land_class
   label: Maankäyttöluokka
@@ -3208,12 +3253,14 @@ actions:
   name_en: Moderating the rise of the fuel distribution obligation
   description: Hallitusohjelman toimi, joka keskipitkän aikavälin ilmastosuunnitelman arvion mukaan
     lisää tieliikenteen päästöjä perusskenaarioon (nykytoimet, WEM) verrattuna. Suunnitelma arvioi
-    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä; malli käyttää vaihteluvälin alarajaa, kuten
-    suunnitelma itse, ja pitää vuoden 2030 vaikutuksen ennallaan sen jälkeen.
+    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä. Vaihteluvälistä malli käyttää keskikohtaa ja
+    kuvaa vaihteluvälin epävarmuutena; suunnitelma itse käyttää alarajaa. Vuoden 2030 vaikutus pysyy
+    ennallaan sen jälkeen.
   description_en: A measure of the government programme that, according to the mid-term climate
     plan, raises road transport emissions against the baseline (with existing measures, WEM). The
-    plan estimates the effect for 2024–2030, partly as a range; the model uses the lower end of the
-    range, as the plan itself does, and holds the 2030 effect after that.
+    plan estimates the effect for 2024–2030, partly as a range. Of a range, the model uses the midpoint
+    and shows the range as uncertainty; the plan itself uses the lower end. The model holds the 2030
+    effect after that.
   type: simple.AdditiveAction
   quantity: emissions
   unit: Mt/a
@@ -3241,12 +3288,14 @@ actions:
   name_en: Including transport electricity in the distribution obligation
   description: Hallitusohjelman toimi, joka keskipitkän aikavälin ilmastosuunnitelman arvion mukaan
     lisää tieliikenteen päästöjä perusskenaarioon (nykytoimet, WEM) verrattuna. Suunnitelma arvioi
-    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä; malli käyttää vaihteluvälin alarajaa, kuten
-    suunnitelma itse, ja pitää vuoden 2030 vaikutuksen ennallaan sen jälkeen.
+    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä. Vaihteluvälistä malli käyttää keskikohtaa ja
+    kuvaa vaihteluvälin epävarmuutena; suunnitelma itse käyttää alarajaa. Vuoden 2030 vaikutus pysyy
+    ennallaan sen jälkeen.
   description_en: A measure of the government programme that, according to the mid-term climate
     plan, raises road transport emissions against the baseline (with existing measures, WEM). The
-    plan estimates the effect for 2024–2030, partly as a range; the model uses the lower end of the
-    range, as the plan itself does, and holds the 2030 effect after that.
+    plan estimates the effect for 2024–2030, partly as a range. Of a range, the model uses the midpoint
+    and shows the range as uncertainty; the plan itself uses the lower end. The model holds the 2030
+    effect after that.
   type: simple.AdditiveAction
   quantity: emissions
   unit: Mt/a
@@ -3274,12 +3323,14 @@ actions:
   name_en: Lowering the fuel tax
   description: Hallitusohjelman toimi, joka keskipitkän aikavälin ilmastosuunnitelman arvion mukaan
     lisää tieliikenteen päästöjä perusskenaarioon (nykytoimet, WEM) verrattuna. Suunnitelma arvioi
-    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä; malli käyttää vaihteluvälin alarajaa, kuten
-    suunnitelma itse, ja pitää vuoden 2030 vaikutuksen ennallaan sen jälkeen.
+    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä. Vaihteluvälistä malli käyttää keskikohtaa ja
+    kuvaa vaihteluvälin epävarmuutena; suunnitelma itse käyttää alarajaa. Vuoden 2030 vaikutus pysyy
+    ennallaan sen jälkeen.
   description_en: A measure of the government programme that, according to the mid-term climate
     plan, raises road transport emissions against the baseline (with existing measures, WEM). The
-    plan estimates the effect for 2024–2030, partly as a range; the model uses the lower end of the
-    range, as the plan itself does, and holds the 2030 effect after that.
+    plan estimates the effect for 2024–2030, partly as a range. Of a range, the model uses the midpoint
+    and shows the range as uncertainty; the plan itself uses the lower end. The model holds the 2030
+    effect after that.
   type: simple.AdditiveAction
   quantity: emissions
   unit: Mt/a
@@ -3298,6 +3349,114 @@ actions:
     filters:
     - dimension: kaisu_measure
       categories: [fuel_tax_reduction]
+      flatten: true
+  output_nodes:
+  - id: keito_sector_emissions
+
+- id: kaisu_distribution_obligation_flexibility
+  name: Jakeluvelvoitteen joustomekanismi
+  name_en: Flexibility mechanism of the distribution obligation
+  description: Hallitusohjelman toimi, joka keskipitkän aikavälin ilmastosuunnitelman arvion mukaan
+    lisää tieliikenteen päästöjä perusskenaarioon (nykytoimet, WEM) verrattuna. Suunnitelma arvioi
+    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä. Vaihteluvälistä malli käyttää keskikohtaa ja
+    kuvaa vaihteluvälin epävarmuutena; suunnitelma itse käyttää alarajaa. Vuoden 2030 vaikutus pysyy
+    ennallaan sen jälkeen.
+  description_en: A measure of the government programme that, according to the mid-term climate
+    plan, raises road transport emissions against the baseline (with existing measures, WEM). The
+    plan estimates the effect for 2024–2030, partly as a range. Of a range, the model uses the midpoint
+    and shows the range as uncertainty; the plan itself uses the lower end. The model holds the 2030
+    effect after that.
+  # Table 4 notes that the effect depends on the sectors the flexibility is used in; the table
+  # itself is road transport, so the model puts it there.
+  type: simple.AdditiveAction
+  quantity: emissions
+  unit: Mt/a
+  group: government_programme_transport
+  output_dimensions: [keito_sector]
+  input_datasets:
+  - id: ym/kaisu/kaisu_measures
+    column: emission_change
+    forecast_from: 2025
+    # Measured years stay as measured; the data holds 2024 for some measures.
+    min_year: 2025
+    # Table 10 gives 2025 (zero) and 2030 only.
+    interpolate: true
+    # The plan gives no effect after 2030; holding the 2030 effect is this model's assumption.
+    extend_future: true
+    filters:
+    - dimension: kaisu_measure
+      categories: [distribution_obligation_flexibility]
+      flatten: true
+  output_nodes:
+  - id: keito_sector_emissions
+
+- id: kaisu_distribution_obligation_penalty_reduction
+  name: Jakeluvelvoitteen seuraamusmaksutasojen keventäminen
+  name_en: Lower penalty fees of the distribution obligation
+  description: Hallitusohjelman toimi, joka keskipitkän aikavälin ilmastosuunnitelman arvion mukaan
+    lisää tieliikenteen päästöjä perusskenaarioon (nykytoimet, WEM) verrattuna. Suunnitelma arvioi
+    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä. Vaihteluvälistä malli käyttää keskikohtaa ja
+    kuvaa vaihteluvälin epävarmuutena; suunnitelma itse käyttää alarajaa. Vuoden 2030 vaikutus pysyy
+    ennallaan sen jälkeen.
+  description_en: A measure of the government programme that, according to the mid-term climate
+    plan, raises road transport emissions against the baseline (with existing measures, WEM). The
+    plan estimates the effect for 2024–2030, partly as a range. Of a range, the model uses the midpoint
+    and shows the range as uncertainty; the plan itself uses the lower end. The model holds the 2030
+    effect after that.
+  # Table 4 estimates 2026 and 2027 only; a dash in 2028-2030 is zero, which is held after 2030.
+  type: simple.AdditiveAction
+  quantity: emissions
+  unit: Mt/a
+  group: government_programme_transport
+  output_dimensions: [keito_sector]
+  input_datasets:
+  - id: ym/kaisu/kaisu_measures
+    column: emission_change
+    forecast_from: 2025
+    # Measured years stay as measured; the data holds 2024 for some measures.
+    min_year: 2025
+    # Table 10 gives 2025 (zero) and 2030 only.
+    interpolate: true
+    # The plan gives no effect after 2030; holding the 2030 effect is this model's assumption.
+    extend_future: true
+    filters:
+    - dimension: kaisu_measure
+      categories: [distribution_obligation_penalty_reduction]
+      flatten: true
+  output_nodes:
+  - id: keito_sector_emissions
+
+- id: kaisu_public_transport_climate_grant_removal
+  name: Joukkoliikenteen ilmastoperusteisen valtionavustuksen poistaminen
+  name_en: Ending the climate-based state grant for public transport
+  description: Hallitusohjelman toimi, joka keskipitkän aikavälin ilmastosuunnitelman arvion mukaan
+    lisää tieliikenteen päästöjä perusskenaarioon (nykytoimet, WEM) verrattuna. Suunnitelma arvioi
+    vaikutuksen vuosille 2024–2030, osin vaihteluvälinä. Vaihteluvälistä malli käyttää keskikohtaa ja
+    kuvaa vaihteluvälin epävarmuutena; suunnitelma itse käyttää alarajaa. Vuoden 2030 vaikutus pysyy
+    ennallaan sen jälkeen.
+  description_en: A measure of the government programme that, according to the mid-term climate
+    plan, raises road transport emissions against the baseline (with existing measures, WEM). The
+    plan estimates the effect for 2024–2030, partly as a range. Of a range, the model uses the midpoint
+    and shows the range as uncertainty; the plan itself uses the lower end. The model holds the 2030
+    effect after that.
+  type: simple.AdditiveAction
+  quantity: emissions
+  unit: Mt/a
+  group: government_programme_transport
+  output_dimensions: [keito_sector]
+  input_datasets:
+  - id: ym/kaisu/kaisu_measures
+    column: emission_change
+    forecast_from: 2025
+    # Measured years stay as measured; the data holds 2024 for some measures.
+    min_year: 2025
+    # Table 10 gives 2025 (zero) and 2030 only.
+    interpolate: true
+    # The plan gives no effect after 2030; holding the 2030 effect is this model's assumption.
+    extend_future: true
+    filters:
+    - dimension: kaisu_measure
+      categories: [public_transport_climate_grant_removal]
       flatten: true
   output_nodes:
   - id: keito_sector_emissions
@@ -3779,6 +3938,12 @@ scenarios:
   - id: kaisu_transport_electricity_in_obligation.enabled
     value: true
   - id: kaisu_fuel_tax_reduction.enabled
+    value: true
+  - id: kaisu_distribution_obligation_flexibility.enabled
+    value: true
+  - id: kaisu_distribution_obligation_penalty_reduction.enabled
+    value: true
+  - id: kaisu_public_transport_climate_grant_removal.enabled
     value: true
 
 # The four long-term scenarios of the long-term climate plan. They differ only in the keito_*

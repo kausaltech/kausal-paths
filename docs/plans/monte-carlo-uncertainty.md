@@ -6,7 +6,8 @@
 
 Status: exploration. On branch `feat/monte-carlo`, steps 1–6 are built (step 5 in its hybrid
 form), and so are the first two of the next steps: shared uncertain variables (A) and the DVC
-format for distributions (B1); see §11. The note describes what exists, the
+format for distributions (B1). The first pass of the finland-syke pilot (C) is built, its dataset
+uploaded; see §11. The note describes what exists, the
 problem to avoid, the main design choices, and a proposed order of work.
 
 The aim is to let a model carry uncertain inputs, push samples through the node graph, and
@@ -1111,3 +1112,58 @@ small once the canonical form exists, and can be built earlier if the data studi
 5. Questions that the pilot should answer: which uncertainties dominate the national total
    (a first step toward value of information, which is a discussion of its own), and how
    likely the national targets are met.
+
+#### C, first pass (2026-12-23)
+
+**What is uncertain.** Only the ranges the mid-term climate plan prints itself (YM 2025:33
+Table 4, the government programme's transport measures that raise emissions): lowering the fuel
+tax 0.06–0.14 Mt a year, and three measures whose lower bound is zero, which the model had left
+out: the flexibility mechanism of the distribution obligation 0–0.5, its lower penalty fees
+0–0.15 (2026) and 0–0.45 (2027), and ending the climate-based grant for public transport
+0–0.05. Each is uniform over the printed range. Emission factors and activity projections wait
+for sources.
+
+- **One variable per measure, as a factor on the midpoint.** The dataset stores the midpoint,
+  and every year of a measure refers to the same variable (`{kind: variable, variable: …}` in
+  `emission_change__dist`), so the years move together: a measure's effect is uncertain, not
+  each year's separately. The extractor checks that a range keeps one proportion between its
+  ends in every year, which is what lets a single factor carry it, and writes the variables to
+  a file that the instance's `uncertain_variables:` repeats. A zero year has no reference.
+- **The deterministic model uses the expectations** (decided 2026-12-23). The plan itself
+  counts the lower bounds; the model now counts the midpoints, so `kaisu_programme` is
+  0.315 Mt higher in 2030 (28.88 → 29.19 Mt without land use, against the Climate Act's
+  28.79), 0.39 in 2026 and 0.54 in 2027.
+
+**Verified** against the dataset the uploader would write (its own `build_dvc_frame`, put in
+the context instead of the pinned copy):
+
+- 1040 outputs (130 nodes, 8 scenarios) compute. The other seven scenarios are unchanged in
+  every node, and in `kaisu_programme` only the fuel tax action and the three totals it feeds
+  change, by the sums above.
+- Every sample of the vectorised run equals the loop's (N = 40, four years). N = 1000: 2030
+  is 29.19 ± 0.15 Mt (5–95 %: 28.97–29.42; the analytic standard deviation of the three
+  uniforms is 0.147). The smallest sample, 28.91, is above the limit: with these ranges alone
+  the programme misses 2030 in every sample, since even the lower bounds give 28.88. Each
+  measure's impact reproduces its printed range (fuel tax 0.06–0.14, flexibility 0–0.5,
+  penalty fees 0–0.45 in 2027 and zero from 2028).
+
+**Ported for the pilot.** The first N = 1000 run took 90 s. Two things still fell back to a
+loop over samples:
+
+- `AdditiveNode2` was not marked vectorised, though everything it does (`add_with_dims`,
+  `coalesce_df`, unit conversion) takes vectors. Marked; 46 s.
+- `extend_future` on a binding ran per sample, in each of the 25 actions reading the uncertain
+  dataset. It decides by whether a value is null, which for a vector means null in every
+  sample, so it now takes vectors unless a vector is null in only some samples
+  (`_WHOLE_ROW_VECTOR_KINDS` in `nodes/transforms.py`; the test shows the per-sample result
+  differs there once the frame carries a `reported` qualifier). 2.3 s, against about 190 s for
+  the loop.
+
+An action's impact at N = 1000 takes about 4 s.
+
+**Uploaded** (2026-12-23): with the dataset pinned, all 1040 outputs equal the verified run,
+to rounding (1e-15).
+
+**Left for later in C.** `compute_distributions finland-syke` and a view in paths-ui (C4);
+uncertainties with sources beyond Table 4, and the question of which dominate (C1, C5).
+

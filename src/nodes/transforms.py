@@ -217,6 +217,22 @@ Transformations shown to give the right result on sample vectors (`nodes.uncerta
 Any other transformation is applied to each sample on its own when the frame holds sample vectors.
 """
 
+_WHOLE_ROW_VECTOR_KINDS: frozenset[str] = frozenset({'extend_future'})
+"""
+Transformations that give the right result on sample vectors unless a vector is null in only some samples.
+
+They decide by whether a value is null, which for a vector means null in every sample, so they
+are applied to each sample on its own when a vector is null in some samples only.
+"""
+
+
+def _takes_vectors(df: ppl.PathsDataFrame, kind: str, columns: Sequence[str]) -> bool:
+    if kind in _VECTOR_KINDS:
+        return True
+    if kind in _WHOLE_ROW_VECTOR_KINDS:
+        return not any(sample_frames.has_null_samples(df, column) for column in columns)
+    return False
+
 
 def apply_operation(
     df: ppl.PathsDataFrame,
@@ -224,7 +240,8 @@ def apply_operation(
     env: PipelineEnv,
 ) -> ppl.PathsDataFrame:
     """Apply one transformation; to each sample on its own if it has not been shown to handle sample vectors."""
-    if op.kind not in _VECTOR_KINDS and sample_frames.sample_columns(df):
+    columns = sample_frames.sample_columns(df)
+    if columns and not _takes_vectors(df, op.kind, columns):
         return sample_frames.map_samples(df, lambda sample: _apply_operation(sample, op, env))
     return _apply_operation(df, op, env)
 
