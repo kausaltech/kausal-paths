@@ -475,3 +475,30 @@ def test_the_api_refuses_distributions_without_monte_carlo(client: Client) -> No
     data = gql.query_data('query { instance { monteCarlo { sampleSize } } }')
     assert data['instance']['monteCarlo'] is None
     gql.query_errors('query { node(id: "total") { metricDistribution { sampleSize } } }', assert_error_message='not enabled')
+
+
+def test_the_api_reads_the_sample_size_of_a_yaml_sourced_instance(client: Client, settings, tmp_path) -> None:
+    """A yaml-sourced instance stores the minimal spec derived from its YAML, which must carry the sample size."""
+    configs = tmp_path / 'configs'
+    configs.mkdir()
+    settings.BASE_DIR = tmp_path
+    (configs / 'yaml-monte-carlo.yaml').write_text(
+        'id: yaml-monte-carlo\n'
+        'default_language: en\n'
+        'name: YAML Monte Carlo\n'
+        'owner: Kausal\n'
+        'reference_year: 2020\n'
+        'minimum_historical_year: 2020\n'
+        'maximum_historical_year: 2020\n'
+        'target_year: 2030\n'
+        'model_end_year: 2030\n'
+        'sample_size: 50\n',
+        encoding='utf8',
+    )
+    ic = InstanceConfigFactory.create(identifier='yaml-monte-carlo', name='YAML Monte Carlo', config_source='yaml', spec=None)
+    gql = PathsTestClient(client)
+    gql.set_instance(ic)
+
+    data = gql.query_data('query { instance { monteCarlo { sampleSize } } }')
+
+    assert data['instance']['monteCarlo'] == {'sampleSize': 50}
