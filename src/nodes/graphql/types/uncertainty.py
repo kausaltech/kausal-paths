@@ -45,6 +45,17 @@ class YearlyDistributionType:
     def sd(self) -> float | None:
         return self._entry.sd
 
+    @sb.field(
+        description=(
+            'The share of samples in which the value is at or below the goal: the goal named by `goalId`, or else '
+            "the node's goal without dimensions. Null in a year the goal gives no value for, when there is no goal, "
+            'and in an impact distribution. For a goal met by staying below it, such as an emission goal, this is '
+            'the probability of meeting it; for one met by staying above it, one minus this is.'
+        )
+    )
+    def probability_at_or_below_goal(self) -> float | None:
+        return self._entry.probability_at_or_below_goal
+
     @sb.field
     def quantiles(self) -> list[QuantileValueType]:
         return [

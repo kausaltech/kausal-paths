@@ -1164,6 +1164,20 @@ An action's impact at N = 1000 takes about 4 s.
 **Uploaded** (2026-12-23): with the dataset pinned, all 1040 outputs equal the verified run,
 to rounding (1e-15).
 
-**Left for later in C.** `compute_distributions finland-syke` and a view in paths-ui (C4);
-uncertainties with sources beyond Table 4, and the question of which dominate (C1, C5).
+**Found while testing.** `instance.monteCarlo` was null for a yaml-sourced instance: the
+minimal spec stored for one had no `sample_size`. It now carries it (`YAML_SPEC_VERSION` 7).
+
+**The probability of meeting a goal** (2026-12-23). Each year of `metricDistribution` has
+`probabilityAtOrBelowGoal`, the share of samples at or below the goal, among the samples that
+have a value. The goal is the one `goalId` names, or else the node's goal without dimensions,
+as the `goals` field chooses; its values are those `NodeGoalsEntry.get_values` gives
+(interpolated and normalised as there). Goals do not say which side meets them, so the field
+names the side it counts: for an emission goal it is the probability of meeting it, for a goal
+met from above one minus it. It is null in years the goal has no value for and in impact
+distributions. The goal's values are part of the summary's cache key, since editing a goal
+leaves its id unchanged. On finland-syke, `keito_emissions_excl_lulucf` in `kaisu_programme`
+has 0 in 2030, 2040 and 2050.
+
+**Left for later in C.** A view in paths-ui (C4); uncertainties with sources beyond Table 4,
+above all the WEM projection itself, and the question of which dominate (C1, C5).
 

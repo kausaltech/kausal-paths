@@ -25,6 +25,7 @@ from nodes.constants import IMPACT_COLUMN, IMPACT_GROUP, SAMPLE_COLUMN, VALUE_CO
 from nodes.defs.instance_defs import InstanceModelSpec, YearsSpec
 from nodes.defs.node_defs import ActionConfig, NodeSpec, SimpleConfig
 from nodes.defs.port_def import InputPortDef, OutputPortDef
+from nodes.goals import NodeGoals
 from nodes.models import InstanceConfig, NodeConfig, NodeInputPortBinding, PreferredInstanceSource, test_instance_registry
 from nodes.node_cache import HashingState
 from nodes.scenario import ScenarioKind
@@ -452,7 +453,7 @@ def test_the_api_serves_distributions(client: Client) -> None:
             metricDistribution(quantiles: [0.1, 0.9]) {
               sampleSize
               unit { short }
-              values { year forecast mean sd quantiles { probability value } }
+              values { year forecast mean sd probabilityAtOrBelowGoal quantiles { probability value } }
             }
           }
           action(id: "action") { impactDistribution(targetNodeId: "total") { values { year mean } } }
@@ -465,6 +466,7 @@ def test_the_api_serves_distributions(client: Client) -> None:
     first = distribution['values'][0]
     assert [q['probability'] for q in first['quantiles']] == [0.1, 0.9]
     assert first['quantiles'][0]['value'] <= first['mean'] <= first['quantiles'][1]['value']
+    assert first['probabilityAtOrBelowGoal'] is None  # the node has no goal
     assert data['action']['impactDistribution']['values']
 
 
@@ -502,3 +504,49 @@ def test_the_api_reads_the_sample_size_of_a_yaml_sourced_instance(client: Client
     data = gql.query_data('query { instance { monteCarlo { sampleSize } } }')
 
     assert data['instance']['monteCarlo'] == {'sampleSize': 50}
+
+
+def test_the_share_at_or_below_a_goal_counts_the_samples_that_have_a_value() -> None:
+    vectors = pl.DataFrame(
+        {YEAR_COLUMN: [2030, 2040, 2050], VALUE_COLUMN: [[1.0, 2.0, 3.0, None], [5.0, 5.0, 6.0, 7.0], None]},
+        schema={YEAR_COLUMN: pl.Int64, VALUE_COLUMN: pl.Array(pl.Float64, 4)},
+    )
+    # 2030: two of the three samples with a value; 2040: the goal itself counts; 2050: no value; 2060: no row.
+    shares = summaries.goal_shares(vectors, VALUE_COLUMN, {2030: 2.0, 2040: 5.0, 2050: 1.0, 2060: 1.0})
+    assert shares == {2030: pytest.approx(2 / 3), 2040: 0.5, 2050: None}
+
+    plain = pl.DataFrame({YEAR_COLUMN: [2030, 2040], VALUE_COLUMN: [1.0, 3.0]})
+    assert summaries.goal_shares(plain, VALUE_COLUMN, {2030: 2.0, 2040: 2.0}) == {2030: 1.0, 2040: 0.0}
+
+
+def test_a_node_distribution_gives_the_probability_of_staying_at_or_below_its_goal() -> None:
+    ic = _model_with_outcome(sample_size=DESIGN.size)
+    context = ic._create_from_config(source=PreferredInstanceSource.DRAFT).context
+    total = context.nodes['total']
+    design = context.sample_design
+    assert design is not None
+    samples = run_all_samples(context, total, design).filter(pl.col(YEAR_COLUMN) == 2020)[VALUE_COLUMN].to_list()[0]
+    median = float(np.median(samples))
+
+    def with_goal(value: float) -> None:
+        goals = NodeGoals.model_validate([{'values': [{'year': 2020, 'value': value}]}])
+        goals.set_node(total)
+        total.goals = goals
+
+    without_goal = summaries.node_distribution(total)
+    assert without_goal is not None
+    assert all(entry.probability_at_or_below_goal is None for entry in without_goal.values)
+
+    with_goal(median)
+    distribution = summaries.node_distribution(total)
+    assert distribution is not None
+    by_year = {entry.year: entry for entry in distribution.values}
+    expected = sum(1 for sample in samples if sample <= median) / len(samples)
+    assert by_year[2020].probability_at_or_below_goal == pytest.approx(expected)
+    assert all(entry.probability_at_or_below_goal is None for year, entry in by_year.items() if year != 2020)
+
+    # A changed goal value is a new summary, not the cached one.
+    with_goal(max(samples))
+    changed = summaries.node_distribution(total)
+    assert changed is not None
+    assert {entry.year: entry for entry in changed.values}[2020].probability_at_or_below_goal == 1.0
