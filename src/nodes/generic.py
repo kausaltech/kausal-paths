@@ -85,6 +85,29 @@ class GenericNode(SimpleNode):
     # Class-level default operations
     DEFAULT_OPERATIONS = 'get_single_dataset,multiply,add,other,apply_multiplier,impute'  # FIXME
 
+    vectorised = True
+    """Decided for each operation: see `_VECTOR_NODE_OPERATIONS`."""
+
+    _VECTOR_NODE_OPERATIONS: ClassVar[frozenset[str]] = frozenset({
+        'add',
+        'apply_multiplier',
+        'get_single_dataset',
+        'goal_gap',
+        'impute',
+        'multiply',
+        'other',
+        'select_variant',
+        'skip_dim_test',
+    })
+    """
+    Node operations shown to give the right result on sample vectors (`nodes.uncertainty.sample_frames`).
+
+    Any other operation is applied to each sample on its own in a Monte Carlo run of every
+    sample at once (`Node.per_sample`); a data frame operation decides for itself
+    (`PathsExt.get_operation`). A subclass that adds or changes operations is not vectorised
+    unless it says so.
+    """
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Instance-level operations (can be overridden by subclasses)
@@ -689,7 +712,7 @@ class GenericNode(SimpleNode):
                     op_name,
                     source='node',
                 )
-                df = op(df)
+                df = op(df) if op_name in self._VECTOR_NODE_OPERATIONS else self.per_sample(op, df)
         if not isinstance(df, PathsDataFrame):
             raise NodeError(self, 'The output is not a PathsDataFrame.')
 
@@ -708,6 +731,9 @@ class ScenarioImpactNode(GenericNode):
 
     explanation = _('Outputs Scenario, Reference, and Impact blocks for the single input node (tag: scenario_impact).')
     DEFAULT_OPERATIONS = 'scenario_impact'
+
+    vectorised = True
+    _VECTOR_NODE_OPERATIONS = GenericNode._VECTOR_NODE_OPERATIONS | {'scenario_impact'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

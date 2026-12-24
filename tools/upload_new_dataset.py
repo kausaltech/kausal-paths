@@ -26,6 +26,13 @@ from dvc_pandas import Dataset, DatasetMeta, Repository  # noqa: E402
 
 from kausal_common.i18n.pydantic import TranslatedString  # noqa: E402
 
+from common import polars as ppl  # noqa: E402
+from datasets.dvc_distributions import (  # noqa: E402
+    DVCDistributionError,
+    distributed_metric,
+    distribution_column,
+    read_distributions,
+)
 from nodes.constants import (  # noqa: E402
     COMMENT_SEPARATOR,
     DATASET_NAME_SEPARATOR,
@@ -38,13 +45,22 @@ from nodes.constants import (  # noqa: E402
     YEAR_COLUMN,
 )
 from nodes.node import NodeMetric  # noqa: E402
+from nodes.units import unit_registry  # noqa: E402
 from tools.instance_support import get_context  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from common import polars as ppl
     from nodes.context import Context
+
+
+DISTRIBUTION_INPUT_COLUMN = 'Distribution'
+"""
+The optional input column holding a row's distribution as JSON; see `datasets.dvc_distributions`.
+
+Each row of the long format is one cell, so its distribution goes on the same row. The upload
+pivots it into a ``<metric>__dist`` column beside the metric's values.
+"""
 
 
 def _node_metric_unit_str(m: NodeMetric) -> str:
@@ -640,7 +656,7 @@ def pivot_by_compound_id(df: pl.DataFrame) -> pl.DataFrame:
     unique_ids = [s for s in unique_ids if s is not None]
 
     # Get dimension columns (all except those used for pivoting and the value)
-    dim_cols = [col for col in df.columns if col not in ['Quantity', 'Value', 'metric_col']]
+    dim_cols = [col for col in df.columns if col not in ['Quantity', 'Value', 'metric_col', DISTRIBUTION_INPUT_COLUMN]]
 
     # Ensure no null metric labels
     df = df.with_columns(
@@ -674,8 +690,40 @@ def pivot_by_compound_id(df: pl.DataFrame) -> pl.DataFrame:
         raise ValueError('Stopping execution due to unexpected duplicates')
 
     result_df = df.pivot(values='Value', index=dim_cols, on='metric_col')
+    if DISTRIBUTION_INPUT_COLUMN in df.columns:
+        result_df = join_distributions(result_df, df, dim_cols)
 
     return result_df
+
+
+def join_distributions(result_df: pl.DataFrame, df: pl.DataFrame, dim_cols: list[str]) -> pl.DataFrame:
+    """Pivot the rows' distributions into a ``<metric>__dist`` column per metric that has any, beside the values."""
+    given = df.filter(pl.col(DISTRIBUTION_INPUT_COLUMN).str.strip_chars().fill_null('') != '')
+    if given.height == 0:
+        return result_df
+    dists = given.pivot(values=DISTRIBUTION_INPUT_COLUMN, index=dim_cols, on='metric_col')
+    dists = dists.rename({col: distribution_column(col) for col in dists.columns if col not in dim_cols})
+    return result_df.join(dists, on=dim_cols, how='left', nulls_equal=True)
+
+
+def payload_columns(df: pl.DataFrame, units: dict[str, str]) -> list[str]:
+    """Return the metric columns and their ``<metric>__dist`` companions: the columns that are no key."""
+    return [*units.keys(), *(col for col in df.columns if distributed_metric(col) in units)]
+
+
+def with_distribution_expectations(df: pl.DataFrame, units: dict[str, str], dataset_name: str) -> pl.DataFrame:
+    """Check the distributions, and fill each value left empty beside one with its expectation."""
+    if not any(distributed_metric(col) is not None for col in df.columns):
+        return df
+    keys = [col for col in df.columns if col not in payload_columns(df, units) and col.lower() not in RESERVED_ROW_COLUMNS]
+    frame = ppl.to_ppdf(
+        df, ppl.DataFrameMeta(units={m: unit_registry.parse_units(u) for m, u in units.items()}, primary_keys=keys)
+    )
+    try:
+        filled, _ = read_distributions(frame, dataset_name)
+    except DVCDistributionError as error:
+        raise ValueError(str(error)) from error
+    return pl.DataFrame(filled)
 
 
 def check_for_duplicates(
@@ -710,7 +758,10 @@ def prepare_for_dvc(df: pl.DataFrame, units: dict[str, str]) -> pl.DataFrame:
     # Standardize column names (except 'Year')
     columns = df.columns
     metrics = list(units.keys())
-    new_columns = [col if col in metrics + ['Year'] else to_snake_case(col) for col in columns]
+    # A `<metric>__dist` column keeps its name: snake-casing would collapse the double underscore.
+    new_columns = [
+        col if col in metrics + ['Year'] or distributed_metric(col) in metrics else to_snake_case(col) for col in columns
+    ]
 
     # Rename columns
     df = df.rename(dict(zip(columns, new_columns, strict=False)))
@@ -838,14 +889,16 @@ def push_to_dvc(
     if units is None:
         units = {}
 
-    check_for_duplicates(df, metric_columns=list(units.keys()))
+    check_for_duplicates(df, metric_columns=payload_columns(df, units))
 
-    # Get index columns (excluding metric value columns and reserved passthrough columns
-    # like 'Source'/'Comment', which are read back per-row rather than treated as dimensions)
+    # Get index columns (excluding metric value columns, their `__dist` companions and reserved
+    # passthrough columns like 'Source'/'Comment', which are read back per-row rather than
+    # treated as dimensions)
     if index_columns_override is not None:
         index_columns = index_columns_override
     else:
-        index_columns = [col for col in df.columns if col not in units.keys() and col.lower() not in RESERVED_ROW_COLUMNS]
+        payload = payload_columns(df, units)
+        index_columns = [col for col in df.columns if col not in payload and col.lower() not in RESERVED_ROW_COLUMNS]
 
     metadata = build_dvc_metadata(output_path, dataset_name, language, description, metrics, sources, dataset_attributes)
 
@@ -910,6 +963,7 @@ def build_dvc_frame(
     context: Context | None,
     keep_empty_cells: bool = False,
     verbose: bool = True,
+    dataset_name: str | None = None,
 ) -> tuple[pl.DataFrame, dict[str, str], list[NodeMetric], str | None]:
     """
     Run the read-side pipeline and return exactly what would be written to DVC.
@@ -929,6 +983,9 @@ def build_dvc_frame(
 
     # 1. Validate required columns
     validate_required_columns(df)
+    if DISTRIBUTION_INPUT_COLUMN in df.columns and YEAR_COLUMN not in df.columns:
+        # A wide row holds a cell per year column, so one distribution cannot say which it belongs to.
+        raise ValueError(f'A {DISTRIBUTION_INPUT_COLUMN} column needs the long format, with a {YEAR_COLUMN} column')
 
     # 1b. Normalise Unit: empty string is ambiguous — replace with explicit 'dimensionless'
     df = df.with_columns(
@@ -970,11 +1027,12 @@ def build_dvc_frame(
     df = pivot_by_compound_id(df)
 
     # 8. Check for issues (duplicates = same Year + dimensions, any metric values)
-    check_for_duplicates(df, metric_columns=list(units.keys()))
+    check_for_duplicates(df, metric_columns=payload_columns(df, units))
 
     # 9. Prepare for DVC (standardize column names)
     df = prepare_for_dvc(df, units)
-    dim_ids = [s for s in df.columns if s not in units.keys()]
+    df = with_distribution_expectations(df, units, dataset_name or 'the upload')
+    dim_ids = [s for s in df.columns if s not in payload_columns(df, units)]
     say(f'Data pivoted by compound identifiers with dimension columns: {dim_ids}')
     if context is not None:
         df = convert_names_to_cats(df, context)
@@ -1000,7 +1058,7 @@ def process_dataset(
         print(f'Dataset {dataset_name} has no data. Skipping.')
         return
 
-    df, units, metrics, description = build_dvc_frame(df, language, context, keep_empty_cells)
+    df, units, metrics, description = build_dvc_frame(df, language, context, keep_empty_cells, dataset_name=dataset_name)
 
     # 10. Save to CSV if requested
     if outcsvpath:

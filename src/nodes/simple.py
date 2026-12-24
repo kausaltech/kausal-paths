@@ -16,6 +16,7 @@ from nodes.constraints.rules import AnyShapeRule, MissingPortRoleError, ProductS
 from nodes.constraints.tags import tag_operation_inverts, tag_operation_is_opaque
 from nodes.defs.port_def import InputPort, InputPortDeclaration, InputPortDef, OutputPortDeclaration
 from nodes.defs.transform_def import FilterColumnOp, TagOperationOp
+from nodes.uncertainty import sample_frames
 from nodes.units import Quantity
 from params.param import BoolParameter, NumberParameter, StringParameter
 
@@ -255,7 +256,11 @@ class SimpleNode(Node):
 
     def replace_nans(self, df: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
         rep = self.get_parameter_value('replace_nans', required=False)
-        if rep is not None:
+        if rep is not None and isinstance(df.schema[VALUE_COLUMN], pl.Array):
+            element = pl.element()
+            replaced = pl.when(element.is_nan() | element.is_infinite()).then(pl.lit(rep, dtype=pl.Float64)).otherwise(element)
+            df = df.with_columns(pl.col(VALUE_COLUMN).arr.eval(replaced))
+        elif rep is not None:
             df = df.with_columns(
                 pl
                 .when(pl.col(VALUE_COLUMN).is_nan() | pl.col(VALUE_COLUMN).is_infinite())
@@ -309,6 +314,7 @@ Missing values are assumed to be zero.
 
 Input nodes tagged 'impute' are excluded from the addition; their values overlay the result
 afterwards instead, replacing it wherever the tagged node has a value and leaving the rest untouched.""")
+    vectorised = True
     export_additive_input_ports_as_multi: ClassVar[bool] = False
     legacy_fixed_dataset_input_role = 'additive'
     additive_multi_input_excluded_tags: ClassVar[frozenset[str]] = frozenset({'non_additive'})
@@ -648,6 +654,8 @@ counts as zero.
 
 Inputs tagged 'impute' are excluded from the addition; their values overlay the result
 afterwards instead, replacing it wherever the tagged input has a value.""")
+    # Its operations, `add_with_dims`, `coalesce_df` and unit conversion, all take sample vectors.
+    vectorised = True
 
     allowed_parameters: ClassVar[Sequence[Parameter[Any]]] = [
         BoolParameter(
@@ -1401,6 +1409,7 @@ class SubtractiveNode(Node):  # FIXME Remove, when you clean Longmont.
 
 class SectorEmissions(AdditiveNode):
     explanation = _('This is a Sector Emissions Node. It is like Additive Node but for subsector emissions')
+    vectorised = True
     export_additive_input_ports_as_multi = True
     # FIXME Is this needed?
     quantity = 'emissions'
@@ -1447,6 +1456,7 @@ class MultiplicativeNode(SimpleNode, PipelineCompatibleNode):
     Input nodes tagged 'impute' take no part in the multiplication or addition; their values
     overlay the result afterwards, replacing it wherever the tagged node has a value.
     """)
+    vectorised = True
 
     allowed_parameters = [
         *SimpleNode.allowed_parameters,
@@ -2018,6 +2028,8 @@ class MixNode(AdditiveNode):
     ]
     skip_normalize: bool = False
 
+    vectorised = True
+
     def add_mix_normalized(self, df: ppl.PathsDataFrame, nodes: list[Node], over_dims: list[str] | None = None):
         df = self.add_nodes_pl(df=df, nodes=nodes)
         return self.normalize_mix(df, over_dims=over_dims)
@@ -2029,7 +2041,7 @@ class MixNode(AdditiveNode):
 
         # Fill missing values with zeroes
         df = df.paths.to_wide()
-        null_fills = [pl.col(col).fill_null(0.0) for col in df.metric_cols]
+        null_fills = [sample_frames.fill_null(df, col, 0.0).alias(col) for col in df.metric_cols]
         df = df.with_columns(null_fills)
         df = df.paths.to_narrow()
 
@@ -2040,7 +2052,8 @@ class MixNode(AdditiveNode):
         if not self.skip_normalize:
             # Normalize so that all values are 0 <= x <= 1.0 and
             # the yearly sum is 1.0
-            df = df.with_columns(pl.col(col).clip(0, 1))
+            vectors = isinstance(df.schema[col], pl.Array)
+            df = df.with_columns(pl.col(col).arr.eval(pl.element().clip(0, 1)) if vectors else pl.col(col).clip(0, 1))
             sdf = df.paths.sum_over_dims(over_dims).rename({col: '_YearSum'})
             df = df.paths.join_over_index(sdf)
             df = df.divide_cols([col, '_YearSum'], col).drop('_YearSum')

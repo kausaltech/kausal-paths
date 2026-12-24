@@ -25,6 +25,12 @@ from common import polars as ppl
 from nodes.constants import YEAR_COLUMN
 from nodes.defs.graph import DatasetMeta  # noqa: TC001 - Pydantic field
 from nodes.snapshot_base import ModelSnapshot
+from nodes.uncertainty.cells import UncertainCell, draw_cells, sampled_column
+from nodes.uncertainty.variables import (
+    DataPointUncertainty,
+    DataPointUncertaintyAdapter,
+    UncertainVariableSpec,
+)
 from nodes.units import unit_registry
 
 if TYPE_CHECKING:
@@ -42,6 +48,18 @@ if TYPE_CHECKING:
     from frameworks.models import DataPointEvidence
     from nodes.defs.graph import DimensionMeta
     from nodes.models import InstanceConfig
+    from nodes.uncertainty.sampling import SampleDesign
+
+
+def data_point_variable_id(point_id: UUID) -> str:
+    """
+    Name the uncertain variable a data point's distribution is sampled as.
+
+    The data point's uuid survives edits and revisions, so editing a distribution keeps its
+    uniforms and moves its samples smoothly. A copy of a dataset rekeys its points and so
+    samples them afresh.
+    """
+    return f'datapoint:{point_id}'
 
 
 def metric_column_id(metric: DatasetMetric) -> str:
@@ -197,7 +215,16 @@ class DataPointSnapshot(BaseModel):
     comments: list[DataPointCommentSnapshot] = Field(default_factory=list)
     evidence: DataPointEvidenceSnapshot | None = None
     sources: list[SourceReferenceSnapshot] = Field(default_factory=list)
+    # Left out when absent, so content hashes from before it was recorded hold.
+    distribution: DataPointUncertainty | None = Field(default=None, exclude_if=lambda value: value is None)
+    """
+    The value's uncertainty, for a metric declared uncertain: a distribution of its own, whose
+    expectation ``value`` then is, or a reference to a shared variable of the instance.
+    """
 
+
+type SampleCellKey = tuple[str, int, tuple[str | None, ...]]
+"""A cell of a sample frame: metric column, year and the category label of each dimension column, in order."""
 
 type CellLabels = tuple[int, str, tuple[str, ...]]
 """A cell as a frame names it: year, metric column and the sorted category labels."""
@@ -243,6 +270,7 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
         )
 
         from datasets.catalogue import dataset_meta_from_model
+        from datasets.models import DataPointDistribution
         from frameworks.models import DataPointEvidence
 
         instance = instance_config or obj.scope_instance
@@ -292,6 +320,12 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
                     'quality_level__scheme', 'created_by', 'last_modified_by'
                 )
             }
+            distributions = {
+                point_pk: DataPointUncertaintyAdapter.validate_python(spec)
+                for point_pk, spec in DataPointDistribution.objects.filter(data_point__dataset=obj).values_list(
+                    'data_point_id', 'spec'
+                )
+            }
             metric_order = {metric.id: index for index, metric in enumerate(meta.metrics)}
             for pk, uuid, point_date, value, metric_uuid in DataPoint.objects.filter(dataset=obj).values_list(
                 'pk', 'uuid', 'date', 'value', 'metric__uuid'
@@ -306,6 +340,7 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
                         comments=comments.get(pk, []),
                         evidence=evidence.get(pk),
                         sources=point_sources.get(pk, []),
+                        distribution=distributions.get(pk),
                     )
                 )
             # An order that does not depend on row pks, so that the same data hashes alike in any database.
@@ -402,6 +437,79 @@ class DatasetSnapshot(ModelSnapshot['Dataset']):
             primary_keys=[YEAR_COLUMN, *dim_columns],
         )
         return ppl.to_ppdf(df, meta)
+
+    def to_sample_frame(
+        self,
+        dimensions: Mapping[UUID, DimensionMeta],
+        design: SampleDesign,
+        variables: Mapping[str, UncertainVariableSpec] | None = None,
+    ) -> ppl.PathsDataFrame:
+        """
+        Build `to_frame`'s frame with the samples of each metric declared uncertain.
+
+        Such a metric's column holds a ``pl.Array(pl.Float64, design.size)`` per row; the type
+        follows from the declaration, so a reader knows it without looking at the data. A cell
+        with a distribution holds its samples, drawn by variable (`nodes.uncertainty.sampling`),
+        so the same data point gives the same samples in every scenario and every run. A cell
+        referring to a shared variable of ``variables`` (the reading instance's, by identifier)
+        holds its value times the variable's factor, the same draws wherever the variable is
+        used. A cell without either repeats its value, and a missing value stays null. Other
+        metrics are `to_frame`'s ``Float64`` columns.
+        """
+        df = self.to_frame(dimensions)
+        uncertain = {metric.id: metric.identifier or str(metric.id) for metric in self.meta.metrics if metric.uncertain}
+        if not uncertain:
+            return df
+        columns = self._columns(dimensions)
+        dim_columns = [column for column, _ in columns.values()]
+        cells = self._uncertain_cells(uncertain, columns)
+        draws = draw_cells(
+            {
+                key: UncertainCell(data_point_variable_id(point.id), point.distribution)
+                for key, point in cells.items()
+                if point.distribution is not None
+            },
+            design,
+            variables or {},
+            lambda key: f'Dataset {self.meta.identifier or self.meta.id}: data point {cells[key].id}',
+        )
+        keys = list(
+            zip(
+                df[YEAR_COLUMN].to_list(),
+                *(df[column].cast(pl.String).to_list() for column in dim_columns),
+                strict=True,
+            )
+        )
+        replacements = [
+            sampled_column(df[column], [draws.get((column, year, tuple(labels))) for year, *labels in keys], design.size)
+            for column in uncertain.values()
+        ]
+        meta = df.get_meta()
+        return ppl.to_ppdf(df.with_columns(replacements), meta)
+
+    def _uncertain_cells(
+        self, uncertain: dict[UUID, str], columns: dict[UUID, tuple[str, dict[UUID, str]]]
+    ) -> dict[SampleCellKey, DataPointSnapshot]:
+        """Return the data points with a distribution or a variable, by column, year and category labels."""
+        dim_columns = [column for column, _ in columns.values()]
+        cells: dict[SampleCellKey, DataPointSnapshot] = {}
+        for point in self.points:
+            if point.distribution is None:
+                continue
+            if point.metric not in uncertain:
+                raise DatasetFrameError(
+                    f'Dataset {self.meta.identifier or self.meta.id}: data point {point.id} has a distribution, '
+                    f'but its metric {point.metric} is not declared uncertain'
+                )
+            labels = self._labels(point, columns)
+            key = (uncertain[point.metric], point.date.year, tuple(labels.get(column) for column in dim_columns))
+            if key in cells:
+                raise DatasetFrameError(
+                    f'Dataset {self.meta.identifier or self.meta.id}: data points {cells[key].id} and {point.id} '
+                    'both give a distribution for one cell'
+                )
+            cells[key] = point
+        return cells
 
     def cell_grades(self, dimensions: Mapping[UUID, DimensionMeta]) -> dict[CellLabels, QualityLevelRef]:
         """Return the grade of every graded data point, by the cell the frame from `to_frame` names it with."""

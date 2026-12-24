@@ -17,10 +17,13 @@ import polars as pl
 from kausal_common.logging.errors import capture_error
 
 from common import polars as ppl
+from datasets.defs import UNCERTAIN_SPEC_KEY
 from datasets.runtime.base import DatasetWithFilters
 from nodes.constants import (
     YEAR_COLUMN,
 )
+from nodes.uncertainty.sample_frames import sample_element
+from nodes.uncertainty.sampling import ActiveSample, AllSamples
 from nodes.units import Unit, unit_registry
 
 if TYPE_CHECKING:
@@ -72,15 +75,44 @@ class SerializedDBDataset(DatasetWithFilters):
             return memoized
         assert self.payload_ref is not None
         assert self.payload_store is not None
-        df = self.payload_store.get_dataframe(self.payload_ref).copy()
+        active = self.context.active_sample
+        if isinstance(active, AllSamples) and self.uncertain_columns():
+            # Each transformation takes the sample vectors, or loops over samples itself where it
+            # has not been shown to handle them (`nodes.transforms.apply_operation`).
+            df = self._process_payload_frame(
+                self.payload_store.get_sample_frame(self.payload_ref, active.design, self.context.uncertain_variables)
+            )
+        else:
+            df = self._process_payload_frame(self._payload_frame(self.payload_ref, self.payload_store))
+        self.memoize_df(df)
+        return df
+
+    def _process_payload_frame(self, df: ppl.PathsDataFrame) -> ppl.PathsDataFrame:
         from frameworks.qualifiers import attach_evidence_qualifiers
 
+        assert self.payload_ref is not None
+        assert self.payload_store is not None
         grades = self.payload_store.get_cell_grades(self.payload_ref)
         df = attach_evidence_qualifiers(df, grades, self.context.qualifiers, portable=True)
         df = self._filter_and_process_df(df)
-        df = self.after_transformations(df)
-        self.memoize_df(df)
-        return df
+        return self.after_transformations(df)
+
+    def _payload_frame(self, ref: DatasetPayloadRef, store: DatasetPayloadStore) -> ppl.PathsDataFrame:
+        """Return the payload's frame; in a sample run, with each uncertain column at the active sample."""
+        active = self.context.active_sample
+        columns = self.uncertain_columns()
+        if not isinstance(active, ActiveSample) or not columns:
+            return store.get_dataframe(ref).copy()
+        df = store.get_sample_frame(ref, active.design, self.context.uncertain_variables)
+        meta = df.get_meta()
+        picked = df.with_columns([sample_element(column, active.index).alias(column) for column in columns])
+        return ppl.to_ppdf(picked, meta)
+
+    @override
+    def uncertain_columns(self) -> frozenset[str]:
+        assert self.payload_ref is not None
+        assert self.payload_store is not None
+        return self.payload_store.get_uncertain_columns(self.payload_ref)
 
     def hash_data(self) -> dict[str, Any]:
         assert self.payload_ref is not None
@@ -108,6 +140,7 @@ class DBDataset(DatasetWithFilters):
     db_dataset_id: str | None = None
     db_dataset_obj: DBDatasetModel | None = None
     unit: Unit | None = None
+    _uncertain_columns: frozenset[str] | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
         super().__post_init__()
@@ -140,6 +173,13 @@ class DBDataset(DatasetWithFilters):
         ds_obj = self.db_dataset_obj
         if ds_obj is None:
             raise Exception('Admin dataset not loaded')
+        if self.context.active_sample is not None and self.uncertain_columns():
+            # Sampling reads the dataset's snapshot, which only the serialized path has; using the
+            # rows here would give every sample the expectation without saying so.
+            raise Exception(
+                f'Dataset {self.id} has uncertain metrics but no materialized payload, so it cannot be sampled; '
+                'refresh its materialization'
+            )
         df = self.context.db_dataset_dfs.get(ds_obj.pk)
         if df is None:
             df = self.deserialize_df(ds_obj)
@@ -153,6 +193,24 @@ class DBDataset(DatasetWithFilters):
         df = self.after_transformations(df)
         self.memoize_df(df)
         return df
+
+    @override
+    def uncertain_columns(self) -> frozenset[str]:
+        # Read once: the hash asks on every calculation, and the schema does not change under a context.
+        if self._uncertain_columns is None:
+            self._uncertain_columns = self._read_uncertain_columns()
+        return self._uncertain_columns
+
+    def _read_uncertain_columns(self) -> frozenset[str]:
+        from datasets.snapshot import metric_column_id  # imported here like the others in this module
+
+        obj = self.db_dataset_obj
+        assert obj is not None
+        if obj.schema is None:
+            return frozenset()
+        return frozenset(
+            metric_column_id(metric) for metric in obj.schema.metrics.all() if (metric.spec or {}).get(UNCERTAIN_SPEC_KEY)
+        )
 
     def hash_data(self) -> dict[str, Any]:
         obj = self.db_dataset_obj

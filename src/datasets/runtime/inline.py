@@ -88,15 +88,13 @@ class FixedDataset(Dataset):
     def load_internal(self) -> ppl.PathsDataFrame:
         df = self.df
         assert df is not None
-        if self.context.sample_size > 0:
-            df = self._sample(df)
         self.df = df
         return self.df
 
     def hash_data(self) -> dict[str, Any]:
         assert self.df is not None
         df = self.df.to_pandas()
-        return dict(hash=int(self.pd.util.hash_pandas_object(df).sum()), sample_size=self.context.sample_size)
+        return dict(hash=int(self.pd.util.hash_pandas_object(df).sum()))
 
     def get_unit(self) -> Unit:
         assert self.unit is not None

@@ -108,3 +108,5 @@ DataSourceId = Annotated[UUID, Identity('data_source')]
 SourceReferenceId = Annotated[UUID, Identity('source_reference')]
 DataEntrySectionId = Annotated[UUID, Identity('data_entry_section')]
 DataEntryTableId = Annotated[UUID, Identity('data_entry_table')]
+UncertainVariableId = Annotated[UUID, Identity('uncertain_variable')]
+"""A shared uncertain variable's uuid. References name the variable by identifier, so a copy may rekey it."""

@@ -28,9 +28,13 @@ from kausal_common.datasets.models import (
 from kausal_common.i18n.pydantic import TranslatedString
 
 from common import polars as ppl
+from datasets.distributions import is_uncertain_metric
+from datasets.dvc_distributions import DVCDistributionError, RowUncertainties, distributed_metric, read_distributions
 from datasets.materialization import refresh_dataset_materialization
+from datasets.models import DataPointDistribution
 from datasets.placeholders import make_external_dataset_ref, sync_dataset_placeholder
 from datasets.runtime import DBDataset
+from datasets.snapshot import metric_column_id
 from nodes.constants import (
     COMMENT_SEPARATOR,
     FORECAST_COLUMN,
@@ -41,11 +45,13 @@ from nodes.constants import (
     YEAR_COLUMN,
 )
 from nodes.models import InstanceConfig
+from nodes.uncertainty.variables import DataPointUncertaintyAdapter
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from datasets.runtime.db import DataPointUpsert
     from nodes.context import Context
     from nodes.defs.instance_defs import DatasetRepoSpec
     from nodes.dimensions import Dimension as DimensionSpec, DimensionCategory as DimensionCategorySpec
@@ -891,6 +897,7 @@ class Command(BaseCommand):
             # something about the cell goes first.
             df = df.sort(pl.all_horizontal(pl.col(provenance_cols).is_null()), maintain_order=True)
 
+        df, distributions = self.read_point_distributions(dataset, df)
         try:
             upsert = DBDataset.upsert_df(dataset, df)
         except DimensionCategory.DoesNotExist as e:
@@ -899,6 +906,7 @@ class Command(BaseCommand):
             f'Data points: {upsert.created} created, {upsert.updated} updated, '
             f'{upsert.unchanged} unchanged, {upsert.deleted} deleted'
         )
+        self.sync_point_distributions(dataset, upsert, distributions)
 
         point_sources: dict[DataPoint, list[DataSource]] = {}
         point_comments: dict[DataPoint, list[str]] = {}
@@ -920,6 +928,76 @@ class Command(BaseCommand):
                     point_comments[point] = row_comments
         self.sync_point_source_references(point_sources)
         self.sync_point_comments(point_comments)
+
+    @staticmethod
+    def read_point_distributions(dataset: Dataset, df: ppl.PathsDataFrame) -> tuple[ppl.PathsDataFrame, RowUncertainties]:
+        """
+        Read the ``<metric>__dist`` columns; see `datasets.dvc_distributions.read_distributions`.
+
+        Distributions for a metric the dataset does not declare uncertain are refused: the
+        module's declaration decides, as on every other route.
+        """
+        try:
+            df, distributions = read_distributions(df, dataset.identifier or str(dataset.uuid))
+        except DVCDistributionError as e:
+            raise CommandError(str(e)) from e
+        assert dataset.schema is not None
+        metrics = {metric_column_id(metric): metric for metric in dataset.schema.metrics.all()}
+        undeclared = sorted(
+            column
+            for column, cells in distributions.items()
+            if any(cell is not None for cell in cells) and not (column in metrics and is_uncertain_metric(metrics[column]))
+        )
+        if undeclared:
+            raise CommandError(
+                f'{dataset.identifier}: the DVC data gives distributions for {", ".join(undeclared)}, which the dataset does '
+                "not declare uncertain. Add `uncertain: true` to the metric in the module's `datasets:` entry and run "
+                'sync_instance_to_db first.'
+            )
+        return df, distributions
+
+    @staticmethod
+    def sync_point_distributions(dataset: Dataset, upsert: DataPointUpsert, distributions: RowUncertainties) -> None:
+        """
+        Make the dataset's distributions those of the DVC data, as its values are.
+
+        A cell with a distribution in the DVC data gets it, and every other data point of the
+        dataset loses the one it had: the import replaces the dataset's data, and a distribution
+        left behind would disagree with the value the import wrote. The values beside own
+        distributions are already their expectations (`read_distributions`).
+        """
+        incoming: dict[int, dict[str, object]] = {}
+        for column, cells in distributions.items():
+            for index, cell in enumerate(cells):
+                if cell is None:
+                    continue
+                point = upsert.points.get((index, column))
+                if point is None:
+                    raise CommandError(
+                        f'{dataset.identifier}: row {index} gives a distribution for metric {column} in a cell '
+                        'whose value another row gives; put the distribution on that row'
+                    )
+                incoming[point.pk] = DataPointUncertaintyAdapter.dump_python(cell, mode='json')
+        existing = {row.data_point_id: row for row in DataPointDistribution.objects.filter(data_point__dataset=dataset)}
+        stale = [row.pk for point_id, row in existing.items() if point_id not in incoming]
+        changed = []
+        for point_id, spec in incoming.items():
+            row = existing.get(point_id)
+            if row is not None and row.spec != spec:
+                row.spec = spec
+                row.last_modified_by = None
+                changed.append(row)
+        new = [
+            DataPointDistribution(data_point_id=point_id, spec=spec)
+            for point_id, spec in incoming.items()
+            if point_id not in existing
+        ]
+        if stale:
+            DataPointDistribution.objects.filter(pk__in=stale).delete()
+        DataPointDistribution.objects.bulk_update(changed, ['spec', 'last_modified_by'], batch_size=BULK_BATCH_SIZE)
+        DataPointDistribution.objects.bulk_create(new, batch_size=BULK_BATCH_SIZE)
+        if incoming or stale:
+            print(f'Distributions: {len(new)} created, {len(changed)} updated, {len(stale)} removed')
 
     @staticmethod
     def sync_point_source_references(point_sources: dict[DataPoint, list[DataSource]]) -> None:
@@ -974,7 +1052,7 @@ class Command(BaseCommand):
             elif col.lower() == YEAR_COLUMN.lower():
                 if col != YEAR_COLUMN:
                     df = df.rename({col: YEAR_COLUMN})
-            elif col.lower() in RESERVED_ROW_COLUMNS:
+            elif col.lower() in RESERVED_ROW_COLUMNS or distributed_metric(col) is not None:
                 pass
             else:
                 print(df)

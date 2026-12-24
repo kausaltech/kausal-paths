@@ -213,6 +213,7 @@ class InstanceYAMLConfig:
         own_ids: set[str],
         sources: dict[str, Path],
         config_path: Path,
+        entity: str = 'parameter',
     ) -> None:
         """
         Add the global parameters an include declares to the instance's own.
@@ -221,15 +222,18 @@ class InstanceYAMLConfig:
         have to repeat them. Where the city declares the same id, the city's fields win, field by
         field: a city typically gives only its own `value`, and keeps the module's type, label and
         bounds. Two includes declaring the same id is an error, because neither can be preferred.
+
+        Uncertain variables merge by the same rule (``entity`` names them in errors): a city can
+        give its own `distribution` for a variable a module declares.
         """
         index = {p['id']: i for i, p in enumerate(params)}
         for pc in included:
             param_id = pc.get('id')
             if not isinstance(param_id, str):
-                msg = f'{config_path}: a parameter needs an `id`'
+                msg = f'{config_path}: a {entity} needs an `id`'
                 raise TypeError(msg)
             if param_id in sources:
-                msg = f'Parameter {param_id} is declared by two includes: {sources[param_id]} and {config_path}'
+                msg = f'{entity.capitalize()} {param_id} is declared by two includes: {sources[param_id]} and {config_path}'
                 raise ValueError(msg)
             sources[param_id] = config_path
             if param_id in own_ids:
@@ -464,6 +468,9 @@ class InstanceYAMLConfig:
         params = data.get('params') or []
         own_param_ids = {p['id'] for p in params}
         param_sources: dict[str, Path] = {}
+        variables = data.get('uncertain_variables') or []
+        own_variable_ids = {v['id'] for v in variables}
+        variable_sources: dict[str, Path] = {}
 
         includes = data.get('include', [])
         for iconf in includes:
@@ -499,6 +506,14 @@ class InstanceYAMLConfig:
             self._merge_include_params(
                 params, idata.get('params', []), own_ids=own_param_ids, sources=param_sources, config_path=ifn
             )
+            self._merge_include_params(
+                variables,
+                idata.get('uncertain_variables', []),
+                own_ids=own_variable_ids,
+                sources=variable_sources,
+                config_path=ifn,
+                entity='uncertain variable',
+            )
             self._merge_include_config(
                 dimensions,
                 idata.get('dimensions', []),
@@ -527,6 +542,8 @@ class InstanceYAMLConfig:
             data['shapes'] = shapes
         if params:
             data['params'] = params
+        if variables:
+            data['uncertain_variables'] = variables
 
         # Serialize and deserialize to get rid of Ruamel extras
         data = json.loads(json.dumps(data))
@@ -2035,6 +2052,7 @@ class InstanceLoader:
                 target_year=target_year,
                 model_end_year=years.model_end or target_year,
                 sample_size=spec.sample_size,
+                uncertain_variables=spec.uncertain_variables,
             )
 
         self._stash_snapshot_bindings(snapshot)

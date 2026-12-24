@@ -20,6 +20,7 @@ from nodes.constants import FORECAST_COLUMN, VALUE_COLUMN, YEAR_COLUMN
 from nodes.dimensions import Dimension, DimensionCategory
 from nodes.exceptions import NodeError
 from nodes.tests.factories import InstanceConfigFactory, InstanceFactory
+from nodes.uncertainty.sample_frames import slice_samples
 from nodes.units import unit_registry
 from params.param import NumberParameter
 
@@ -122,7 +123,7 @@ def _add_global_delay(context: Context, delay: float) -> NumberParameter:
     return param
 
 
-def _values(df: PathsDataFrame) -> dict[Any, float]:
+def _values(df: PathsDataFrame) -> dict[Any, float | None]:
     if df.dim_ids:
         return {(r[YEAR_COLUMN], r['sector']): r[VALUE_COLUMN] for r in df.sort([YEAR_COLUMN, 'sector']).to_dicts()}
     return {r[YEAR_COLUMN]: r[VALUE_COLUMN] for r in df.sort(YEAR_COLUMN).to_dicts()}
@@ -230,3 +231,32 @@ def test_an_all_forecast_output_without_historical_year_shifts_whole():
     disabled = dict.fromkeys(enabled, 10.0)
     action = _action(ctx, enabled, disabled, delay=2)
     assert _values(action.get_output_pl()) == {2019: 10.0, 2020: 10.0, 2021: 8.0, 2022: 7.0}
+
+
+def test_delay_of_sample_vectors_equals_the_delay_of_each_sample():
+    """With every Monte Carlo sample at once (``nodes.uncertainty``), each sample is delayed as it would be alone."""
+    ctx = _make_context('delay-samples')
+    action = _action(ctx, ENABLED, DISABLED)
+    factors = [0.5, 1.0, 2.0]
+    enabled = _ppdf(ENABLED)
+    vectors = enabled.with_columns(
+        pl.concat_arr([pl.col(VALUE_COLUMN) * factor for factor in factors]).alias(VALUE_COLUMN),
+    )
+    # A disabled value missing in a forecast year: the delayed output is missing there in every sample.
+    disabled = _ppdf(DISABLED).with_columns(
+        pl.when(pl.col(YEAR_COLUMN) == 2021).then(None).otherwise(pl.col(VALUE_COLUMN)).alias(VALUE_COLUMN),
+    )
+
+    delayed = action._delay_effect(vectors, disabled, 2)
+
+    for index, factor in enumerate(factors):
+        alone = enabled.with_columns(pl.col(VALUE_COLUMN) * factor)
+        expected = _values(action._delay_effect(alone, disabled, 2))
+        got_values = _values(slice_samples(delayed, index))
+        assert got_values.keys() == expected.keys()
+        for year, value in expected.items():
+            got = got_values[year]
+            assert (got is None) == (value is None)
+            if value is not None:
+                assert got == pytest.approx(value)
+    assert delayed.filter(pl.col(YEAR_COLUMN) == 2021)[VALUE_COLUMN].null_count() == 1

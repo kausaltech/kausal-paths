@@ -9,6 +9,7 @@ from kausal_common.i18n.pydantic import I18nBaseModel, I18nString
 from paths.identifiers import DimensionIdentifier, Identifier, NodeIdentifier, ParameterGlobalId
 
 from nodes.exceptions import ParameterError
+from nodes.uncertainty.variables import VariableReference  # noqa: TC001  (pydantic resolves the field's type at runtime)
 from nodes.units import Quantity
 
 from .base import Parameter, ParameterWithUnit, parameter
@@ -95,6 +96,25 @@ class NumberParameter(ParameterWithUnit[float, float | Quantity]):
     min_value: float | None = None
     max_value: float | None = None
     step: float | None = None
+    # Left out when absent, so content hashes of specs from before it existed hold.
+    uncertainty: VariableReference | None = Field(default=None, exclude_if=lambda value: value is None)
+    """
+    The shared uncertain variable that multiplies this parameter's value in a Monte Carlo run.
+
+    The value, whether configured, set by a scenario or by a visitor, stays the expectation; each
+    sample multiplies it by the variable's factor (`nodes.uncertainty.variables.factor_samples`).
+    See `nodes.uncertainty.parameters` for how nodes read it.
+    """
+
+    def calculate_hash(self) -> str:
+        h = super().calculate_hash()
+        if self.uncertainty is None or self._context is None or self._context.active_sample is None:
+            return h
+        # In a run of every sample at once the value is still the expectation, while the nodes
+        # reading it compute every sample: the hash must not be the deterministic one.
+        active = self._context.active_sample
+        index = getattr(active, 'index', 'all')
+        return f'{h}@sample:{active.design.size}:{active.design.method}:{active.design.seed}:{index}'
 
     def model_post_init(self, /, __context: Any) -> None:
         if self.min_value is not None:

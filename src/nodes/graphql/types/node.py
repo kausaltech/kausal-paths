@@ -43,6 +43,8 @@ from nodes.models import InstanceConfig, NodeConfig
 from nodes.node import Node, NodeErrorPhase, NodeStatus
 from nodes.quantities import get_registry as get_quantity_registry
 from nodes.scenario import Scenario, ScenarioKind
+from nodes.uncertainty import summaries
+from nodes.uncertainty.sample_frames import DEFAULT_QUANTILES
 from params import Parameter
 
 from .constraints import ConstraintConflictType, conflicts_for_node
@@ -56,10 +58,14 @@ from .metric import (
     VisualizationEntry,
 )
 from .spec import InputPortDeclarationType, InputPortType, OutputPortType
+from .uncertainty import DistributionType
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from datasets.graphql.types import DatasetType
     from nodes.context import Context
+    from nodes.goals import NodeGoalsEntry
     from nodes.graphql.types.change_history import InstanceModelLogEntryType
     from nodes.quantities import QuantityKind
     from params.schema import ParameterInterface
@@ -697,43 +703,59 @@ class NodeInterface(UserPermissionsMixin):
         target_node_id: sb.ID | None = None,
         goal_id: sb.ID | None = None,
     ) -> 'Metric | None':
-        instance = context.instance
-        # Set when this node is an item of a `downstreamNodes` list: the path is
-        # [..., 'downstreamNodes', <index>, 'impactMetric'].
-        list_path = info.path.prev.prev if info.path.prev is not None else None
-        upstream_node = info.context.upstream_nodes.get(tuple(list_path.as_list())) if list_path is not None else None
-
-        if goal_id is not None:
-            try:
-                goal = instance.get_goals(goal_id=goal_id)
-            except Exception:
-                raise GraphQLError('Goal not found', graphql_error_nodes(info)) from None
-        else:
-            goal = None
-
-        target_node: 'Node'
-        if target_node_id is not None:
-            if target_node_id not in context.nodes:
-                raise GraphQLError('Node %s not found' % target_node_id, graphql_error_nodes(info))
-            source_node = root
-            target_node = context.get_node(target_node_id)
-        elif upstream_node is not None:
-            source_node = upstream_node
-            target_node = root
-        elif goal is not None:
-            source_node = root
-            target_node = goal.get_node()
-        else:
-            outcome_nodes = context.get_outcome_nodes()
-            if not len(outcome_nodes):
-                raise GraphQLError('No default target node available', graphql_error_nodes(info))
-            source_node = root
-            target_node = outcome_nodes[0]
-
+        source_node, target_node, goal = _impact_pair(root, info, context, target_node_id, goal_id)
         if not isinstance(source_node, ActionNode):
             return None
-
         return get_impact_metric(source_node, target_node, goal)
+
+    @sb.field(
+        graphql_type=DistributionType | None,
+        description=(
+            "The distribution of the node's values over the instance's Monte Carlo samples, per year, summed over "
+            'its dimensions as `metric` is. Null in a custom scenario, which has no distributions; an error when '
+            'the instance has no Monte Carlo.'
+        ),
+    )
+    @staticmethod
+    def metric_distribution(
+        root: 'Node',
+        info: gql.Info,
+        goal_id: sb.ID | None = None,
+        quantiles: list[float] | None = None,
+    ) -> DistributionType | None:
+        goal = _goal_of(root.context, info, goal_id)
+        return _distribution(
+            info, root.context, lambda probabilities: summaries.node_distribution(root, goal, probabilities), quantiles
+        )
+
+    @sb.field(
+        graphql_type=DistributionType | None,
+        description=(
+            "The distribution of this action's impact over the instance's Monte Carlo samples, per year, with the "
+            'target chosen as for `impactMetric`. Null for a node that is not an action and in a custom scenario; an '
+            'error when the instance has no Monte Carlo.'
+        ),
+    )
+    @pass_context
+    @staticmethod
+    def impact_distribution(
+        root: 'Node',
+        info: gql.Info,
+        context: 'Context',
+        target_node_id: sb.ID | None = None,
+        goal_id: sb.ID | None = None,
+        quantiles: list[float] | None = None,
+    ) -> DistributionType | None:
+        source_node, target_node, goal = _impact_pair(root, info, context, target_node_id, goal_id)
+        if not isinstance(source_node, ActionNode):
+            return None
+        action = source_node
+        return _distribution(
+            info,
+            context,
+            lambda probabilities: summaries.impact_distribution(action, target_node, goal, probabilities),
+            quantiles,
+        )
 
     @sb.field(ForecastMetricType, graphql_type=list[ForecastMetricType])
     @staticmethod
@@ -850,6 +872,59 @@ class NodeInterface(UserPermissionsMixin):
         if nc is None or not nc.body:
             return None
         return nc.body
+
+
+def _goal_of(context: Context, info: gql.Info, goal_id: str | None) -> NodeGoalsEntry | None:
+    if goal_id is None:
+        return None
+    try:
+        return context.instance.get_goals(goal_id=goal_id)
+    except Exception:
+        raise GraphQLError('Goal not found', graphql_error_nodes(info)) from None
+
+
+def _impact_pair(
+    root: Node, info: gql.Info, context: Context, target_node_id: str | None, goal_id: str | None
+) -> tuple[Node, Node, NodeGoalsEntry | None]:
+    """Return the action, the node its impact is measured on, and the goal, for `impactMetric` and `impactDistribution`."""
+    # Set when this node is an item of a `downstreamNodes` list: the path is
+    # [..., 'downstreamNodes', <index>, <field>].
+    list_path = info.path.prev.prev if info.path.prev is not None else None
+    upstream_node = info.context.upstream_nodes.get(tuple(list_path.as_list())) if list_path is not None else None
+    goal = _goal_of(context, info, goal_id)
+
+    if target_node_id is not None:
+        if target_node_id not in context.nodes:
+            raise GraphQLError('Node %s not found' % target_node_id, graphql_error_nodes(info))
+        return root, context.get_node(target_node_id), goal
+    if upstream_node is not None:
+        return upstream_node, root, goal
+    if goal is not None:
+        return root, goal.get_node(), goal
+    outcome_nodes = context.get_outcome_nodes()
+    if not len(outcome_nodes):
+        raise GraphQLError('No default target node available', graphql_error_nodes(info))
+    return root, outcome_nodes[0], goal
+
+
+def _distribution(
+    info: gql.Info,
+    context: Context,
+    compute: Callable[[tuple[float, ...]], summaries.DistributionSummary | None],
+    quantiles: list[float] | None,
+) -> DistributionType | None:
+    """Return a distribution computed (or read from the cache) by ``compute``, or None in a custom scenario."""
+    probabilities = tuple(quantiles) if quantiles is not None else DEFAULT_QUANTILES
+    if any(not 0.0 <= p <= 1.0 for p in probabilities):
+        raise GraphQLError('Quantiles must be between 0 and 1', graphql_error_nodes(info))
+    if context.sample_design is None:
+        raise GraphQLError(f'Monte Carlo is not enabled for instance {context.instance.id}', graphql_error_nodes(info))
+    if not summaries.has_distributions(context):
+        return None
+    summary = compute(probabilities)
+    if summary is None:
+        return None
+    return DistributionType(_summary=summary, _context=context)
 
 
 @register_strawberry_type

@@ -36,6 +36,9 @@ class GenericAction(GenericNode, ActionNode):
 
     no_effect_value = 0.0
 
+    vectorised = True
+    """`GenericNode` decides for each operation; the disabled action's constant is the same in every sample."""
+
     def compute_effect(self) -> PathsDataFrame:
         df = super().compute()
         if not self.is_enabled():
@@ -289,6 +292,7 @@ def join_port_frames(frames: list[ppl.PathsDataFrame]) -> ppl.PathsDataFrame:
 
 class AdditiveAction(ActionNode):
     explanation = _("""Simple action that produces an additive change to a value.""")
+    vectorised = True
     no_effect_value = 0.0
     legacy_fixed_dataset_input_role = 'input'
     input_port = InputPort.repeatable('input', paired_output=True)
@@ -344,6 +348,7 @@ class AdditiveAction(ActionNode):
 
 
 class AdditiveAction2(AdditiveAction, SimpleNode):  # FIXME Merge with AdditiveAction
+    vectorised = True
     allowed_parameters = [*AdditiveAction.allowed_parameters, *SimpleNode.allowed_parameters]
 
     def compute_effect(self):

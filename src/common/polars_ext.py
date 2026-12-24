@@ -12,10 +12,12 @@ from kausal_common.deployment import env_bool
 import common.polars as ppl
 from common import qualifiers
 from nodes.constants import FORECAST_COLUMN, UNCERTAINTY_COLUMN, VALUE_COLUMN, YEAR_COLUMN
+from nodes.uncertainty import sample_frames
+from nodes.uncertainty.sample_frames import sum_sample_groups
 from nodes.units import unit_registry
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     import pandas as pd
     from polars import type_aliases as pl_types
@@ -107,7 +109,12 @@ class PathsExt:
         self._df = df
 
     def has_operation(self, op_name: str) -> bool:
-        return op_name in self._OPERATION_METHODS
+        return self.has_operation_name(op_name)
+
+    @classmethod
+    def has_operation_name(cls, op_name: str) -> bool:
+        """Whether ``op_name`` names a data frame operation (`get_operation`); needs no frame."""
+        return op_name in cls._OPERATION_METHODS
 
     _FILL_OPERATIONS: ClassVar[frozenset[str]] = frozenset({
         'add_missing_years',
@@ -123,7 +130,32 @@ class PathsExt:
     })
     """Operations that make values up; their results mark what they made up (``qualifiers.carry_over``)."""
 
+    _VECTOR_OPERATIONS: ClassVar[frozenset[str]] = frozenset({
+        'arithmetic_inverse',
+        'complement',
+        'add_missing_years',
+        'drop_unnecessary_levels',
+        'extend_values',
+        'forecast_only',
+        'geometric_inverse',
+        'inventory_only',
+        'minus',
+        'truncate_before_start',
+        'truncate_beyond_end',
+    })
+    """
+    Operations shown to give the right result on sample vectors (`nodes.uncertainty.sample_frames`).
+
+    Any other operation is applied to each sample on its own when its input holds sample vectors.
+    """
+
     def get_operation(self, op_name: str) -> Callable[..., ppl.PathsDataFrame]:
+        operation = self._get_operation(op_name)
+        if op_name in self._VECTOR_OPERATIONS:
+            return operation
+        return lambda df, *args: sample_frames.map_samples(df, lambda sample: operation(sample, *args))
+
+    def _get_operation(self, op_name: str) -> Callable[..., ppl.PathsDataFrame]:
         method = cast('Callable[..., ppl.PathsDataFrame]', getattr(self, self._OPERATION_METHODS[op_name]))
         if op_name == 'empty_to_zero':
             return lambda df, *args: qualifiers.carry_over(df, method(df, *args), start=True)
@@ -428,6 +460,9 @@ class PathsExt:
                 continue
             if dt.is_numeric():
                 sum_cols.append(col)
+        # Polars cannot sum sample vectors over rows; they are summed with numpy and joined back.
+        vector_cols = [col for col in sum_cols if isinstance(df.schema[col], pl.Array)]
+        sum_cols = [col for col in sum_cols if col not in vector_cols]
 
         zdf = (
             df
@@ -444,6 +479,11 @@ class PathsExt:
             .sort(remaining_keys)
             .collect()
         )
+        if vector_cols:
+            sums = sum_sample_groups(df, remaining_keys, vector_cols)
+            zdf = zdf.join(sums, on=remaining_keys, how='left', nulls_equal=True).select([
+                col for col in df.columns if col in zdf.columns or col in vector_cols
+            ])
         return ppl.to_ppdf(zdf, meta=meta)
 
     def sum_into_cat(
@@ -922,7 +962,7 @@ class PathsExt:
         right_col = f'{val_col}_right'
         qual_exprs = self._sum_qualifier_exprs(df, odf, val_col, val_col, right_col)
         jdf = jdf.with_columns([
-            (pl.col(val_col).fill_null(0.0) + pl.col(right_col).fill_null(0.0)).alias(val_col),
+            (sample_frames.fill_null(jdf, val_col, 0.0) + sample_frames.fill_null(jdf, right_col, 0.0)).alias(val_col),
             *qual_exprs,
         ])
 
@@ -1031,8 +1071,66 @@ class PathsExt:
         cols = [YEAR_COLUMN, FORECAST_COLUMN, metric, *total.dim_ids]
         return joined.select(joined.qualified([col for col in cols if col in joined.columns]))
 
-    def multiply_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer'] = 'inner') -> ppl.PathsDataFrame:
-        """Multiply two PathsDataFrames, handling dimensions and units properly."""
+    def multiply_with_dims(
+        self,
+        odf: ppl.PathsDataFrame,
+        how: Literal['left', 'inner', 'outer'] = 'inner',
+        keep_dims: Collection[str] | None = None,
+    ) -> ppl.PathsDataFrame:
+        """
+        Multiply two PathsDataFrames, handling dimensions and units properly.
+
+        With ``keep_dims``, the product is summed over every dimension not in it, and the
+        result equals ``multiply_with_dims(odf, how).paths.sum_over_dims(<the rest>)``. The
+        sum is planned rather than done last, so the full product over all dimensions is
+        never built:
+
+        - A dimension only one operand has, and ``keep_dims`` lacks, is summed out of that
+          operand before the join (Σᵤ a(u)·b = b·Σᵤ a(u)).
+        - A dimension both operands have, and ``keep_dims`` lacks, can only be summed after
+          the multiplication, since Σ a(x)·b(x) is not Σ a(x) · Σ b(x).
+
+        A unique dimension takes no part in the join, so summing it first drops the same
+        rows as summing it last, whatever ``how`` is. Frames with qualifier columns take the
+        literal route, because a qualifier summed early is not the qualifier of the sum of
+        products. See ``docs/plans/monte-carlo-uncertainty.md`` §4.
+        """
+        if keep_dims is None:
+            return self._multiply_with_dims(odf, how)
+        return self._multiply_and_sum(odf, how, set(keep_dims))
+
+    def _multiply_and_sum(
+        self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer'], keep: set[str]
+    ) -> ppl.PathsDataFrame:
+        df = self._df
+        left_dims, right_dims = set(df.dim_ids), set(odf.dim_ids)
+        dropped = (left_dims | right_dims) - keep
+        if not dropped:
+            return self._multiply_with_dims(odf, how)
+        if df.qualifier_cols or odf.qualifier_cols:
+            product = self._multiply_with_dims(odf, how)
+            return product.paths.sum_over_dims([dim for dim in product.dim_ids if dim in dropped])
+
+        left_only = sorted((left_dims - right_dims) & dropped)
+        right_only = sorted((right_dims - left_dims) & dropped)
+        if left_only:
+            df = df.paths.sum_over_dims(left_only)
+        if right_only:
+            odf = odf.paths.sum_over_dims(right_only)
+        product = df.paths._multiply_with_dims(odf, how)
+
+        contracted = [dim for dim in product.dim_ids if dim in dropped]
+        if contracted:
+            product = product.paths.sum_over_dims(contracted)
+        # A sum skips nulls and gives 0 for a group with no values, so the literal route
+        # never returns a null once anything was summed. A product computed after an early
+        # sum can still be null, where its other factor is.
+        val_col = product.metric_cols[0]
+        meta = product.get_meta()
+        out = product.with_columns(sample_frames.fill_null(product, val_col, 0.0)).sort(meta.primary_keys)
+        return ppl.to_ppdf(out, meta=meta)
+
+    def _multiply_with_dims(self, odf: ppl.PathsDataFrame, how: Literal['left', 'inner', 'outer']) -> ppl.PathsDataFrame:
         df = self._df
         if len(df.metric_cols) != 1 or len(odf.metric_cols) != 1:
             raise Exception('Currently multiplying only one metric column is supported.')
@@ -1048,7 +1146,9 @@ class PathsExt:
         jdf = df.paths.join_over_index(odf, how=how, index_from='union')
 
         jdf = jdf.with_columns([
-            (pl.col(val_col) * pl.col(f'{val_col}_right')).alias(val_col),  # null factor must give null
+            ppl.keep_null_rows_of(jdf, pl.col(val_col) * pl.col(f'{val_col}_right'), [val_col, f'{val_col}_right']).alias(
+                val_col
+            ),  # null factor must give null
             *self._product_qualifier_exprs(df, odf, val_col),
         ])
 
@@ -1079,7 +1179,9 @@ class PathsExt:
         jdf = df.paths.join_over_index(odf, how=how, index_from='union')
 
         jdf = jdf.with_columns([
-            (pl.col(val_col) / pl.col(f'{val_col}_right')).alias(val_col),
+            ppl.keep_null_rows_of(jdf, pl.col(val_col) / pl.col(f'{val_col}_right'), [val_col, f'{val_col}_right']).alias(
+                val_col
+            ),
             *self._product_qualifier_exprs(df, odf, val_col),
         ])
 
@@ -1134,7 +1236,7 @@ class PathsExt:
         if FORECAST_COLUMN in missing.columns:
             missing = missing.with_columns(pl.col(FORECAST_COLUMN).fill_null(value=False))
 
-        missing = missing.with_columns(pl.lit(fill_value).cast(df.schema[val_col]).alias(val_col))
+        missing = missing.with_columns(sample_frames.constant(fill_value, df.schema[val_col]).alias(val_col))
         # A category the factor does not speak about has no qualifier: nobody said anything about it.
         missing = missing.with_columns([pl.lit(None, dtype=df.schema[qual]).alias(qual) for qual in df.qualifier_cols.values()])
         out = pl.concat([pl.DataFrame(df), missing.select(df.columns)], how='vertical')
@@ -1149,7 +1251,7 @@ class PathsExt:
         odf = odf.ensure_unit(input_col, df.get_unit(out_col)).rename({input_col: '_Right'})
         qual_exprs = self._sum_qualifier_exprs(df, odf, out_col, '_Right', '_Right')
         df = df.paths.join_over_index(odf, how=how)
-        expr = (pl.col(out_col).fill_null(0) + pl.col('_Right').fill_null(0)).alias(out_col)
+        expr = (sample_frames.fill_null(df, out_col, 0.0) + sample_frames.fill_null(df, '_Right', 0.0)).alias(out_col)
         df = df.with_columns(expr, *qual_exprs).drop('_Right')
         return df
 
@@ -1174,7 +1276,10 @@ class PathsExt:
         if debug:
             print(f"In node {id}, column '{out_col}' is prioritised over '_Right' if available.")
             print(df)
-        exprs = [pl.coalesce([pl.col(out_col), pl.col('_Right')]).alias(out_col)]
+        if any(isinstance(df.schema[col], pl.Array) for col in (out_col, '_Right')):
+            exprs = [pl.lit(sample_frames.coalesce_samples(df, out_col, '_Right')).alias(out_col)]
+        else:
+            exprs = [pl.coalesce([pl.col(out_col), pl.col('_Right')]).alias(out_col)]
         exprs.extend(qual_exprs)
         if both_have_forecast:
             # One `with_columns`, so both expressions read the pre-join values of `out_col`:
@@ -1605,6 +1710,8 @@ class PathsExt:
         df = df.paths.to_wide()
         yearrange = range(df[YEAR_COLUMN].min(), (df[YEAR_COLUMN].max() + 1))  # type: ignore
         nullcount = df.null_count().sum_horizontal()[0]
+        if not nullcount and any(sample_frames.has_null_samples(df, col) for col in df.columns):
+            nullcount = 1
 
         unique_years = df[YEAR_COLUMN].n_unique()
         missing_years = unique_years < len(yearrange)
@@ -1622,7 +1729,12 @@ class PathsExt:
             # rebuilding the year index when only values are missing.
             value_cols = [col for col in df.columns if col not in (YEAR_COLUMN, FORECAST_COLUMN)]
             df = df.with_columns(
-                *[pl.col(col).interpolate().fill_null(strategy='backward') for col in value_cols],
+                *[
+                    pl.lit(sample_frames.interpolate_then_backfill(df, col)).alias(col)
+                    if isinstance(df.schema[col], pl.Array)
+                    else pl.col(col).interpolate().fill_null(strategy='backward')
+                    for col in value_cols
+                ],
                 pl.col(FORECAST_COLUMN).fill_null(strategy='backward'),
             )
 

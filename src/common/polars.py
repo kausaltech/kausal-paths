@@ -93,6 +93,41 @@ class DataFrameMeta:
         )
 
 
+def keep_null_rows(result: pl.Expr, operands: collections.abc.Sequence[pl.Expr]) -> pl.Expr:
+    """
+    Make ``result`` null wherever one of ``operands`` is, as arithmetic on plain floats does.
+
+    For sample vectors (``pl.Array`` columns, see `nodes.uncertainty.sample_frames`) Polars
+    broadcasts a null float into a vector of nulls instead of giving a null row, and a vector
+    of nulls survives ``drop_nulls``. A null operand is missing in every sample, so the row is.
+    """
+    return pl.when(pl.any_horizontal([operand.is_null() for operand in operands])).then(None).otherwise(result)
+
+
+def keep_null_rows_of(
+    df: pl.DataFrame,
+    result: pl.Expr,
+    columns: collections.abc.Sequence[str],
+    *,
+    vector_columns: collections.abc.Sequence[str] = (),
+) -> pl.Expr:
+    """
+    `keep_null_rows` with ``columns`` of ``df`` as the operands whose null makes the row null.
+
+    Applied when one of ``columns`` or ``vector_columns`` (other operands, filled where null)
+    holds sample vectors; otherwise ``result`` is already right and is returned as it is.
+    """
+    if any(isinstance(df.schema[column], pl.Array) for column in (*columns, *vector_columns)):
+        return keep_null_rows(result, [pl.col(column) for column in columns])
+    return result
+
+
+def _keep_null_rows_series(result: pl.Series, operands: collections.abc.Sequence[pl.Series]) -> pl.Series:
+    if not any(isinstance(series.dtype, pl.Array) for series in (result, *operands)):
+        return result
+    return pl.select(keep_null_rows(pl.lit(result), [pl.lit(series) for series in operands])).to_series().alias(result.name)
+
+
 class PathsDataFrame(pl.DataFrame):
     _units: dict[str, Unit]
     _primary_keys: list[str]
@@ -413,7 +448,7 @@ class PathsDataFrame(pl.DataFrame):
 
     def multiply_cols(self, cols: list[str], out_col: str, out_unit: Unit | None = None) -> PathsDataFrame:
         res_unit = cast('Unit', reduce(lambda x, y: x * y, [self._units[col] for col in cols]))  # pyright: ignore
-        s = reduce(lambda x, y: x * y, [self[col] for col in cols])
+        s = _keep_null_rows_series(reduce(lambda x, y: x * y, [self[col] for col in cols]), [self[col] for col in cols])
         df = self.with_columns([s.alias(out_col)])
         df._units[out_col] = res_unit
         if out_unit:
@@ -433,7 +468,7 @@ class PathsDataFrame(pl.DataFrame):
 
     def divide_cols(self, cols: list[str], out_col: str, out_unit: Unit | None = None) -> PathsDataFrame:
         res_unit = cast('Unit', reduce(lambda x, y: x / y, [self._units[col] for col in cols]))  # pyright: ignore
-        s = reduce(lambda x, y: x / y, [self[col] for col in cols])
+        s = _keep_null_rows_series(reduce(lambda x, y: x / y, [self[col] for col in cols]), [self[col] for col in cols])
         df = self.with_columns([s.alias(out_col)])
         df._units[out_col] = res_unit
         if out_unit:
@@ -459,6 +494,7 @@ class PathsDataFrame(pl.DataFrame):
     def sum_cols(self, cols: list[str], out_col: str, out_unit: Unit | None = None, skip_missing: bool = False) -> PathsDataFrame:
         res_unit = None
         s = None
+        operands: list[pl.Series] = []
         for col in cols:
             if col not in self.columns and skip_missing:
                 continue
@@ -467,9 +503,11 @@ class PathsDataFrame(pl.DataFrame):
                 s = self[col]
             else:
                 s = s + self.ensure_unit(col, res_unit)[col]
+            operands.append(self[col])
 
         assert s is not None
         assert res_unit is not None
+        s = _keep_null_rows_series(s, operands)
         df = self.with_columns([s.alias(out_col)])
         df._units[out_col] = res_unit
         if out_unit:
@@ -483,6 +521,7 @@ class PathsDataFrame(pl.DataFrame):
         s = self[first_col]
         for col in cols[1:]:
             s = s - self.ensure_unit(col, res_unit)[col]
+        s = _keep_null_rows_series(s, [self[col] for col in cols])
 
         assert res_unit is not None
         df = self.with_columns([s.alias(out_col)])

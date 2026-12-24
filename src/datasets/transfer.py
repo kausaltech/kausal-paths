@@ -38,8 +38,12 @@ from kausal_common.i18n.pydantic import TranslatedString
 from kausal_common.models.ordered import OrderedModel
 
 from datasets.catalogue import dataset_spec_from_meta
+from datasets.defs import UNCERTAIN_SPEC_KEY
+from datasets.distributions import is_uncertain_metric
+from datasets.models import DataPointDistribution
 from frameworks.evidence import QUALITY_OF_SPEC_KEY
 from nodes.snapshot_base import apply_translated
+from nodes.uncertainty.variables import DataPointUncertaintyAdapter
 from users.models import User
 
 if TYPE_CHECKING:
@@ -207,6 +211,38 @@ def _import_dataset_evidence(
     DataPointEvidence.objects.bulk_create(rows)
 
 
+def _import_dataset_distributions(
+    ds_snapshot: DatasetSnapshot,
+    metrics: Mapping[UUID, DatasetMetricModel],
+    points: Mapping[UUID, DataPoint],
+) -> None:
+    """
+    Recreate data-point distributions.
+
+    The snapshot's values already are the distributions' expectations. A distribution on a
+    metric the target does not declare uncertain is refused: it can only happen when a
+    framework schema found here differs from the one exported, and dropping the distribution
+    would silently turn an uncertain value into a certain one.
+    """
+    rows: list[DataPointDistribution] = []
+    for point in ds_snapshot.points:
+        if point.distribution is None:
+            continue
+        dp = points.get(point.id)
+        if dp is None:
+            continue
+        metric = metrics.get(point.metric)
+        if metric is None or not is_uncertain_metric(metric):
+            raise ValueError(
+                f'Dataset {ds_snapshot.meta.identifier or ds_snapshot.meta.id}: data point {point.id} has a distribution, '
+                f'but its metric {point.metric} is not declared uncertain here'
+            )
+        rows.append(
+            DataPointDistribution(data_point=dp, spec=DataPointUncertaintyAdapter.dump_python(point.distribution, mode='json'))
+        )
+    DataPointDistribution.objects.bulk_create(rows)
+
+
 def save_in_order[M: OrderedModel](obj: M, order: int) -> M:
     """Create ``obj`` at ``order``, which `OrderedModel` would otherwise replace with the next free one."""
     obj.order_on_create = order
@@ -322,6 +358,7 @@ def import_dataset(
     points = _import_data_points(dataset, ds_snapshot, metrics, dimensions)
     _import_dataset_provenance(ic, ic_ct, ds_snapshot, dataset, points, state)
     _import_dataset_evidence(ds_snapshot, dataset, points)
+    _import_dataset_distributions(ds_snapshot, metrics, points)
 
     if not dataset.is_external_placeholder:
         from datasets.materialization import refresh_dataset_materialization
@@ -395,6 +432,8 @@ def _create_metrics(schema: DatasetSchemaModel, meta: DatasetMeta, language: str
         spec: dict[str, Any] = {'quantity': m_meta.quantity} if m_meta.quantity is not None else {}
         if m_meta.quality_of is not None:
             spec[QUALITY_OF_SPEC_KEY] = str(m_meta.quality_of)
+        if m_meta.uncertain:
+            spec[UNCERTAIN_SPEC_KEY] = True
         metric = save_in_order(
             DatasetMetricModel(
                 uuid=m_meta.id,
