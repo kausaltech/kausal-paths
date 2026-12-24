@@ -198,6 +198,8 @@ _VECTOR_KINDS: frozenset[str] = frozenset({
     'assign_dimension',
     'drop_nulls',
     'ensure_unit',
+    # `extend_last_historical_value_pl` fills each sample on its own (`sample_frames.forward_fill`).
+    'extend',
     'filter_column',
     'filter_dimension',
     'filter_temporal',

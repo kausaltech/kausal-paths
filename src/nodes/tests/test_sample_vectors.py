@@ -17,9 +17,9 @@ import pytest
 from common import qualifiers
 from common.polars import DataFrameMeta, PathsDataFrame, keep_null_rows, to_ppdf
 from nodes.constants import FORECAST_COLUMN, SAMPLE_COLUMN, VALUE_COLUMN, YEAR_COLUMN
-from nodes.defs.transform_def import ExtendFutureOp
+from nodes.defs.transform_def import ExtendFutureOp, ExtendOp
 from nodes.node import Node
-from nodes.transforms import PipelineEnv, apply_operation
+from nodes.transforms import PipelineEnv, _takes_vectors, apply_operation
 from nodes.uncertainty.sample_frames import (
     coalesce_samples,
     constant,
@@ -269,17 +269,22 @@ def _extend_env() -> PipelineEnv:
         ),
     ],
 )
-def test_extending_into_the_forecast_is_each_samples_extension(samples: list[PathsDataFrame]) -> None:
+@pytest.mark.parametrize('op', [ExtendFutureOp(), ExtendOp()], ids=['extend_future', 'extend'])
+def test_extending_into_the_forecast_is_each_samples_extension(
+    samples: list[PathsDataFrame], op: ExtendFutureOp | ExtendOp
+) -> None:
     """
     Carried at once while whole rows are null; sample by sample where a vector is null in some samples only.
 
-    The difference shows with a reported qualifier: a series is carried from its last reported
-    row, and a row null in one sample is not reported in that sample.
+    For ``extend_future`` the difference shows with a reported qualifier: a series is carried from
+    its last reported row, and a row null in one sample is not reported in that sample. ``extend``
+    fills each sample on its own in any case, so it always takes the vectors.
     """
     env = _extend_env()
-    op = ExtendFutureOp()
     stacked = stack_samples(samples)
     stacked = qualifiers.carry_over(stacked, stacked, start=True)
+    if isinstance(op, ExtendOp):
+        assert _takes_vectors(stacked, op.kind, [VALUE_COLUMN])
     extended = apply_operation(stacked, op, env)
 
     keys = [YEAR_COLUMN, 'sector']

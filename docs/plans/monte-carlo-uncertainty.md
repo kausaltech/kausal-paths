@@ -1218,7 +1218,7 @@ variables, independent of each other; technical sinks stay certain. N = 1000, 20
 |---|---|---|---|---|
 | `baseline` (WEM) | 29.42 | 20.5 | 28.2 | 42.5 |
 | `kaisu_programme` | 29.19 | 20.3 | 27.9 | 42.0 |
-| a long-term scenario | 29.50 | 29.50 | 29.50 | 29.50 |
+| a long-term scenario (FIN), first | 29.50 | 29.50 | 29.50 | 29.50 |
 
 The deterministic outputs are unchanged (all 1040), the sample means equal them, and the loop
 equals the vectorised run. `probabilityAtOrBelowGoal` for `kaisu_programme` in 2030 goes from 0
@@ -1237,5 +1237,19 @@ in `GenericAction`). And `coalesce_df`, which `PathsExt.coalesce_df` already han
 (step 5, second round), is now among the formula functions that take them. Both are covered in
 `test_formula_sample_vectors.py`, a formula node and a formula action each equal to the formula
 on each sample. The run now takes 5.3 s.
+
+**The long-term scenarios carry the error too** (2026-12-24). The modeller chose to give the
+scenario years of `vtt/keito/keito_lts_emissions` the same references, sector by sector, so a
+pathway is LTS × X − WEM × X and a long-term scenario comes out as LTS × X: the error a proportion
+of each scenario's level. The alternative, a pathway reading WEM's expectation, would have given
+every scenario WEM's error in Mt and needed a mechanism that does not exist. `keito_fin` in 2030 is
+now 20.6–42.4 Mt (90 %); the deterministic outputs are unchanged. The smaller spread of the total
+(independent sectors) is accepted: correlations could only be guessed.
+
+That made the run 21 s, because both scenario datasets use the `extend` transform, which ran per
+sample. Its implementation (`extend_last_historical_value_pl`) already fills each sample on its
+own through `sample_frames.forward_fill` and `fill_null`, so `extend` is now in `_VECTOR_KINDS`;
+`test_sample_vectors.py` runs the extension test for it as for `extend_future`, with whole-row
+and single-sample nulls, and checks that it takes the vectors. The run takes 1.0 s for N = 1000.
 
 

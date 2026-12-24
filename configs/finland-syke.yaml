@@ -3,7 +3,7 @@ default_language: fi
 supported_languages: [en]
 dataset_repo:
   url: https://github.com/kausaltech/dvctest.git
-  commit: 41a294b3157333fbd88338c5e10358ce6687e008
+  commit: dd3f0f78a8cd5c8adad8258728c43d9c813399e5
 name: Suomen energia- ja ilmastostrategia 2025
 name_en: Finnish energy and climate strategy 2025
 owner: Kausal Oy
