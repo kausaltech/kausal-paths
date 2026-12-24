@@ -1179,5 +1179,63 @@ leaves its id unchanged. On finland-syke, `keito_emissions_excl_lulucf` in `kais
 has 0 in 2030, 2040 and 2050.
 
 **Left for later in C.** A view in paths-ui (C4); uncertainties with sources beyond Table 4,
-above all the WEM projection itself, and the question of which dominate (C1, C5).
+above all the WEM projection itself, and the question of which dominate (C1, C5). The WEM
+projection is done in the second pass, below.
+
+#### C, second pass: the baseline's own uncertainty (2026-12-23)
+
+**Where the spread comes from.** The best evidence for the error of today's baseline is the
+error of earlier ones. Finland's biennial reports to the UNFCCC (2013, 2015, 2019) print their
+WM projection by sector, and Statistics Finland's inventory gives what happened. Measured ÷
+projected change since each report's base year, root mean square of its logarithm at 7–9 years
+ahead: energy excluding transport 0.47, industrial processes 0.22, transport 0.13, waste 0.12,
+agriculture 0.02. Every error went the same way (emissions fell faster than projected), and the
+EEA's *Projections in hindsight* (2015) shows the same for 2010. The analysis, its caveats and
+the decision are in paths-data (`models/finland`, `scripts/wem_hindsight.py`, finding F22,
+decision 16); this section records what the model needed.
+
+**The decision.** A lognormal factor with mean 1 per sector, so the deterministic run stays the
+published scenario and the past bias counts as spread rather than shift; the spread grows with
+the square root of the years ahead. The square root fits the record: one report's total errors at
+4, 9 and 14 years grow about that fast.
+
+**`VariableReference.exponent`.** A spread that grows over a series, with every year moving
+together, is one draw used with a different width in each year. A reference may now raise its
+variable to a power k before the factor is taken: X^k / E[X^k]. For a lognormal X with log-scale
+parameters mu and sigma, X^k is lognormal with log-scale sd k sigma, and E[X^k] =
+exp(k mu + k² sigma² / 2) is exact, so the factor keeps mean 1. Other distributions refuse an
+exponent: their powers have no closed-form expectation, and a non-positive draw has no power. An
+exponent of 1 is not stored, so no existing reference changes; 0 gives exactly 1. Cells with the
+same variable and different exponents share the draw (`cells.draw_cells` keys factors by both),
+which `test_uncertain_variables.py` checks.
+
+**finland-syke.** `vtt/keito/keito_wem_wam_sector_emissions` refers, in each scenario year of WEM
+and WAM, to the variable of its sector with k = sqrt((year − 2023) / 8): 2023 is the last
+inventory year the KEITO runs start from, 8 the mean horizon the spread was measured at. Five
+variables, independent of each other; technical sinks stay certain. N = 1000, 2030:
+
+| Scenario | Deterministic | 5 % | Median | 95 % |
+|---|---|---|---|---|
+| `baseline` (WEM) | 29.42 | 20.5 | 28.2 | 42.5 |
+| `kaisu_programme` | 29.19 | 20.3 | 27.9 | 42.0 |
+| a long-term scenario | 29.50 | 29.50 | 29.50 | 29.50 |
+
+The deterministic outputs are unchanged (all 1040), the sample means equal them, and the loop
+equals the vectorised run. `probabilityAtOrBelowGoal` for `kaisu_programme` in 2030 goes from 0
+to 0.56. The long-term scenarios come out certain: their sector pathway actions are the scenario
+minus WEM, read with the same draws, so the error cancels. That fits scenarios that state where
+each sector ends up; if they should carry the baseline's error too, a pathway would have to read
+WEM's expectation, which nothing offers yet. With the sectors independent, the total's log-scale
+sd in 2030 is 0.23, where the record gives 0.28 at that horizon; the past errors all went the same
+way. Both are left to the modeller (paths-data F23).
+
+**Two formula fixes it needed.** The pathway actions made a sampled run take 104 s for N = 1000
+(2.3 s before), because they ran per sample. `FormulaAction` had inherited `vectorised = False`
+from `ActionNode`, first among its bases, so its formula was never checked; it now decides from
+its formula as `FormulaNode` does (the disabled action's constant is the same in every sample, as
+in `GenericAction`). And `coalesce_df`, which `PathsExt.coalesce_df` already handles for vectors
+(step 5, second round), is now among the formula functions that take them. Both are covered in
+`test_formula_sample_vectors.py`, a formula node and a formula action each equal to the formula
+on each sample. The run now takes 5.3 s.
+
 

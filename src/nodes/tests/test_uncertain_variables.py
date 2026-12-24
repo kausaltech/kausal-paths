@@ -40,7 +40,7 @@ from nodes.models import InstanceConfig, NodeConfig, NodeInputPortBinding, Prefe
 from nodes.node import Node
 from nodes.node_cache import HashingState
 from nodes.tests.factories import InstanceConfigFactory, InstanceFactory
-from nodes.uncertainty.distributions import Discrete, LogNormalRange, Normal, Poisson
+from nodes.uncertainty.distributions import Discrete, LogNormal, LogNormalRange, Normal, Poisson
 from nodes.uncertainty.reference import run_samples
 from nodes.uncertainty.sample_frames import unstack_samples
 from nodes.uncertainty.sampling import SampleDesign
@@ -111,6 +111,47 @@ def test_a_factor_keeps_each_value_as_its_expectation_and_moves_all_cells_togeth
     assert first.mean() == pytest.approx(2.0, rel=1e-3)
     assert second.mean() == pytest.approx(5.0, rel=1e-3)
     assert np.allclose(second / first, 2.5)
+
+
+def test_an_exponent_widens_one_draw_on_the_log_scale_and_keeps_the_mean() -> None:
+    """X**k / E[X**k] of a lognormal X has mean 1 and log-scale sd k sigma, and is a monotone function of X."""
+    distribution = LogNormal(mean=1.0, sd=0.5)
+    error = UncertainVariableSpec(id='projection_error', distribution=distribution)
+    _, sigma = distribution.log_params()
+    design = SampleDesign(size=20000, seed=3)
+    base = factor_samples(error, design)
+    for exponent in (0.5, 1.5, 2.0):
+        factors = factor_samples(error, design, exponent)
+        assert factors.mean() == pytest.approx(1.0, abs=0.02 * exponent)
+        assert np.std(np.log(factors)) == pytest.approx(exponent * sigma, rel=0.01)
+        # The same draw: the order of the samples is kept.
+        assert (np.argsort(factors) == np.argsort(base)).all()
+    assert np.array_equal(factor_samples(error, design, 0.0), np.ones(design.size))
+    # An exponent of 1 is the plain factor, the draws divided by the expectation.
+    assert np.allclose(factor_samples(error, design, 1.0), base)
+
+
+def test_an_exponent_needs_a_lognormal() -> None:
+    variable = UncertainVariableSpec(id='range', distribution=Normal(mean=1, sd=0.1))
+    with pytest.raises(ValueError, match='lognormal'):
+        factor_samples(variable, DESIGN, 2.0)
+
+
+def test_cells_with_different_exponents_share_one_draw() -> None:
+    """Two years of one series: the later, with a larger exponent, spreads more, and the two move together."""
+    near = VariableReference(variable='fuel_factor', exponent=0.5)
+    far = VariableReference(variable='fuel_factor', exponent=2.0)
+    snapshot = _snapshot(_point(SECTOR.categories[0], 1.0, near), _point(SECTOR.categories[1], 1.0, far))
+    df = snapshot.to_sample_frame({SECTOR.id: SECTOR}, DESIGN, {FUEL.id: FUEL}).sort('sector')
+    first, second = (np.array(row) for row in df['factor'].to_list())
+    assert np.std(np.log(second)) == pytest.approx(4 * np.std(np.log(first)), rel=1e-9)
+    assert np.corrcoef(np.log(first), np.log(second))[0, 1] == pytest.approx(1.0)
+
+
+def test_an_exponent_of_one_is_not_stored() -> None:
+    plain = VariableReference(variable='fuel_factor').model_dump()
+    assert plain == {'kind': 'variable', 'variable': 'fuel_factor', 'role': 'factor'}
+    assert VariableReference(variable='fuel_factor', exponent=1.5).model_dump()['exponent'] == 1.5
 
 
 def test_a_reference_to_an_undeclared_variable_is_refused() -> None:

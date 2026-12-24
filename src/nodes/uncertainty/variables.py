@@ -28,6 +28,12 @@ required to be 1. A *value* role, where the variable's own draws are the cell's 
 unit on the variable and a write path that updates every referring data point's value when the
 variable changes; it is left for later, and `role` is a field so that adding it changes no stored
 reference.
+
+**Exponent.** A reference may raise the variable to a power first (`exponent`), and the result
+is again divided by its expectation. That is for a lognormal variable only: a power of a
+lognormal is a lognormal whose log-scale standard deviation is the exponent times the variable's.
+One draw then widens over a series, as a projection's error grows with the years ahead, and every
+year moves together. An exponent of 0 makes the factor exactly 1.
 """
 
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -35,11 +41,13 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+import numpy as np
+
 from kausal_common.i18n.pydantic import I18nBaseModel, I18nString
 
 from paths.identifiers import Identifier, UncertainVariableId
 
-from .distributions import Distribution
+from .distributions import Distribution, LogNormal, LogNormalRange
 from .sampling import UncertainVariable, sample
 
 if TYPE_CHECKING:
@@ -58,6 +66,8 @@ class VariableReference(BaseModel):
     kind: Literal['variable'] = 'variable'
     variable: Identifier
     role: VariableRole = 'factor'
+    exponent: float = Field(default=1.0, ge=0, exclude_if=lambda value: value == 1.0)
+    """The power the variable is raised to before it is used as a factor; other than 1 for a lognormal only."""
 
 
 type DataPointUncertainty = Annotated[Distribution | VariableReference, Field(discriminator='kind')]
@@ -104,7 +114,7 @@ def resolve(variables: dict[str, UncertainVariableSpec], reference: VariableRefe
     return variable
 
 
-def factor_samples(variable: UncertainVariableSpec, design: SampleDesign) -> Samples:
+def factor_samples(variable: UncertainVariableSpec, design: SampleDesign, exponent: float = 1.0) -> Samples:
     """
     Return the variable's draws divided by its expectation: the factor role's multiplier per sample.
 
@@ -114,8 +124,22 @@ def factor_samples(variable: UncertainVariableSpec, design: SampleDesign) -> Sam
     plants. A variable with a negative expectation is normalised the same way, and its factors are
     positive where its draws are negative. Only an expectation of zero cannot be normalised: no
     factor of it keeps a nonzero value as the expectation.
+
+    With an ``exponent`` other than 1 the draws are raised to it and divided by the expectation of
+    that power, exp(k mu + k**2 sigma**2 / 2) for a lognormal with log-scale parameters mu and sigma,
+    so the factor is a lognormal with mean 1 and log-scale standard deviation k sigma. Other distributions refuse it: a
+    power of them has no closed-form expectation, and of a non-positive draw no power at all.
     """
-    expectation = variable.distribution.expectation
+    distribution = variable.distribution
+    if exponent != 1.0:
+        if not isinstance(distribution, LogNormal | LogNormalRange):
+            raise ValueError(
+                f'Uncertain variable {variable.id} is used with exponent {exponent}, which needs a lognormal distribution'
+            )
+        mu, sigma = distribution.log_params()
+        draws = sample(variable.as_sampled(), design)
+        return np.exp(exponent * (np.log(draws) - mu) - (exponent * sigma) ** 2 / 2)
+    expectation = distribution.expectation
     if expectation == 0:
         raise ValueError(f'Uncertain variable {variable.id} is used as a factor, which needs a nonzero expectation')
     return sample(variable.as_sampled(), design) / expectation

@@ -41,7 +41,7 @@ def parameter_factors(context: Context, params: Sequence[NumberParameter], desig
     for param in params:
         assert param.uncertainty is not None
         variable = resolve(context.uncertain_variables, param.uncertainty, f'Parameter {param.global_id}')
-        factors[param.global_id] = factor_samples(variable, design)
+        factors[param.global_id] = factor_samples(variable, design, param.uncertainty.exponent)
     return factors
 
 

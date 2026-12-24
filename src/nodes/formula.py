@@ -132,7 +132,7 @@ class FormulaNode(Node):
     vectorised = True
     """Decided for each node from its formula, by `takes_sample_vectors`."""
 
-    _VECTOR_FUNCTIONS: ClassVar[frozenset[str]] = frozenset({'from_year', 'select_category', 'sum_dim'})
+    _VECTOR_FUNCTIONS: ClassVar[frozenset[str]] = frozenset({'coalesce_df', 'from_year', 'select_category', 'sum_dim'})
     """
     Formula functions shown to give the right result on sample vectors (`nodes.uncertainty.sample_frames`).
 

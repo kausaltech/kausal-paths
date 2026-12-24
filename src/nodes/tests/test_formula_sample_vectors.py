@@ -16,8 +16,9 @@ import pytest
 from kausal_common.i18n.pydantic import TranslatedString
 
 from common.polars import DataFrameMeta, PathsDataFrame, to_ppdf
+from nodes.actions.formula import FormulaAction
 from nodes.constants import FORECAST_COLUMN, VALUE_COLUMN, YEAR_COLUMN
-from nodes.defs.node_defs import FormulaConfig, NodeSpec
+from nodes.defs.node_defs import ActionConfig, FormulaConfig, NodeSpec
 from nodes.edges import Edge
 from nodes.formula import FormulaNode
 from nodes.node import Node
@@ -79,15 +80,21 @@ def _context(identifier: str) -> Context:
     return instance.context
 
 
-def _formula_node(context: Context, formula: str, inputs: dict[str, PathsDataFrame], unit: str) -> FormulaNode:
-    target = FormulaNode(
+def _formula_node(
+    context: Context, formula: str, inputs: dict[str, PathsDataFrame], unit: str, *, action: bool = False
+) -> FormulaNode:
+    node_class = FormulaAction if action else FormulaNode
+    target = node_class(
         id='target',
         context=context,
         name=TranslatedString('target', default_language='en'),
         unit=unit_registry.parse_units(unit),
         quantity='emissions',
     )
-    target._spec = NodeSpec(type_config=FormulaConfig(formula=formula))
+    if action:
+        target._spec = NodeSpec(type_config=ActionConfig(formula=formula, node_class='formula.FormulaAction'))
+    else:
+        target._spec = NodeSpec(type_config=FormulaConfig(formula=formula))
     for node_id, df in inputs.items():
         source = _FixedOutputNode(
             id=node_id,
@@ -102,6 +109,8 @@ def _formula_node(context: Context, formula: str, inputs: dict[str, PathsDataFra
         target.add_edge(edge)
         context.add_node(source)
     context.add_node(target)
+    if isinstance(target, FormulaAction):
+        target.finalize_init()  # gives it its enabled parameter, as the loader does
     return target
 
 
@@ -113,6 +122,7 @@ def _formula_node(context: Context, formula: str, inputs: dict[str, PathsDataFra
         ('-activity ** 2 / factor', True),
         ('select_category(activity, sector=housing)', True),
         ("select_category(activity, sector='housing')", True),
+        ('coalesce_df(activity, factor)', True),
         ('max(activity, factor)', False),
         ('activity > factor', False),
         ('zero_fill(activity)', False),
@@ -122,6 +132,9 @@ def test_a_formula_takes_sample_vectors_only_with_checked_operations(formula: st
     context = _context(f'vec-{abs(hash(formula))}')
     node = _formula_node(context, formula, {}, 't/a')
     assert node.takes_sample_vectors() is vectorised
+    # A formula action decides the same way, though ActionNode, first among its bases, is not vectorised.
+    action_context = _context(f'vec-action-{abs(hash(formula))}')
+    assert _formula_node(action_context, formula, {}, 't/a', action=True).takes_sample_vectors() is vectorised
 
 
 def _values(df: PathsDataFrame) -> dict[tuple[object, ...], float]:
@@ -129,16 +142,39 @@ def _values(df: PathsDataFrame) -> dict[tuple[object, ...], float]:
     return {tuple(row[k] for k in keys): row[VALUE_COLUMN] for row in df.drop_nulls(VALUE_COLUMN).iter_rows(named=True)}
 
 
-def test_a_formula_on_sample_vectors_equals_the_formula_on_each_sample() -> None:
+@pytest.mark.parametrize('action', [False, True], ids=['node', 'action'])
+@pytest.mark.parametrize(
+    ('formula', 'names'),
+    [
+        (
+            'sum_dim(activity * factor, building) - offset / 2 + (-offset) ** 2 / offset',
+            ('activity', 'factor', 'offset'),
+        ),
+        # Rows missing or null on one side are taken from the other, as a sector pathway reads a
+        # scenario with the baseline as its fallback.
+        (
+            (
+                "from_year(select_category(coalesce_df(offset, backup), sector='housing')"
+                " - select_category(offset, sector='services'), 2021)"
+            ),
+            ('offset', 'backup'),
+        ),
+    ],
+)
+def test_a_formula_on_sample_vectors_equals_the_formula_on_each_sample(
+    formula: str, names: tuple[str, ...], action: bool
+) -> None:
     rng = np.random.default_rng(7)
-    inputs = {
+    frames = {
         'activity': _vectors(['sector', 'building'], 'MWh/a', rng),
         'factor': _vectors(['building'], 't/MWh', rng),
         'offset': _vectors(['sector'], 't/a', rng),
+        'backup': _vectors(['sector'], 't/a', rng),
     }
-    formula = 'sum_dim(activity * factor, building) - offset / 2 + (-offset) ** 2 / offset'
-    context = _context('vec-formula')
-    node = _formula_node(context, formula, inputs, 't/a')
+    # Inputs a formula does not name are added to its result, so each gets only its own.
+    inputs = {name: frames[name] for name in names}
+    context = _context(f'vec-formula-{action}-{abs(hash(formula))}')
+    node = _formula_node(context, formula, inputs, 't/a', action=action)
     assert node.takes_sample_vectors()
     context.set_active_sample(AllSamples(design=DESIGN))
     with context.run():
@@ -147,9 +183,9 @@ def test_a_formula_on_sample_vectors_equals_the_formula_on_each_sample() -> None
     assert isinstance(vectors.schema[VALUE_COLUMN], pl.Array)
 
     for index in range(DESIGN.size):
-        alone = _context(f'vec-formula-{index}')
+        alone = _context(f'vec-formula-{action}-{abs(hash(formula))}-{index}')
         sample_inputs = {name: slice_samples(df, index) for name, df in inputs.items()}
-        sample_node = _formula_node(alone, formula, sample_inputs, 't/a')
+        sample_node = _formula_node(alone, formula, sample_inputs, 't/a', action=action)
         with alone.run():
             expected = _values(sample_node.compute())
         got = _values(slice_samples(vectors, index))

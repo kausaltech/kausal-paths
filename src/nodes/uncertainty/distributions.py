@@ -86,7 +86,7 @@ class BaseDistribution(BaseModel, ABC):
         return float(self.ppf(np.array([0.5]))[0])
 
 
-class _Range(BaseDistribution):
+class _Range(BaseDistribution, ABC):
     """The central range that holds ``level`` of the distribution."""
 
     low: float
@@ -151,12 +151,13 @@ class LogNormal(BaseDistribution):
     mean: PositiveFloat
     sd: PositiveFloat
 
-    def _log_params(self) -> tuple[float, float]:
+    def log_params(self) -> tuple[float, float]:
+        """Return the mean and standard deviation of the logarithm of the variable: the normal it is exp of."""
         sigma = math.sqrt(math.log(1 + self.sd**2 / self.mean**2))
         return math.log(self.mean) - sigma**2 / 2, sigma
 
     def ppf(self, u: Samples) -> Samples:
-        mu, sigma = self._log_params()
+        mu, sigma = self.log_params()
         return np.exp(mu + sigma * _norm_ppf(u))
 
     @property
@@ -176,18 +177,19 @@ class LogNormalRange(_Range):
     low: PositiveFloat
     high: PositiveFloat
 
-    def _log_params(self) -> tuple[float, float]:
+    def log_params(self) -> tuple[float, float]:
+        """Return the mean and standard deviation of the logarithm of the variable: the normal it is exp of."""
         mu = (math.log(self.low) + math.log(self.high)) / 2
         sigma = (math.log(self.high) - math.log(self.low)) / 2 / _z(self.level)
         return mu, sigma
 
     def ppf(self, u: Samples) -> Samples:
-        mu, sigma = self._log_params()
+        mu, sigma = self.log_params()
         return np.exp(mu + sigma * _norm_ppf(u))
 
     @property
     def expectation(self) -> float:
-        mu, sigma = self._log_params()
+        mu, sigma = self.log_params()
         return math.exp(mu + sigma**2 / 2)
 
 

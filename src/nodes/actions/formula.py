@@ -36,6 +36,14 @@ class FormulaAction(ActionNode, FormulaNode):
     no_effect_value = 0.0
     allowed_parameters = [*ActionNode.allowed_parameters, *FormulaNode.allowed_parameters]
 
+    vectorised = True
+    """
+    Decided from the formula, as for `FormulaNode` (`takes_sample_vectors`).
+
+    Without it the flag of `ActionNode`, first among the bases, is False. A hook target's base value
+    is read as any input, and a disabled action's constant is the same in every sample.
+    """
+
     def _formula_names(self) -> set[str]:
         formula = self.formula
         if not formula:

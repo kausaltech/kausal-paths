@@ -57,16 +57,18 @@ def draw_cells[K: Hashable](
         ),
         design,
     )
-    factors: dict[str, Samples] = {}
+    factors: dict[tuple[str, float], Samples] = {}
     draws: dict[K, CellDraw] = {}
     for key, cell in cells.items():
         reference = cell.uncertainty
         if not isinstance(reference, VariableReference):
             draws[key] = CellDraw(is_factor=False, samples=own[cell.variable_id])
             continue
-        if reference.variable not in factors:
-            factors[reference.variable] = factor_samples(resolve(dict(variables), reference, where(key)), design)
-        draws[key] = CellDraw(is_factor=True, samples=factors[reference.variable])
+        factor_key = (reference.variable, reference.exponent)
+        if factor_key not in factors:
+            variable = resolve(dict(variables), reference, where(key))
+            factors[factor_key] = factor_samples(variable, design, reference.exponent)
+        draws[key] = CellDraw(is_factor=True, samples=factors[factor_key])
     return draws
 
 
