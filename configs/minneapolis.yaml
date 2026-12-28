@@ -45,6 +45,8 @@ dimensions:
     label: Cordia District Energy
   - id: electric_passenger_cars
     label: Electric Passenger Cars
+  - id: mode_shift
+    label: Mode Shift
   - id: renewable_electricity_2030
     label: Renewable Electricity 2030
   - id: wastewater_treatment_reduction
@@ -397,6 +399,56 @@ nodes:
     - column: energy_carrier
     - column: ghg
 
+- id: private_vehicle_trip_share
+  name: Private Vehicle Trip Share
+  type: simple.AdditiveNode
+  quantity: fraction
+  unit: '%'
+  input_dimensions: []
+  output_dimensions: []
+  input_datasets:
+  - id: minneapolis/actions
+    column: fraction
+    max_year: 2024
+    filters:
+    - column: action
+      value: mode_shift
+    - column: energy_carrier
+    - column: sector
+    - column: ghg
+    - column: vehicle_type
+
+- id: private_vehicle_mileage_trip_ratios
+  name: Private Vehicle Mileage to Trip Ratios
+  type: simple.AdditiveNode
+  quantity: ratio
+  unit: dimensionless
+  input_dimensions: [vehicle_type]
+  output_dimensions: [vehicle_type]
+  input_datasets:
+  - id: minneapolis/actions
+    column: ratio
+    filters:
+    - column: action
+      value: mode_shift
+    - column: energy_carrier
+    - column: sector
+    - column: ghg
+
+- id: private_vehicle_mileage_reduction
+  name: Private Vehicle Mileage Reduction
+  type: simple.MultiplicativeNode
+  quantity: fraction
+  unit: '%'
+  input_dimensions: [vehicle_type]
+  output_dimensions: [vehicle_type]
+  input_nodes:
+  - id: private_vehicle_trip_share
+    tags: [non_additive, ratio_to_max_hist_year, complement, extend_to_history]
+    to_dimensions: []
+  - id: private_vehicle_mileage_trip_ratios
+    tags: [non_additive, extend_to_history]
+
 - id: onroad_vehicle_mileage
   name: On-Road Vehicle Mileage
   type: simple.MultiplicativeNode
@@ -410,6 +462,10 @@ nodes:
     to_dimensions: []
   - id: onroad_vehicle_mix
     tags: [non_additive]
+  - id: private_vehicle_mileage_reduction
+    tags: [non_additive, complement]
+    to_dimensions:
+    - id: vehicle_type
 
 - id: onroad_vehicle_fuel_consumption
   name: On-Road Vehicle Fuel Consumption
@@ -783,6 +839,39 @@ actions:
     - column: ghg
   output_nodes:
   - id: onroad_vehicle_mix
+
+- id: mode_shift
+  name: 3 of 5 trips are taken by walking, biking or transit by 2030
+  type: linear.DatasetReduceAction
+  group: onroad_transportation
+  quantity: fraction
+  unit: '%'
+  input_dimensions: []
+  output_dimensions: []
+  input_datasets:
+  - id: minneapolis/actions
+    column: fraction
+    tags: [historical]
+    max_year: 2024
+    filters:
+    - column: action
+      value: mode_shift
+    - column: energy_carrier
+    - column: sector
+    - column: ghg
+    - column: vehicle_type
+  - id: minneapolis/actions
+    column: fraction
+    tags: [goal]
+    filters:
+    - column: action
+      value: mode_shift
+    - column: energy_carrier
+    - column: sector
+    - column: ghg
+    - column: vehicle_type
+  output_nodes:
+  - id: private_vehicle_trip_share
 
 # ----- Wastewater
 - id: wastewater_treatment_reduction
