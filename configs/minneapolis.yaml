@@ -39,6 +39,8 @@ dimensions:
   categories:
   - id: carbon_free_electricity_2040
     label: Carbon-Free Electricity 2040
+  - id: city_operations
+    label: City Operations
   - id: commercial_industrial_buildings
     label: Commercial & Industrial Buildings
   - id: cordia_district_energy
@@ -591,11 +593,13 @@ nodes:
              {'year': 2040, 'value': 36324},
              {'year': 2045, 'value': 18162},
              {'year': 2050, 'value': 0}]
-  type: simple.AdditiveNode
+  type: formula.FormulaNode
   quantity: emissions
   unit: t_co2e/a
   input_dimensions: [vehicle_type, energy_carrier, ghg]
   output_dimensions: [vehicle_type, energy_carrier, ghg]
+  params:
+    formula: onroad_fuel_emissions + onroad_electricity_emissions + (city_operations * onroad_fuel_emissions / sum_dim(onroad_fuel_emissions))
   input_nodes:
   - id: onroad_fuel_emissions
   - id: onroad_electricity_emissions
@@ -872,6 +876,41 @@ actions:
     - column: vehicle_type
   output_nodes:
   - id: private_vehicle_trip_share
+
+- id: city_operations
+  name: City operations decarbonized by 2040
+  type: simple.AdditiveAction
+  group: onroad_transportation
+  quantity: emissions
+  unit: t_co2e/a
+  input_dimensions: [sector, energy_carrier, ghg]
+  output_dimensions: [sector, energy_carrier, ghg]
+  params:
+    allow_null_categories: true
+  input_datasets:
+  - id: minneapolis/actions
+    column: emissions
+    forecast_from: 2025
+    filters:
+    - column: action
+      value: city_operations
+    - column: vehicle_type
+  output_nodes:
+  - id: fossil_gas_combustion_emissions
+    tags: [additive]
+    from_dimensions:
+    - id: sector
+      categories: [commercial]
+  - id: onroad_transportation_emissions
+    from_dimensions:
+    - id: sector
+      categories: [onroad_transportation]
+      flatten: true
+    - id: energy_carrier
+      flatten: true
+    - id: ghg
+      flatten: true
+    to_dimensions: []
 
 # ----- Wastewater
 - id: wastewater_treatment_reduction
