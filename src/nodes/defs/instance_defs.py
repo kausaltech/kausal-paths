@@ -27,6 +27,7 @@ from paths.identifiers import ActionGroupId, ActionGroupIdentifier, InstanceId
 from nodes.constants import KNOWN_QUANTITIES
 from nodes.defs.shape_defs import ShapeSpec
 from nodes.scenario import Scenario, ScenarioOverride, validate_scenarios
+from nodes.uncertainty.variables import UncertainVariableSpec
 from nodes.units import Unit
 from pages.config import OutcomePage
 from params.discover import AnyParameter
@@ -287,7 +288,9 @@ class InstanceModelSpec(I18nBaseModel):
     """The figures stored on a submission of this model; see `nodes.defs.indicator_defs`."""
     theme_identifier: str | None = None
     sample_size: int = 0
-    """Sample only every Nth year in computations (0 = no sampling)."""
+    """The number of samples in a Monte Carlo run of this model (0 = no Monte Carlo); see `Context.sample_design`."""
+    uncertain_variables: list[UncertainVariableSpec] = Field(default_factory=list)
+    """Uncertain quantities that data points and parameters share; see `nodes.uncertainty.variables`."""
     # Raw dimension configs — will be properly modeled later
     dimensions: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -316,6 +319,16 @@ class InstanceModelSpec(I18nBaseModel):
             raise ValueError('More than one override for the same template scenario')
         return self
 
+    @model_validator(mode='after')
+    def _validate_uncertain_variables(self) -> Self:
+        ids = [variable.id for variable in self.uncertain_variables]
+        duplicates = sorted({identifier for identifier in ids if ids.count(identifier) > 1})
+        if duplicates:
+            raise ValueError(f'Uncertain variables declared more than once: {", ".join(duplicates)}')
+        # References are checked where the whole model is known (the parser, the context): a
+        # template member's own spec may refer to the template's variables.
+        return self
+
     _is_composed: bool = PrivateAttr(default=False)
 
     @property
@@ -328,7 +341,7 @@ class InstanceModelSpec(I18nBaseModel):
         data = handler(self)
         # An absent layout must not change the content hash of an older pinned template. Likewise
         # for the other fields that templates published before them do not carry.
-        for field in ('data_entry', 'shapes', 'submission_indicators', 'scenario_overrides'):
+        for field in ('data_entry', 'shapes', 'submission_indicators', 'scenario_overrides', 'uncertain_variables'):
             if not getattr(self, field):
                 data.pop(field, None)
         if self._is_composed:

@@ -11,6 +11,9 @@ if TYPE_CHECKING:
     from common import polars as ppl
     from datasets.snapshot import CellLabels, DatasetSnapshot, QualityLevelRef
     from nodes.defs.graph import DimensionMeta
+    from nodes.uncertainty.distributions import Distribution
+    from nodes.uncertainty.sampling import SampleDesign
+    from nodes.uncertainty.variables import UncertainVariableSpec
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,9 @@ class DatasetPayloadStore(ABC):
         self._contents: dict[tuple[bool, int], dict[str, Any]] | None = None
         self._snapshots: dict[tuple[bool, int], DatasetSnapshot] = {}
         self._dataframes: dict[tuple[bool, int], ppl.PathsDataFrame] = {}
+        self._sample_frames: dict[
+            tuple[tuple[bool, int], SampleDesign, tuple[tuple[str, str, Distribution], ...]], ppl.PathsDataFrame
+        ] = {}
 
     @abstractmethod
     def _load_contents(self) -> dict[tuple[bool, int], dict[str, Any]]:
@@ -79,6 +85,23 @@ class DatasetPayloadStore(ABC):
 
     def get_cell_grades(self, ref: DatasetPayloadRef) -> dict[CellLabels, QualityLevelRef]:
         return self.get_snapshot(ref).cell_grades(self.dimensions)
+
+    def get_uncertain_columns(self, ref: DatasetPayloadRef) -> frozenset[str]:
+        return frozenset(
+            metric.identifier or str(metric.id) for metric in self.get_snapshot(ref).meta.metrics if metric.uncertain
+        )
+
+    def get_sample_frame(
+        self, ref: DatasetPayloadRef, design: SampleDesign, variables: Mapping[str, UncertainVariableSpec]
+    ) -> ppl.PathsDataFrame:
+        """Return `DatasetSnapshot.to_sample_frame` for the payload, drawn once per design and set of shared variables."""
+        shared = tuple(sorted((v.id, v.sample_id, v.distribution) for v in variables.values()))
+        key = (self._key(ref), design, shared)
+        cached = self._sample_frames.get(key)
+        if cached is None:
+            cached = self.get_snapshot(ref).to_sample_frame(self.dimensions, design, variables)
+            self._sample_frames[key] = cached
+        return cached
 
 
 class CurrentDatasetPayloadStore(DatasetPayloadStore):

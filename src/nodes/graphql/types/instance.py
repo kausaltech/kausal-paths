@@ -104,6 +104,7 @@ from .problems import (
     NodeValueValidationViolationType,
 )
 from .spec import InstanceSpecType, YearsDefType
+from .uncertainty import MonteCarloType
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
@@ -1295,6 +1296,11 @@ class InstanceType:
     @sb.field
     def features(self) -> InstanceFeaturesType:
         return cast('InstanceFeaturesType', self.spec.features)
+
+    @sb.field(description='Monte Carlo settings, or null when the instance has no Monte Carlo (its sample size is 0).')
+    def monte_carlo(self) -> MonteCarloType | None:
+        size = self.spec.sample_size
+        return MonteCarloType(sample_size=size) if size > 0 else None
 
     @sb.field(
         graphql_type=InstanceModelType,

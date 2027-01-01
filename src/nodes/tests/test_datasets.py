@@ -51,6 +51,7 @@ def _hash_context(
             dimensions={},
             get_parameter=get_parameter,
             instance=instance,
+            active_sample=None,
         ),
     )
 
@@ -182,7 +183,7 @@ def test_source_overlay_runs_before_temporal_fill(monkeypatch: pytest.MonkeyPatc
 def test_db_dataset_hash_includes_the_shared_binding_pipeline() -> None:
     db_dataset = cast(
         'DBDatasetModel',
-        SimpleNamespace(pk=1, last_modified_at=datetime(2026, 1, 1, tzinfo=UTC)),
+        SimpleNamespace(pk=1, last_modified_at=datetime(2026, 1, 1, tzinfo=UTC), schema=None),
     )
     first = DBDataset(
         id='dataset',
@@ -203,7 +204,7 @@ def test_db_dataset_hash_includes_the_shared_binding_pipeline() -> None:
 def test_db_dataset_reuses_deserialized_dataframe_within_context(monkeypatch: pytest.MonkeyPatch) -> None:
     from common.qualifiers import BUILTIN_QUALIFIERS
 
-    context = cast('Context', SimpleNamespace(db_dataset_dfs={}, qualifiers=BUILTIN_QUALIFIERS))
+    context = cast('Context', SimpleNamespace(db_dataset_dfs={}, qualifiers=BUILTIN_QUALIFIERS, active_sample=None))
     db_dataset = cast('DBDatasetModel', SimpleNamespace(pk=1))
     raw_df = ppl.to_ppdf(pl.DataFrame({'Year': [2020], 'Value': [1.0]}))
     calls = 0
@@ -247,7 +248,7 @@ def test_db_dataset_refilters_when_a_filter_parameter_changes(monkeypatch: pytes
     from common.qualifiers import BUILTIN_QUALIFIERS
 
     values = {'value_set': 'target'}
-    context = cast('Context', SimpleNamespace(db_dataset_dfs={}, qualifiers=BUILTIN_QUALIFIERS))
+    context = cast('Context', SimpleNamespace(db_dataset_dfs={}, qualifiers=BUILTIN_QUALIFIERS, active_sample=None))
     context.get_parameter = _hash_context(parameter_values=values).get_parameter  # type: ignore[method-assign]
     raw_df = ppl.to_ppdf(pl.DataFrame({'Year': [2020, 2020], 'set': ['target', 'action'], 'Value': [1.0, 2.0]}))
     filter_calls = 0

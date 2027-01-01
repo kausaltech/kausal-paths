@@ -13,7 +13,7 @@ import polars as pl
 from kausal_common.i18n.pydantic import gettext_lazy as _
 
 from common import polars as ppl
-from nodes.calc import with_impact_qualifiers
+from nodes.calc import with_impact_columns
 from nodes.constants import (
     FORECAST_COLUMN,
     IMPACT_COLUMN,
@@ -30,6 +30,7 @@ from nodes.defs.action_def import ImpactGraphType, ImpactOverviewSpec
 from nodes.exceptions import NodeError
 from nodes.metric import DimensionalMetric
 from nodes.node import Node
+from nodes.uncertainty.sample_frames import fill_null
 from nodes.units import Quantity, unit_registry
 from params import BoolParameter, NumberParameter
 
@@ -262,7 +263,7 @@ class ActionNode(Node):
         delta = df.select([
             pl.col(YEAR_COLUMN).alias('_source_year'),
             *dims,
-            *[(pl.col(m) - pl.col(f'{m}:off')).alias(f'{m}:delta') for m in metrics],
+            *[ppl.keep_null_rows_of(df, pl.col(m) - pl.col(f'{m}:off'), [m, f'{m}:off']).alias(f'{m}:delta') for m in metrics],
         ])
         is_forecast_year = pl.col(YEAR_COLUMN) > last_hist
         source_year = pl.max_horizontal(pl.col(YEAR_COLUMN) - delay, pl.lit(last_hist))
@@ -271,12 +272,20 @@ class ActionNode(Node):
         )
         df = df.join(delta, on=['_source_year', *dims], how='left', nulls_equal=True)
         df = df.with_columns([
-            pl.when(is_forecast_year).then(pl.col(f'{m}:off') + pl.col(f'{m}:delta').fill_null(0.0)).otherwise(pl.col(m)).alias(m)
+            pl
+            .when(is_forecast_year)
+            .then(
+                ppl.keep_null_rows_of(
+                    df, pl.col(f'{m}:off') + fill_null(df, f'{m}:delta', 0.0), [f'{m}:off'], vector_columns=[f'{m}:delta']
+                )
+            )
+            .otherwise(pl.col(m))
+            .alias(m)
             for m in metrics
         ])
         return ppl.to_ppdf(df.select(edf.columns), meta=meta)
 
-    def compute_impact(self, target_node: Node, force_from_baseline: bool | None = None) -> ppl.PathsDataFrame:  # noqa: PLR0915
+    def compute_impact(self, target_node: Node, force_from_baseline: bool | None = None) -> ppl.PathsDataFrame:
         if force_from_baseline is not None:
             from_baseline = force_from_baseline
         else:
@@ -319,27 +328,7 @@ class ActionNode(Node):
                 raise NodeError(self, 'Output of %s did not contain the %s metric column' % (target_node.id, m))
             renames[m] = '%s:WithoutAction' % m
         ddf = ddf.rename(renames)
-        df = edf.paths.join_over_index(ddf)
-
-        value_vars = []
-        impact_cols = []
-        impact_units = {}
-        for m in mcols:
-            wc = pl.col(m)
-            woc = pl.col('%s:WithoutAction' % m)
-            # If the values are very close to each other, make them match.
-            tol = 1e-6
-            woc = pl.when((wc - woc).abs() < (tol * woc).abs()).then(wc).otherwise(woc)
-            ic_name = '%s:Impact' % m
-            ic = (wc - woc).alias(ic_name)
-            impact_cols.append(ic)
-            value_vars += [m, '%s:WithoutAction' % m, ic_name]
-            impact_units[ic_name] = df.get_unit(m)
-
-        df = df.with_columns(impact_cols)
-        for col, unit in impact_units.items():
-            df = df.set_unit(col, unit)
-        df = with_impact_qualifiers(df, mcols, '%s:WithoutAction')
+        df = with_impact_columns(edf.paths.join_over_index(ddf), mcols, '%s:WithoutAction')
         common_cols = [YEAR_COLUMN, *df.dim_ids, FORECAST_COLUMN]
         edf = df.select([*common_cols, pl.lit(SCENARIO_ACTION_GROUP).alias(IMPACT_COLUMN), *mcols])
         ddf = df.select(

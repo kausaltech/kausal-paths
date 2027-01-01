@@ -24,7 +24,9 @@ from kausal_common.datasets.models import Dataset, Dataset as DatasetModel, Data
 from kausal_common.i18n.pydantic import TranslatedString, get_modeltrans_attrs_from_str, set_i18n_context
 
 from datasets.catalogue import dataset_meta_from_model
+from datasets.defs import UNCERTAIN_SPEC_KEY
 from datasets.materialization import refresh_dataset_materialization
+from datasets.models import DataPointDistribution
 from datasets.placeholders import sync_dataset_placeholders_from_snapshot
 from datasets.schema_labels import LABELS_DECLARED_SPEC_KEY, default_language, set_metric_label, set_schema_name
 from datasets.shape_domain import SHAPE_SPEC_KEY
@@ -529,10 +531,37 @@ def _sync_dataset_metadata_from_snapshot(ic: InstanceConfig, snapshot: InstanceS
             if metric_meta.label is not None:
                 set_metric_label(metric, _declared_labels(metric_meta.label, f"datasets entry '{ds_id}' metric '{metric.name}'"))
             dataset_changed |= _apply_declared_metric_rules(metric, [item.rule for item in metric_meta.validation_rules])
+            _apply_declared_metric_uncertainty(metric, declared=metric_meta.uncertain, where=f"datasets entry '{ds_id}'")
         if dataset_changed and not dataset.is_external_placeholder:
             # Rules ride in the materialized snapshot and their violations are
             # persisted there; re-evaluate under the new rule set.
             refresh_dataset_materialization(dataset, touch=False)
+
+
+def _apply_declared_metric_uncertainty(metric: DatasetMetric, *, declared: bool, where: str) -> None:
+    """
+    Store whether the module declares the metric uncertain.
+
+    The module is authoritative for the metrics it declares, as for their rules. Withdrawing
+    the declaration is refused while data points still carry distributions: it would leave
+    distributions on a metric that may not have them, or, if they were deleted, turn
+    uncertain values into certain ones without anyone deciding so.
+    """
+    spec = dict(metric.spec or {})
+    if bool(spec.get(UNCERTAIN_SPEC_KEY, False)) == declared:
+        return
+    if declared:
+        spec[UNCERTAIN_SPEC_KEY] = True
+    else:
+        if DataPointDistribution.objects.filter(data_point__metric=metric).exists():
+            raise ValueError(
+                f"{where} no longer declares metric '{metric.name}' uncertain, but some of its data points have "
+                'distributions; remove them first or keep the declaration'
+            )
+        spec.pop(UNCERTAIN_SPEC_KEY)
+    # A queryset update, not save(): the metric is a ClusterableModel child, whose save() can revert fields.
+    DatasetMetric.objects.filter(pk=metric.pk).update(spec=spec)
+    metric.spec = spec
 
 
 def _apply_declared_metric_rules(metric: DatasetMetric, declared: list[ValidationRule]) -> bool:

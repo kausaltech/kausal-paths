@@ -18,7 +18,7 @@ from paths.context import PathsObjectCache
 
 from frameworks.tests.factories import FrameworkFactory
 from nodes.defs.binding_def import DatasetBindingDef, EdgeBindingDef, NodePortRef
-from nodes.defs.graph import DatasetMeta
+from nodes.defs.graph import DatasetMeta, DatasetMetricMeta
 from nodes.defs.instance_defs import InstanceMetadata, InstanceModelSpec
 from nodes.defs.node_defs import NodeSpec
 from nodes.defs.port_def import InputPort, InputPortDeclaration, InputPortDef, OutputPortDef
@@ -494,3 +494,54 @@ def test_graph_cache_key_changes_when_instance_becomes_template() -> None:
     refreshed = type(config).objects.get(pk=config.pk)
     after = resolve_instance_source(refreshed, PreferredInstanceSource.DRAFT)
     assert before.cache_key != after.cache_key
+
+
+def test_uncertain_nodes_follow_declared_metrics_downstream() -> None:
+    def node(identifier: str) -> NodeMeta:
+        return NodeMeta(
+            id=uuid4(),
+            identifier=identifier,
+            node_class_path='nodes.simple.AdditiveNode',
+            spec=NodeSpec(
+                input_ports=[InputPortDef(id=uuid4())],
+                output_ports=[OutputPortDef(id=uuid4(), unit=unit_registry.parse_units('t/a'))],
+            ),
+        )
+
+    def edge(source: NodeMeta, target: NodeMeta) -> EdgeBindingDef:
+        return EdgeBindingDef(
+            id=uuid4(),
+            port_ref=NodePortRef(node_uuid=target.id, node_id=str(target.identifier), port_id=target.spec.input_ports[0].id),
+            from_ref=NodePortRef(node_uuid=source.id, node_id=str(source.identifier), port_id=source.spec.output_ports[0].id),
+        )
+
+    def reads(target: NodeMeta, dataset: DatasetMeta, metric: DatasetMetricMeta) -> DatasetBindingDef:
+        return DatasetBindingDef(
+            id=uuid4(),
+            port_ref=NodePortRef(node_uuid=target.id, node_id=str(target.identifier), port_id=target.spec.input_ports[0].id),
+            dataset_uuid=dataset.id,
+            metric_uuid=metric.id,
+        )
+
+    certain = DatasetMetricMeta(id=uuid4(), identifier='certain')
+    uncertain = DatasetMetricMeta(id=uuid4(), identifier='uncertain', uncertain=True)
+    dataset = DatasetMeta(id=uuid4(), schema_id=uuid4(), metrics=(certain, uncertain))
+    # factor -> emissions -> total <- activity; side reads only the certain metric.
+    factor, activity, emissions, total, side = (node(name) for name in ('factor', 'activity', 'emissions', 'total', 'side'))
+    graph = InstanceGraph(
+        instance_id=uuid4(),
+        metadata=InstanceMetadata(),
+        spec=InstanceModelSpec(),
+        nodes=(factor, activity, emissions, total, side),
+        datasets=(dataset,),
+        bindings=(
+            reads(factor, dataset, uncertain),
+            reads(activity, dataset, certain),
+            reads(side, dataset, certain),
+            edge(factor, emissions),
+            edge(emissions, total),
+            edge(activity, total),
+        ),
+    )
+
+    assert graph.uncertain_node_ids == {factor.id, emissions.id, total.id}

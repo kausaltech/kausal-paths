@@ -469,8 +469,8 @@ def make_empty_instance_spec() -> InstanceModelSpec:
     return InstanceModelSpec()
 
 
-YAML_SPEC_VERSION = 6
-"""Version of the lightweight YAML-to-InstanceModelSpec materialization."""
+YAML_SPEC_VERSION = 7
+"""Version of the lightweight YAML-to-InstanceModelSpec materialization (7: `sample_size`)."""
 
 
 def make_minimal_instance_spec(
@@ -505,6 +505,7 @@ def make_minimal_instance_spec(
             features=features,
             action_groups=action_groups,
             theme_identifier=instance.get('theme_identifier'),
+            sample_size=instance.get('sample_size', 0),
         )
 
     context = instance.context
@@ -522,6 +523,7 @@ def make_minimal_instance_spec(
         features=features,
         action_groups=[group.model_copy() for group in instance.action_groups],
         theme_identifier=instance.theme_identifier,
+        sample_size=context.sample_size,
     )
 
 

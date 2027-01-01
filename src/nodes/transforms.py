@@ -51,6 +51,7 @@ from nodes.defs.transform_def import (
     SetForecastFromOp,
     TagOperationOp,
 )
+from nodes.uncertainty import sample_frames
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -193,7 +194,61 @@ def apply_port_transformations(
     return df
 
 
-def apply_operation(  # noqa: C901, PLR0911, PLR0912
+_VECTOR_KINDS: frozenset[str] = frozenset({
+    'assign_dimension',
+    'drop_nulls',
+    'ensure_unit',
+    # `extend_last_historical_value_pl` fills each sample on its own (`sample_frames.forward_fill`).
+    'extend',
+    'filter_column',
+    'filter_dimension',
+    'filter_temporal',
+    'index_temporal',
+    'interpolate',
+    'remap_legacy_years',
+    'rename_column',
+    'rename_item',
+    'select_metric',
+    'set_forecast_from',
+    # A frame operation is applied to each sample on its own where it needs to be (`PathsExt.get_operation`).
+    'tag_operation',
+})
+"""
+Transformations shown to give the right result on sample vectors (`nodes.uncertainty.sample_frames`).
+
+Any other transformation is applied to each sample on its own when the frame holds sample vectors.
+"""
+
+_WHOLE_ROW_VECTOR_KINDS: frozenset[str] = frozenset({'extend_future'})
+"""
+Transformations that give the right result on sample vectors unless a vector is null in only some samples.
+
+They decide by whether a value is null, which for a vector means null in every sample, so they
+are applied to each sample on its own when a vector is null in some samples only.
+"""
+
+
+def _takes_vectors(df: ppl.PathsDataFrame, kind: str, columns: Sequence[str]) -> bool:
+    if kind in _VECTOR_KINDS:
+        return True
+    if kind in _WHOLE_ROW_VECTOR_KINDS:
+        return not any(sample_frames.has_null_samples(df, column) for column in columns)
+    return False
+
+
+def apply_operation(
+    df: ppl.PathsDataFrame,
+    op: PortTransformOp,
+    env: PipelineEnv,
+) -> ppl.PathsDataFrame:
+    """Apply one transformation; to each sample on its own if it has not been shown to handle sample vectors."""
+    columns = sample_frames.sample_columns(df)
+    if columns and not _takes_vectors(df, op.kind, columns):
+        return sample_frames.map_samples(df, lambda sample: _apply_operation(sample, op, env))
+    return _apply_operation(df, op, env)
+
+
+def _apply_operation(  # noqa: C901, PLR0911, PLR0912
     df: ppl.PathsDataFrame,
     op: PortTransformOp,
     env: PipelineEnv,
@@ -265,7 +320,12 @@ def interpolate_years(df: ppl.PathsDataFrame, env: PipelineEnv) -> ppl.PathsData
     meta = df.get_meta()
     zdf = years_df.join(df, on=YEAR_COLUMN, how='left').sort(YEAR_COLUMN)
     df = ppl.to_ppdf(zdf, meta=meta)
-    cols = [pl.col(col).interpolate() for col in df.metric_cols]
+    cols = [
+        pl.lit(sample_frames.interpolate_samples(df, col)).alias(col)
+        if isinstance(df.schema[col], pl.Array)
+        else pl.col(col).interpolate()
+        for col in df.metric_cols
+    ]
     if FORECAST_COLUMN in df.columns:
         cols.append(pl.col(FORECAST_COLUMN).fill_null(strategy='forward'))
     return df.with_columns(cols).paths.to_narrow()
@@ -502,6 +562,21 @@ def _is_bound_to_dataset_node(env: PipelineEnv) -> bool:
 # --- Dimension and column transformations ----------------------------------------
 
 
+def _sum_without_nans(df: ppl.PathsDataFrame, dim: str) -> ppl.PathsDataFrame:
+    """
+    Sum over ``dim`` after dropping the rows whose value is NaN.
+
+    A sample vector with NaN in some samples only is dropped from those samples alone, which
+    can remove a group from one sample and not another, so such a frame is summed sample by
+    sample. Without NaN, sample vectors are summed at once.
+    """
+    if not isinstance(df.schema[VALUE_COLUMN], pl.Array):
+        return df.filter(~pl.col(VALUE_COLUMN).is_nan()).paths.sum_over_dims(dim)
+    if sample_frames.has_nan(df, VALUE_COLUMN):
+        return sample_frames.map_samples(df, lambda sample: _sum_without_nans(sample, dim))
+    return df.paths.sum_over_dims(dim)
+
+
 def _filter_column(df: ppl.PathsDataFrame, op: FilterColumnOp, env: PipelineEnv) -> ppl.PathsDataFrame:
     col = op.column
     mask = _filter_column_mask(op, env)
@@ -518,9 +593,7 @@ def _filter_column(df: ppl.PathsDataFrame, op: FilterColumnOp, env: PipelineEnv)
         df = matched
 
     if op.flatten:
-        if VALUE_COLUMN in df.columns:
-            df = df.filter(~pl.col(VALUE_COLUMN).is_nan())
-        df = df.paths.sum_over_dims(col)
+        df = _sum_without_nans(df, col) if VALUE_COLUMN in df.columns else df.paths.sum_over_dims(col)
     elif op.drop_col:
         df = df.drop(col)
     return df
@@ -583,8 +656,9 @@ def _filter_dimension(df: ppl.PathsDataFrame, op: FilterDimensionOp, env: Pipeli
         # Edge pipelines sum as-is for parity with the legacy edge runtime;
         # dataset pipelines prune NaN values first.
         if env.node is None and VALUE_COLUMN in df.columns:
-            df = df.filter(~pl.col(VALUE_COLUMN).is_nan())
-        df = df.paths.sum_over_dims(dim_id)
+            df = _sum_without_nans(df, dim_id)
+        else:
+            df = df.paths.sum_over_dims(dim_id)
     return df
 
 

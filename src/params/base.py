@@ -133,6 +133,10 @@ class Parameter[ValueT = Any, SetValueT = ValueT](I18nBaseModel, ABC):
         else:
             raise TypeError(f'Unknown target type: {type(target)}')
 
+    def is_read_by(self, node: Node) -> bool:
+        """Return whether ``node`` reads this parameter: its own, or one it subscribes to."""
+        return self._node is node or node in self._subscription_nodes
+
     def notify_change(self) -> None:
         self._hash = None
         if self._node:

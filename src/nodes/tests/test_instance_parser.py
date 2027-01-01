@@ -795,3 +795,18 @@ def test_default_scenario_does_not_rewrite_parameter_declarations() -> None:
     assert snapshot.spec.params[0].value == 2
     assert snapshot.spec.scenarios[0].param_values == {'local_factor': 4}
     assert snapshot.spec.scenarios[1].param_values == {}
+
+
+def test_dataset_metric_entry_declares_uncertainty():
+    config = {
+        'id': 'test',
+        'default_language': 'en',
+        'name': 'Test',
+        'owner': 'Owner',
+        'target_year': 2030,
+        'reference_year': 2020,
+        'minimum_historical_year': 2010,
+        'datasets': [{'id': 'test/energy', 'metrics': [{'id': 'amount', 'uncertain': True}, {'id': 'count'}]}],
+    }
+    (ds_meta,) = parse_instance_snapshot(config, instance_uuid=uuid4()).datasets
+    assert [(metric.identifier, metric.uncertain) for metric in ds_meta.metrics] == [('amount', True), ('count', False)]

@@ -17,6 +17,7 @@ import polars as pl
 from loguru import logger
 
 from common import polars as ppl
+from datasets.dvc_distributions import drop_distribution_columns
 from datasets.manifests import persisted_manifest
 from datasets.models import DVCSourceShape
 from datasets.runtime.dvc import DVCDataset
@@ -69,7 +70,7 @@ class SourceShape(BaseModel):
 
 def shape_of_dvc_dataset(dataset: dvc_pandas.Dataset) -> SourceShape:
     """Read a loaded dataset's shape as the runtime sees it, provenance columns dropped."""
-    frame = DVCDataset.drop_reserved_columns(ppl.from_dvc_dataset(dataset))
+    frame = drop_distribution_columns(DVCDataset.drop_reserved_columns(ppl.from_dvc_dataset(dataset)))
     metric_units = {column: unit for column, unit in (dataset.units or {}).items() if column in frame.metric_cols}
     if frame.primary_keys:
         dimensions: tuple[str, ...] | None = tuple(key for key in frame.primary_keys if key != YEAR_COLUMN)
